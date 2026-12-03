@@ -1059,6 +1059,67 @@ check('1.28: All 14 Wave 2 components validate, snap on breadboard, and appear i
     }
 });
 
+check('1.29: All 7 new sequential/MSI 74xx ICs (7476, 74175, 74161, 74164, 74138, 74151, 7485) work in Electronics Lab', () => {
+    const html = fs.readFileSync(path.join(__dirname, '..', 'pages', 'electronics.html'), 'utf8');
+    for (const model of ['7476', '74175', '74161', '74164', '74138', '74151', '7485']) {
+        assert.ok(Lab.IC_CATALOG[model], `Electronics Lab IC_CATALOG must include ${model}`);
+        assert.ok(html.includes(`data-ic-tool="${model}"`), `pages/electronics.html must expose button for ${model}`);
+    }
+    // Verify 74138 active-low decode inside Electronics Lab hybrid MNA solver with real 3xAA (4.5V) battery
+    const doc = Lab.blankICDoc();
+    const bat = Lab.createICComponent('battery', -216, 0, { id: 'bat1', cells: 3 });
+    const ic138 = Lab.createICComponent('74138', 0, 0, { id: 'ic138' });
+    doc.components.push(bat, ic138);
+    Lab.connectICWire(doc, 'bat1:pos', 'ic138:16');
+    Lab.connectICWire(doc, 'bat1:neg', 'ic138:8');
+    const res = Lab.evaluateICBench(doc);
+    assert.equal(res.icStates.get('ic138').powered, true, '74138 powers cleanly at 4.5V');
+    assert.equal(res.pinValues.get('ic138:15'), 0, '74138 Y0\' (Pin 15) is active LOW when A=0');
+    assert.equal(res.pinValues.get('ic138:14'), 1, '74138 Y1\' (Pin 14) is HIGH when A=0');
+});
+
+check('1.30: Breadboard wire selection & visual-body component picking work cleanly over breadboard holes', () => {
+    const doc = Lab.blankICDoc();
+    const bb = Lab.createICComponent('breadboard', 0, 0, { id: 'bb1', variant: 'half' });
+    const led = Lab.createICComponent('lamp', 0, -72, { id: 'led1', color: 'emerald' });
+    doc.components.push(bb, led);
+
+    // Snap LED onto breadboard row e
+    const bbSnap = Lab.snapCompToBreadboard(doc, led);
+    assert.ok(bbSnap, 'LED snaps cleanly onto breadboard');
+    led.position = { x: bbSnap.x, y: bbSnap.y };
+
+    // Add a jumper wire running directly across breadboard holes (e.g., col 2 row b -> col 8 row b, passing directly over cols 3..7 row b holes!)
+    Lab.connectICWire(doc, 'bb1:b2', 'bb1:b8', [], { id: 'w_bb', color: 'green' });
+    const ev = Lab.evaluateICBench(doc);
+
+    const pFrom = ev.pins.get('bb1:b2');
+    const pTo = ev.pins.get('bb1:b8');
+    const pMidHole = ev.pins.get('bb1:b5');
+    assert.ok(pFrom && pTo && pMidHole, 'Breadboard holes exist');
+
+    // 1. Clicking directly on the jumper wire OVER intermediate breadboard hole b5 must select the WIRE (not hole b5 and not the breadboard!)
+    const pickOnWireOverHole = Lab.pickElectronicsTarget(doc, ev, { x: pMidHole.x, y: pMidHole.y }, { tool: 'select', zoom: 1 });
+    assert.ok(pickOnWireOverHole, 'Wire over breadboard hole must be hit');
+    assert.equal(pickOnWireOverHole.kind, 'wire', 'Must select the wire, NOT the breadboard hole or breadboard underneath');
+    assert.equal(pickOnWireOverHole.wireHit.wire.id, 'w_bb');
+
+    // 2. Clicking on the top glowing dome of the LED (65px above its plugged legs) must select the LED, NOT the breadboard!
+    const pickLedDome = Lab.pickElectronicsTarget(doc, ev, { x: led.position.x, y: led.position.y - 65 }, { tool: 'select', zoom: 1 });
+    assert.ok(pickLedDome, 'LED top dome must be hit');
+    assert.equal(pickLedDome.kind, 'comp', 'Clicking LED top dome must select component');
+    assert.equal(pickLedDome.comp.id, 'led1', 'Must select LED rather than falling through to breadboard');
+
+    // 3. Clicking an open breadboard hole far from wires/parts still picks the hole for quick wiring
+    const openHole = ev.pins.get('bb1:j25');
+    const pickOpenHole = Lab.pickElectronicsTarget(doc, ev, { x: openHole.x, y: openHole.y }, { tool: 'select', zoom: 1 });
+    assert.ok(pickOpenHole && pickOpenHole.kind === 'pin' && pickOpenHole.pin.key === 'bb1:j25', 'Open breadboard hole remains wireable');
+
+    // 4. Clicking empty breadboard plastic (center trough far from components & wires) picks the breadboard
+    const pickBoard = Lab.pickElectronicsTarget(doc, ev, { x: bb.position.x + 350, y: bb.position.y }, { tool: 'select', zoom: 1 });
+    assert.ok(pickBoard && pickBoard.kind === 'comp' && pickBoard.comp.id === 'bb1', 'Empty breadboard margin still selects breadboard');
+});
+
 console.log('=================================================================');
 console.log(`   ALL ${passed} 2D ELECTRONICS LAB TESTS PASSED 100%!`);
 console.log('=================================================================');

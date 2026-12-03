@@ -5,10 +5,10 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#000000">
   <title>Electricsim · Logic IC Lab</title>
-  <meta name="description" content="Classic interactive 74xx DIP IC digital logic bench with X-ray gate internals, live pin state monitor, DIP switches, 7-segment display, clock generator, and logic probe.">
+  <meta name="description" content="Proteus-style interactive 74xx DIP IC digital prototyping bench with LOGICSTATE tiles, Logic Pulser, Hex 0–F Keypad, 8-Bit LED Bus Bar, X-ray DIP internals, sequential ICs, and live pin state monitor.">
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="../css/research-theme.css?v=5">
-  <link rel="stylesheet" href="../css/logic.css?v=13">
+  <link rel="stylesheet" href="../css/logic.css?v=28">
 </head>
 <body>
   <canvas id="bgCanvas" aria-hidden="true"></canvas>
@@ -27,25 +27,40 @@
       <button id="icUndoBtn" type="button" title="Undo · Ctrl+Z" disabled>Undo</button>
       <button id="icRedoBtn" type="button" title="Redo · Ctrl+Y" disabled>Redo</button>
       <button id="icClearBtn" type="button">Clear</button>
+      <button id="themeToggleBtn" type="button" class="logic-theme-btn" aria-pressed="false" title="Switch between Dark and Light workbench theme">☀ Light</button>
     </div>
   </header>
 
   <main id="icMain" class="logic-main">
-    <!-- Compact Upper Subbar (View Options & Zoom) -->
+    <!-- Compact Upper Subbar (Proteus Clock Transport, X-Ray, Auto-Power & Zoom) -->
     <section class="logic-toolbar-wrap" aria-label="74xx IC bench options">
       <div class="logic-subbar">
         <div class="logic-placement-opts">
           <label title="Show semi-transparent datasheet gate symbols and internal pin routing inside every 74xx IC package">
-            <input id="icXrayToggle" type="checkbox" checked> 🔬 X-Ray IC Internals
+            <input id="icXrayToggle" type="checkbox" checked> 🔬 X-Ray Internals
           </label>
-          <label title="Automatically supply +5V to Pin 14/16 (VCC) and 0V to Pin 7/8 (GND) on all ICs without manual power wires">
-            <input id="icAutoPowerToggle" type="checkbox"> ⚡ Auto-Power (VCC/GND)
+          <label title="Automatically supply +5V to VCC and 0V to GND on all 74xx ICs without manual power wires">
+            <input id="icAutoPowerToggle" type="checkbox"> ⚡ Auto-Power
           </label>
-          <label><input id="icSnapToggle" type="checkbox" checked> Snap to grid</label>
+          <label><input id="icSnapToggle" type="checkbox" checked> Snap</label>
           <label><input id="icRepeatToggle" type="checkbox"> Keep placing</label>
-          <button id="icRotatePlacementBtn" type="button" hidden>↻ Rotate next (R)</button>
+          <button id="icRotatePlacementBtn" type="button" hidden>↻ Rotate (R)</button>
         </div>
-        <p id="icToolHint" role="status" aria-live="polite">Place a 74xx IC, 5V Battery, Switches, Resistor, and Lamp. Wire Battery +5V to VCC and − to GND.</p>
+
+        <div class="logic-clock-bar" aria-label="Digital bench clock transport">
+          <span class="clock-bar-label">CLK</span>
+          <button id="icClkPlayPauseBtn" type="button" aria-pressed="false" title="Pause or resume all bench clock generators">⏸ Pause</button>
+          <button id="icClkStepBtn" type="button" title="Manually toggle all bench clocks one edge">⏭ Step</button>
+          <select id="icClkFreqSelect" aria-label="Bench clock frequency">
+            <option value="0.5">0.5 Hz</option>
+            <option value="1" selected>1 Hz</option>
+            <option value="2">2 Hz</option>
+            <option value="4">4 Hz</option>
+          </select>
+        </div>
+
+        <p id="icToolHint" role="status" aria-live="polite">Proteus-style digital IC bench: place 74xx DIP ICs, LOGICSTATE tiles, Pulsers, Hex Keypads, and 8-Bit LED Bars.</p>
+
         <div class="logic-zoom">
           <button id="icZoomOutBtn" type="button" aria-label="Zoom out">−</button>
           <button id="icZoomInBtn" type="button" aria-label="Zoom in">+</button>
@@ -54,60 +69,93 @@
       </div>
     </section>
 
-    <!-- IC Bench Workspace: Left Component Sidebar + Breadboard/Bench Canvas + Right Datasheet Dock -->
+    <!-- IC Bench Workspace: Left Proteus Component Sidebar + Canvas + Right Datasheet Dock -->
     <section class="logic-workspace" aria-label="74xx IC bench and live pinout inspector">
-      <aside class="logic-palette-sidebar glass-panel-small" aria-label="74xx IC and bench component sidebar">
-        <nav id="icToolsNav" class="logic-tools ic-tools-palette logic-sidebar-tools" aria-label="IC models and bench components">
+      <aside class="logic-palette-sidebar glass-panel-small" aria-label="74xx IC and Proteus digital component sidebar">
+        <div class="ic-search-wrap">
+          <input id="icPaletteSearch" type="search" class="ic-palette-search" placeholder="Search 74xx / tools…" aria-label="Filter 74xx ICs and digital bench components">
+        </div>
+
+        <nav id="icToolsNav" class="logic-tools ic-tools-palette logic-sidebar-tools" aria-label="IC models and Proteus digital instruments">
           <div class="palette-section">
             <span class="palette-group-title">Cursor &amp; Wiring</span>
             <div class="palette-grid">
-              <button type="button" data-ic-tool="select" class="palette-span-2" aria-pressed="true">↖ Move / Edit</button>
-              <button type="button" data-ic-tool="wire" aria-pressed="false">─●─ Wire</button>
-              <button type="button" data-ic-tool="pan" aria-pressed="false">✋ Pan</button>
+              <button type="button" data-ic-tool="select" class="palette-span-2" aria-pressed="true" data-keywords="move select edit cursor">↖ Move / Edit</button>
+              <button type="button" data-ic-tool="wire" aria-pressed="false" data-keywords="wire route connect trace">─●─ Wire</button>
+              <button type="button" data-ic-tool="pan" aria-pressed="false" data-keywords="pan hand scroll">✋ Pan</button>
             </div>
           </div>
 
           <div class="palette-section">
-            <span class="palette-group-title">Bench Components</span>
+            <span class="palette-group-title">Proteus Digital I/O &amp; Clocks</span>
             <div class="palette-grid">
-              <button type="button" data-ic-tool="battery" class="ic-bench-btn" aria-pressed="false" title="5V DC Battery (+5V VCC and 0V GND)">🔋 5V Battery</button>
-              <button type="button" data-ic-tool="gnd" class="ic-bench-btn" aria-pressed="false" title="Ground Reference Terminal (0V)">⏚ GND</button>
-              <button type="button" data-ic-tool="switch" class="ic-bench-btn" aria-pressed="false" title="SPST Toggle Switch (Click on bench to flip ON/OFF)">⏻ Switch</button>
-              <button type="button" data-ic-tool="dip4" class="ic-bench-btn" aria-pressed="false" title="4-Channel DIP Switch Bank (B0..B3)">🎛 DIP-4 Bank</button>
-              <button type="button" data-ic-tool="resistor" class="ic-bench-btn" aria-pressed="false" title="220 Ω Series Current-Limiting Resistor">〰 Resistor</button>
-              <button type="button" data-ic-tool="lamp" class="ic-bench-btn" aria-pressed="false" title="LED / Indicator Lamp">💡 Lamp</button>
-              <button type="button" data-ic-tool="clock" class="ic-bench-btn" aria-pressed="false" title="1 Hz Square-Wave Clock Generator">⏱ 1Hz Clock</button>
-              <button type="button" data-ic-tool="probe" class="ic-bench-btn" aria-pressed="false" title="Digital Logic Probe (HI 5V / LO 0V / Hi-Z)">🔎 Logic Probe</button>
-              <button type="button" data-ic-tool="seg7" class="ic-bench-btn palette-span-2" aria-pressed="false" title="BCD 7-Segment Hex Display (Inputs A, B, C, D)">🔢 7-Seg Display</button>
+              <button type="button" data-ic-tool="logic_state" class="ic-bench-btn" aria-pressed="false" data-keywords="logicstate toggle input 0 1 proteus source" title="Proteus LOGICSTATE Tile (Click to toggle strong 0 ↔ 1)">⊞ LOGICSTATE</button>
+              <button type="button" data-ic-tool="pulser" class="ic-bench-btn" aria-pressed="false" data-keywords="pulser button edge step clock trigger proteus" title="Debounced Logic Pulser (Click to emit clean 0 → 1 → 0 edge)">⎍ Pulser</button>
+              <button type="button" data-ic-tool="clock" class="ic-bench-btn" aria-pressed="false" data-keywords="clock generator square wave oscillator hz" title="Adjustable Square-Wave Clock Generator">⏱ Clock Gen</button>
+              <button type="button" data-ic-tool="hex_input" class="ic-bench-btn" aria-pressed="false" data-keywords="hex keypad 0-f 4-bit thumbwheel binary input" title="4-Bit Hex Keypad 0–F (Outputs B0–B3)">⌗ Hex 0–F</button>
+              <button type="button" data-ic-tool="dip4" class="ic-bench-btn" aria-pressed="false" data-keywords="dip switch 4 channel bank bits" title="4-Channel DIP Switch Bank (B0..B3)">🎛 DIP-4 Bank</button>
+              <button type="button" data-ic-tool="switch" class="ic-bench-btn" aria-pressed="false" data-keywords="spst toggle switch manual" title="SPST Toggle Switch (Click on bench to flip ON/OFF)">⏻ Switch</button>
+              <button type="button" data-ic-tool="battery" class="ic-bench-btn" aria-pressed="false" data-keywords="5v battery vcc power supply" title="5V DC Battery (+5V VCC and 0V GND)">🔋 5V Supply</button>
+              <button type="button" data-ic-tool="gnd" class="ic-bench-btn" aria-pressed="false" data-keywords="ground gnd 0v reference" title="Ground Reference Terminal (0V)">⏚ GND</button>
+              <button type="button" data-ic-tool="resistor" class="ic-bench-btn palette-span-2" aria-pressed="false" data-keywords="resistor 220 ohm series limiter" title="220 Ω Series Current-Limiting Resistor">〰 220Ω Resistor</button>
             </div>
           </div>
 
           <div class="palette-section">
-            <span class="palette-group-title">74xx Basic Logic ICs</span>
+            <span class="palette-group-title">Displays &amp; Probes</span>
             <div class="palette-grid">
-              <button type="button" data-ic-tool="7404" class="ic-chip-btn" aria-pressed="false" title="SN7404N Hex Inverter">7404</button>
-              <button type="button" data-ic-tool="7400" class="ic-chip-btn" aria-pressed="false" title="SN7400N Quad 2-Input NAND">7400</button>
-              <button type="button" data-ic-tool="7402" class="ic-chip-btn" aria-pressed="false" title="SN7402N Quad 2-Input NOR">7402</button>
-              <button type="button" data-ic-tool="7408" class="ic-chip-btn" aria-pressed="false" title="SN7408N Quad 2-Input AND">7408</button>
-              <button type="button" data-ic-tool="7432" class="ic-chip-btn" aria-pressed="false" title="SN7432N Quad 2-Input OR">7432</button>
-              <button type="button" data-ic-tool="7486" class="ic-chip-btn" aria-pressed="false" title="SN7486N Quad 2-Input XOR">7486</button>
-              <button type="button" data-ic-tool="74266" class="ic-chip-btn" aria-pressed="false" title="SN74266N Quad 2-Input XNOR">74266</button>
-              <button type="button" data-ic-tool="7410" class="ic-chip-btn" aria-pressed="false" title="SN7410N Triple 3-Input NAND">7410</button>
-              <button type="button" data-ic-tool="7411" class="ic-chip-btn" aria-pressed="false" title="SN7411N Triple 3-Input AND">7411</button>
-              <button type="button" data-ic-tool="7427" class="ic-chip-btn" aria-pressed="false" title="SN7427N Triple 3-Input NOR">7427</button>
+              <button type="button" data-ic-tool="probe" class="ic-bench-btn" aria-pressed="false" data-keywords="logic probe hi lo hiz meter" title="Digital Logic Probe (HI 5V / LO 0V / Hi-Z)">🔎 Probe</button>
+              <button type="button" data-ic-tool="logic_bar" class="ic-bench-btn" aria-pressed="false" data-keywords="8-bit led bar graph bus monitor hex display" title="8-Bit Digital Bus LED Bar (D0–D7 + Hex Readout)">▥ 8-Bit Bar</button>
+              <button type="button" data-ic-tool="seg7" class="ic-bench-btn" aria-pressed="false" data-keywords="7 segment hex bcd display digit" title="BCD 7-Segment Hex Display (Inputs A, B, C, D)">🔢 7-Seg Hex</button>
+              <button type="button" data-ic-tool="lamp" class="ic-bench-btn" aria-pressed="false" data-keywords="led lamp indicator light output" title="LED / Indicator Lamp">💡 LED Lamp</button>
             </div>
           </div>
 
           <div class="palette-section">
-            <span class="palette-group-title">74xx MSI &amp; Sequential ICs</span>
+            <span class="palette-group-title">74xx Flip-Flops &amp; Latches</span>
             <div class="palette-grid">
-              <button type="button" data-ic-tool="7474" class="ic-chip-btn" aria-pressed="false" title="SN7474N Dual D Flip-Flop w/ Preset &amp; Clear (14-Pin)">7474</button>
-              <button type="button" data-ic-tool="7475" class="ic-chip-btn" aria-pressed="false" title="SN7475N 4-Bit Bistable D-Latch (16-Pin)">7475</button>
-              <button type="button" data-ic-tool="74279" class="ic-chip-btn" aria-pressed="false" title="SN74279N Quad S-R Latch (16-Pin)">74279</button>
-              <button type="button" data-ic-tool="74283" class="ic-chip-btn" aria-pressed="false" title="SN74283N 4-Bit Binary Full Adder w/ Fast Carry (16-Pin)">74283</button>
-              <button type="button" data-ic-tool="74157" class="ic-chip-btn" aria-pressed="false" title="SN74157N Quad 2-to-1 Data Multiplexer (16-Pin)">74157</button>
-              <button type="button" data-ic-tool="74148" class="ic-chip-btn" aria-pressed="false" title="SN74148N 8-to-3 Priority Encoder (16-Pin)">74148</button>
-              <button type="button" data-ic-tool="7493" class="ic-chip-btn palette-span-2" aria-pressed="false" title="SN7493AN 4-Bit Binary Ripple Counter (14-Pin)">7493 Counter</button>
+              <button type="button" data-ic-tool="7474" class="ic-chip-btn" aria-pressed="false" data-keywords="7474 dual d flip flop dff preset clear" title="SN74LS74AN Dual Positive-Edge D Flip-Flop (14-Pin)">7474 <small>D-FF</small></button>
+              <button type="button" data-ic-tool="7476" class="ic-chip-btn" aria-pressed="false" data-keywords="7476 dual jk flip flop toggle divider" title="SN74LS76AN Dual Negative-Edge JK Flip-Flop (16-Pin)">7476 <small>JK-FF</small></button>
+              <button type="button" data-ic-tool="7475" class="ic-chip-btn" aria-pressed="false" data-keywords="7475 4 bit transparent d latch" title="SN74LS75N 4-Bit Bistable D-Latch (16-Pin)">7475 <small>Latch</small></button>
+              <button type="button" data-ic-tool="74279" class="ic-chip-btn" aria-pressed="false" data-keywords="74279 quad sr latch bistable" title="SN74LS279AN Quad S-R Bistable Latch (16-Pin)">74279 <small>SR</small></button>
+              <button type="button" data-ic-tool="74175" class="ic-chip-btn palette-span-2" aria-pressed="false" data-keywords="74175 quad d flip flop 4 bit register" title="SN74LS175N Quad D Flip-Flop / 4-Bit Register (16-Pin)">74175 <small>4-Bit Reg</small></button>
+            </div>
+          </div>
+
+          <div class="palette-section">
+            <span class="palette-group-title">74xx Counters &amp; Shift Regs</span>
+            <div class="palette-grid">
+              <button type="button" data-ic-tool="7493" class="ic-chip-btn" aria-pressed="false" data-keywords="7493 4 bit ripple binary counter" title="SN74LS93N 4-Bit Binary Ripple Counter (14-Pin)">7493 <small>Ripple</small></button>
+              <button type="button" data-ic-tool="74161" class="ic-chip-btn" aria-pressed="false" data-keywords="74161 synchronous 4 bit counter parallel load rco" title="SN74LS161AN Synchronous 4-Bit Binary Counter (16-Pin)">74161 <small>SyncCnt</small></button>
+              <button type="button" data-ic-tool="74164" class="ic-chip-btn palette-span-2" aria-pressed="false" data-keywords="74164 8 bit sipo shift register serial" title="SN74LS164N 8-Bit SIPO Shift Register (14-Pin)">74164 <small>8-Bit Shift</small></button>
+            </div>
+          </div>
+
+          <div class="palette-section">
+            <span class="palette-group-title">74xx MUX, Decoders &amp; ALU</span>
+            <div class="palette-grid">
+              <button type="button" data-ic-tool="74138" class="ic-chip-btn" aria-pressed="false" data-keywords="74138 3 to 8 line decoder demux" title="SN74LS138N 3-to-8 Line Decoder / Demux (16-Pin)">74138 <small>DEC 3:8</small></button>
+              <button type="button" data-ic-tool="74151" class="ic-chip-btn" aria-pressed="false" data-keywords="74151 8 to 1 multiplexer mux selector" title="SN74LS151N 8-to-1 Data Multiplexer (16-Pin)">74151 <small>MUX 8:1</small></button>
+              <button type="button" data-ic-tool="74157" class="ic-chip-btn" aria-pressed="false" data-keywords="74157 quad 2 to 1 mux multiplexer" title="SN74LS157N Quad 2-to-1 Data Multiplexer (16-Pin)">74157 <small>MUX 2:1</small></button>
+              <button type="button" data-ic-tool="74148" class="ic-chip-btn" aria-pressed="false" data-keywords="74148 8 to 3 priority encoder" title="SN74LS148N 8-to-3 Priority Encoder (16-Pin)">74148 <small>ENC 8:3</small></button>
+              <button type="button" data-ic-tool="7485" class="ic-chip-btn" aria-pressed="false" data-keywords="7485 4 bit magnitude comparator alu" title="SN74LS85N 4-Bit Magnitude Comparator (16-Pin)">7485 <small>CMP 4B</small></button>
+              <button type="button" data-ic-tool="74283" class="ic-chip-btn" aria-pressed="false" data-keywords="74283 4 bit binary full adder carry alu" title="SN74LS283N 4-Bit Binary Full Adder (16-Pin)">74283 <small>ADD 4B</small></button>
+            </div>
+          </div>
+
+          <div class="palette-section">
+            <span class="palette-group-title">74xx Basic Logic Gates</span>
+            <div class="palette-grid">
+              <button type="button" data-ic-tool="7404" class="ic-chip-btn" aria-pressed="false" data-keywords="7404 hex inverter not" title="SN74LS04N Hex Inverter">7404 <small>NOT</small></button>
+              <button type="button" data-ic-tool="7400" class="ic-chip-btn" aria-pressed="false" data-keywords="7400 quad 2 input nand" title="SN74LS00N Quad 2-Input NAND">7400 <small>NAND</small></button>
+              <button type="button" data-ic-tool="7402" class="ic-chip-btn" aria-pressed="false" data-keywords="7402 quad 2 input nor" title="SN74LS02N Quad 2-Input NOR">7402 <small>NOR</small></button>
+              <button type="button" data-ic-tool="7408" class="ic-chip-btn" aria-pressed="false" data-keywords="7408 quad 2 input and" title="SN74LS08N Quad 2-Input AND">7408 <small>AND</small></button>
+              <button type="button" data-ic-tool="7432" class="ic-chip-btn" aria-pressed="false" data-keywords="7432 quad 2 input or" title="SN74LS32N Quad 2-Input OR">7432 <small>OR</small></button>
+              <button type="button" data-ic-tool="7486" class="ic-chip-btn" aria-pressed="false" data-keywords="7486 quad 2 input xor" title="SN74LS86N Quad 2-Input XOR">7486 <small>XOR</small></button>
+              <button type="button" data-ic-tool="74266" class="ic-chip-btn" aria-pressed="false" data-keywords="74266 quad 2 input xnor" title="SN74LS266N Quad 2-Input XNOR">74266 <small>XNOR</small></button>
+              <button type="button" data-ic-tool="7410" class="ic-chip-btn" aria-pressed="false" data-keywords="7410 triple 3 input nand" title="SN74LS10N Triple 3-Input NAND">7410 <small>3-NAND</small></button>
+              <button type="button" data-ic-tool="7411" class="ic-chip-btn" aria-pressed="false" data-keywords="7411 triple 3 input and" title="SN74LS11N Triple 3-Input AND">7411 <small>3-AND</small></button>
+              <button type="button" data-ic-tool="7427" class="ic-chip-btn" aria-pressed="false" data-keywords="7427 triple 3 input nor" title="SN74LS27N Triple 3-Input NOR">7427 <small>3-NOR</small></button>
             </div>
           </div>
         </nav>
@@ -161,7 +209,7 @@
     <footer class="logic-footer" aria-label="IC Bench metrics">
       <span>74xx ICs: <strong id="icStatChips">0</strong></span>
       <span>Powered: <strong id="icStatPowered">0</strong></span>
-      <span>Switches: <strong id="icStatSwitches">0</strong></span>
+      <span>Controls: <strong id="icStatSwitches">0</strong></span>
       <span>Lamps ON: <strong id="icStatLamps">0</strong></span>
       <span>Wires: <strong id="icStatWires">0</strong></span>
       <span>I<sub>CC</sub>: <strong id="icStatCurrent">0.0 mA</strong></span>
@@ -171,7 +219,7 @@
     </footer>
   </main>
 
-  <script src="../js/logic-ic-classic.js?v=1"></script>
+  <script src="../js/logic-ic-classic.js?v=4"></script>
   <script src="../js/shared-bg.js"></script>
 </body>
 </html>

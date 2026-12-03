@@ -1820,12 +1820,12 @@
             ctx.stroke();
         }
 
-        // 2. Molded 3D Charcoal-Black Epoxy DIP Body (translucent when X-Ray is ON)
+        // 2. Molded 3D Charcoal-Black Epoxy DIP Body (crisp sharp corners r = 2)
         ctx.save();
         ctx.shadowColor = 'rgba(0, 0, 0, 0.62)';
         ctx.shadowBlur = 18;
         ctx.shadowOffsetY = 6;
-        rRect(ctx, -halfW, -halfH, halfW * 2, halfH * 2, 7);
+        rRect(ctx, -halfW, -halfH, halfW * 2, halfH * 2, 2);
         const bodyGrad = ctx.createLinearGradient(0, -halfH, 0, halfH);
         if (corrupted) {
             bodyGrad.addColorStop(0, xray ? 'rgba(69, 10, 10, 0.88)' : '#2d1111');
@@ -1841,13 +1841,13 @@
         ctx.restore();
 
         // Chamfered 3D inner molded ridge
-        rRect(ctx, -halfW + 4.5, -halfH + 4.5, (halfW - 4.5) * 2, (halfH - 4.5) * 2, 4);
+        rRect(ctx, -halfW + 4.5, -halfH + 4.5, (halfW - 4.5) * 2, (halfH - 4.5) * 2, 1);
         ctx.strokeStyle = xray ? 'rgba(148, 163, 184, 0.16)' : 'rgba(255, 255, 255, 0.10)';
         ctx.lineWidth = 1.1;
         ctx.stroke();
 
         // Outer package border
-        rRect(ctx, -halfW, -halfH, halfW * 2, halfH * 2, 7);
+        rRect(ctx, -halfW, -halfH, halfW * 2, halfH * 2, 2);
         ctx.lineWidth = isSelected ? 2.8 : 1.8;
         ctx.strokeStyle = isSelected
             ? COLORS.selected

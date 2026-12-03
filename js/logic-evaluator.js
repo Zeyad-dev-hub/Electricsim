@@ -222,6 +222,170 @@
                 pinLives.out1 = qBar;
                 break;
             }
+            case 'DEMUX4': {
+                const D = M(0), S1 = M(1), S0 = M(2);
+                const d = V(0), s1 = V(1), s0 = V(2);
+                pinMasks.out  = (D & (~S1) & (~S0)) & FULL_MASK;
+                pinMasks.out1 = (D & (~S1) & S0) & FULL_MASK;
+                pinMasks.out2 = (D & S1 & (~S0)) & FULL_MASK;
+                pinMasks.out3 = (D & S1 & S0) & FULL_MASK;
+                pinLives.out  = (d && !s1 && !s0) ? 1 : 0;
+                pinLives.out1 = (d && !s1 && s0) ? 1 : 0;
+                pinLives.out2 = (d && s1 && !s0) ? 1 : 0;
+                pinLives.out3 = (d && s1 && s0) ? 1 : 0;
+                break;
+            }
+            case 'CLOCK': {
+                if (gateObj && !gateObj.state) gateObj.state = { q: 0, ticks: 0 };
+                const q = gateObj?.state?.q ? 1 : 0;
+                pinMasks.out = q ? FULL_MASK : 0;
+                pinLives.out = q;
+                break;
+            }
+            case 'SR_FF': {
+                const s = V(0), clk = V(1), r = V(2);
+                if (gateObj && !gateObj.state) gateObj.state = { q: 0, qBar: 1, prevClk: 0, invalid: false, mode: 'HOLD' };
+                const st = gateObj?.state || { q: 0, qBar: 1, prevClk: 0, invalid: false, mode: 'HOLD' };
+                let q = st.q ? 1 : 0;
+                let qBar = st.qBar ? 1 : 0;
+                let invalid = Boolean(st.invalid);
+                let mode = st.mode || 'HOLD';
+                const rising = st.prevClk === 0 && clk === 1;
+                if (updateState && rising) {
+                    if (s === 1 && r === 0) { q = 1; qBar = 0; invalid = false; mode = 'SET'; }
+                    else if (s === 0 && r === 1) { q = 0; qBar = 1; invalid = false; mode = 'RESET'; }
+                    else if (s === 1 && r === 1) { q = 0; qBar = 0; invalid = true; mode = 'INVALID'; }
+                    else { qBar = q ? 0 : 1; invalid = false; mode = 'HOLD'; }
+                }
+                if (updateState && gateObj) gateObj.state = { q, qBar, prevClk: clk, invalid, mode };
+                pinMasks.out = q ? FULL_MASK : 0;
+                pinMasks.out1 = qBar ? FULL_MASK : 0;
+                pinLives.out = q;
+                pinLives.out1 = qBar;
+                break;
+            }
+            case 'D_FF': {
+                const d = V(0), clk = V(1), clrN = V(2);
+                if (gateObj && !gateObj.state) gateObj.state = { q: 0, qBar: 1, prevClk: 0, invalid: false, mode: 'HOLD' };
+                const st = gateObj?.state || { q: 0, qBar: 1, prevClk: 0, mode: 'HOLD' };
+                let q = st.q ? 1 : 0;
+                let mode = st.mode || 'HOLD';
+                const rising = st.prevClk === 0 && clk === 1;
+                if (clrN === 0) {
+                    q = 0; mode = 'CLEAR';
+                } else if (updateState && rising) {
+                    q = d; mode = d ? 'LATCH 1' : 'LATCH 0';
+                }
+                const qBar = q ? 0 : 1;
+                if (updateState && gateObj) gateObj.state = { q, qBar, prevClk: clk, invalid: false, mode };
+                pinMasks.out = q ? FULL_MASK : 0;
+                pinMasks.out1 = qBar ? FULL_MASK : 0;
+                pinLives.out = q;
+                pinLives.out1 = qBar;
+                break;
+            }
+            case 'JK_FF': {
+                const j = V(0), clk = V(1), k = V(2), clrN = V(3);
+                if (gateObj && !gateObj.state) gateObj.state = { q: 0, qBar: 1, prevClk: 0, invalid: false, mode: 'HOLD' };
+                const st = gateObj?.state || { q: 0, qBar: 1, prevClk: 0, mode: 'HOLD' };
+                let q = st.q ? 1 : 0;
+                let mode = st.mode || 'HOLD';
+                const rising = st.prevClk === 0 && clk === 1;
+                if (clrN === 0) {
+                    q = 0; mode = 'CLEAR';
+                } else if (updateState && rising) {
+                    if (j === 1 && k === 0) { q = 1; mode = 'SET'; }
+                    else if (j === 0 && k === 1) { q = 0; mode = 'RESET'; }
+                    else if (j === 1 && k === 1) { q = q ? 0 : 1; mode = 'TOGGLE'; }
+                    else { mode = 'HOLD'; }
+                }
+                const qBar = q ? 0 : 1;
+                if (updateState && gateObj) gateObj.state = { q, qBar, prevClk: clk, invalid: false, mode };
+                pinMasks.out = q ? FULL_MASK : 0;
+                pinMasks.out1 = qBar ? FULL_MASK : 0;
+                pinLives.out = q;
+                pinLives.out1 = qBar;
+                break;
+            }
+            case 'T_FF': {
+                const t = V(0), clk = V(1), clrN = V(2);
+                if (gateObj && !gateObj.state) gateObj.state = { q: 0, qBar: 1, prevClk: 0, invalid: false, mode: 'HOLD' };
+                const st = gateObj?.state || { q: 0, qBar: 1, prevClk: 0, mode: 'HOLD' };
+                let q = st.q ? 1 : 0;
+                let mode = st.mode || 'HOLD';
+                const rising = st.prevClk === 0 && clk === 1;
+                if (clrN === 0) {
+                    q = 0; mode = 'CLEAR';
+                } else if (updateState && rising) {
+                    if (t === 1) { q = q ? 0 : 1; mode = 'TOGGLE'; }
+                    else { mode = 'HOLD'; }
+                }
+                const qBar = q ? 0 : 1;
+                if (updateState && gateObj) gateObj.state = { q, qBar, prevClk: clk, invalid: false, mode };
+                pinMasks.out = q ? FULL_MASK : 0;
+                pinMasks.out1 = qBar ? FULL_MASK : 0;
+                pinLives.out = q;
+                pinLives.out1 = qBar;
+                break;
+            }
+            case 'CNT4': {
+                const clk = V(0), en = V(1), up = V(2), clrN = V(3);
+                if (gateObj && !gateObj.state) gateObj.state = { count: 0, prevClk: 0, mode: 'HOLD' };
+                const st = gateObj?.state || { count: 0, prevClk: 0, mode: 'HOLD' };
+                let count = (Number(st.count) || 0) & 0x0f;
+                let mode = st.mode || 'HOLD';
+                const rising = st.prevClk === 0 && clk === 1;
+                if (clrN === 0) {
+                    count = 0; mode = 'CLEAR';
+                } else if (updateState && rising && en === 1) {
+                    count = up === 1 ? ((count + 1) & 0x0f) : ((count - 1) & 0x0f);
+                    mode = up === 1 ? 'COUNT UP' : 'COUNT DN';
+                }
+                if (updateState && gateObj) gateObj.state = { count, prevClk: clk, mode };
+                const b0 = count & 1, b1 = (count >> 1) & 1, b2 = (count >> 2) & 1, b3 = (count >> 3) & 1;
+                const rco = en === 1 && ((up === 1 && count === 15) || (up === 0 && count === 0)) ? 1 : 0;
+                pinLives.out = b0; pinLives.out1 = b1; pinLives.out2 = b2; pinLives.out3 = b3; pinLives.out4 = rco;
+                pinMasks.out = b0 ? FULL_MASK : 0; pinMasks.out1 = b1 ? FULL_MASK : 0;
+                pinMasks.out2 = b2 ? FULL_MASK : 0; pinMasks.out3 = b3 ? FULL_MASK : 0; pinMasks.out4 = rco ? FULL_MASK : 0;
+                break;
+            }
+            case 'REG4': {
+                const d0 = V(0), d1 = V(1), d2 = V(2), d3 = V(3), clk = V(4), ld = V(5), clrN = V(6);
+                if (gateObj && !gateObj.state) gateObj.state = { bits: [0, 0, 0, 0], prevClk: 0, mode: 'HOLD' };
+                const st = gateObj?.state || { bits: [0, 0, 0, 0], prevClk: 0, mode: 'HOLD' };
+                let bits = Array.isArray(st.bits) ? st.bits.slice(0, 4) : [0, 0, 0, 0];
+                let mode = st.mode || 'HOLD';
+                const rising = st.prevClk === 0 && clk === 1;
+                if (clrN === 0) {
+                    bits = [0, 0, 0, 0]; mode = 'CLEAR';
+                } else if (updateState && rising && ld === 1) {
+                    bits = [d0, d1, d2, d3]; mode = 'LOADED';
+                }
+                if (updateState && gateObj) gateObj.state = { bits, prevClk: clk, mode };
+                pinLives.out = bits[0]; pinLives.out1 = bits[1]; pinLives.out2 = bits[2]; pinLives.out3 = bits[3];
+                pinMasks.out = bits[0] ? FULL_MASK : 0; pinMasks.out1 = bits[1] ? FULL_MASK : 0;
+                pinMasks.out2 = bits[2] ? FULL_MASK : 0; pinMasks.out3 = bits[3] ? FULL_MASK : 0;
+                break;
+            }
+            case 'SREG4': {
+                const si = V(0), clk = V(1), clrN = V(2);
+                if (gateObj && !gateObj.state) gateObj.state = { bits: [0, 0, 0, 0], prevClk: 0, mode: 'HOLD' };
+                const st = gateObj?.state || { bits: [0, 0, 0, 0], prevClk: 0, mode: 'HOLD' };
+                let bits = Array.isArray(st.bits) ? st.bits.slice(0, 4) : [0, 0, 0, 0];
+                let mode = st.mode || 'HOLD';
+                const rising = st.prevClk === 0 && clk === 1;
+                if (clrN === 0) {
+                    bits = [0, 0, 0, 0]; mode = 'CLEAR';
+                } else if (updateState && rising) {
+                    bits = [si, bits[0], bits[1], bits[2]];
+                    mode = 'SHIFT';
+                }
+                if (updateState && gateObj) gateObj.state = { bits, prevClk: clk, mode };
+                pinLives.out = bits[0]; pinLives.out1 = bits[1]; pinLives.out2 = bits[2]; pinLives.out3 = bits[3];
+                pinMasks.out = bits[0] ? FULL_MASK : 0; pinMasks.out1 = bits[1] ? FULL_MASK : 0;
+                pinMasks.out2 = bits[2] ? FULL_MASK : 0; pinMasks.out3 = bits[3] ? FULL_MASK : 0;
+                break;
+            }
         }
         return { pinMasks, pinLives };
     }
@@ -353,8 +517,15 @@
                 let maxParentDepth = 0;
 
                 for (let idx = 0; idx < fanIn; idx++) {
+                    const inpSpec = spec && spec.inputs ? spec.inputs[idx] : null;
                     const w = incomingByPin.get(L.pinKey(id, `in${idx}`));
                     if (!w) {
+                        if (inpSpec && inpSpec.optional) {
+                            const dv = inpSpec.defaultVal ? 1 : 0;
+                            inMasks.push(dv ? FULL_MASK : 0);
+                            inLives.push(dv);
+                            continue;
+                        }
                         floating = true;
                         continue;
                     }
@@ -404,6 +575,7 @@
                         live: pinLives.out ?? 0,
                         pinMasks,
                         pinLives,
+                        inputValues: inLives.slice(),
                         state: obj.state ? { ...obj.state } : null,
                         depth: maxParentDepth + 1
                     });
@@ -574,16 +746,19 @@
         // Compute circuit cost metrics
         let maxDepth = 0;
         let transistors = 0;
+        let hasSequential = hasFeedback;
         for (const g of doc.gates) {
             const n = nodes.get(g.id);
             if (n && n.depth > maxDepth) maxDepth = n.depth;
             const fn = L.CMOS_TRANSISTORS[g.type];
             transistors += fn ? fn(L.normalizeFanIn(g.type, g.fanIn)) : 4;
+            if (L.BLOCK_SPECS && L.BLOCK_SPECS[g.type]?.stateful) hasSequential = true;
         }
 
         return {
             hasLoop,
             hasFeedback,
+            hasSequential,
             loopNodeIds,
             order,
             row16,

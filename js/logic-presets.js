@@ -410,6 +410,98 @@
         return doc;
     }
 
+    function makeJkToggleDivider() {
+        const doc = L.blank();
+        const clk = L.createGate('CLOCK', -264, 0);
+        const hi = L.createConst(1, -264, -96);
+        const jk = L.createGate('JK_FF', -72, 0);
+        const tff = L.createGate('T_FF', 120, 0);
+        const out1 = L.createOutput(doc, 288, -72, 'F');
+        const out2 = L.createOutput(doc, 288, 24, 'G');
+        doc.gates.push(clk, jk, tff);
+        doc.consts.push(hi);
+        doc.outputs.push(out1, out2);
+
+        L.connectWire(doc, { nodeId: hi.id, pin: 'out' },  { nodeId: jk.id, pin: 'in0' });
+        L.connectWire(doc, { nodeId: clk.id, pin: 'out' }, { nodeId: jk.id, pin: 'in1' });
+        L.connectWire(doc, { nodeId: hi.id, pin: 'out' },  { nodeId: jk.id, pin: 'in2' });
+        L.connectWire(doc, { nodeId: hi.id, pin: 'out' },  { nodeId: tff.id, pin: 'in0' });
+        L.connectWire(doc, { nodeId: jk.id, pin: 'out' },  { nodeId: tff.id, pin: 'in1' });
+        L.connectWire(doc, { nodeId: jk.id, pin: 'out' },  { nodeId: out1.id, pin: 'in0' });
+        L.connectWire(doc, { nodeId: tff.id, pin: 'out' }, { nodeId: out2.id, pin: 'in0' });
+        return doc;
+    }
+
+    function makeCounter4Bit() {
+        const doc = L.blank();
+        const clk = L.createGate('CLOCK', -216, -48);
+        const inpEn = L.createInput(doc, -216, 24, 'A', 1);
+        const inpUp = L.createInput(doc, -216, 84, 'B', 1);
+        const cnt = L.createGate('CNT4', 0, 0);
+        const o0 = L.createOutput(doc, 216, -72, 'F');
+        const o1 = L.createOutput(doc, 216, -24, 'G');
+        const o2 = L.createOutput(doc, 216, 24, 'H');
+        const o3 = L.createOutput(doc, 216, 72, 'Y');
+        doc.inputs.push(inpEn, inpUp);
+        doc.gates.push(clk, cnt);
+        doc.outputs.push(o0, o1, o2, o3);
+
+        L.connectWire(doc, { nodeId: clk.id, pin: 'out' },   { nodeId: cnt.id, pin: 'in0' });
+        L.connectWire(doc, { nodeId: inpEn.id, pin: 'out' }, { nodeId: cnt.id, pin: 'in1' });
+        L.connectWire(doc, { nodeId: inpUp.id, pin: 'out' }, { nodeId: cnt.id, pin: 'in2' });
+        L.connectWire(doc, { nodeId: cnt.id, pin: 'out' },   { nodeId: o0.id, pin: 'in0' });
+        L.connectWire(doc, { nodeId: cnt.id, pin: 'out1' },  { nodeId: o1.id, pin: 'in0' });
+        L.connectWire(doc, { nodeId: cnt.id, pin: 'out2' },  { nodeId: o2.id, pin: 'in0' });
+        L.connectWire(doc, { nodeId: cnt.id, pin: 'out3' },  { nodeId: o3.id, pin: 'in0' });
+        return doc;
+    }
+
+    function makeShiftRegister4() {
+        const doc = L.blank();
+        const si = L.createInput(doc, -216, -48, 'A', 1);
+        const clk = L.createGate('CLOCK', -216, 24);
+        const sreg = L.createGate('SREG4', 0, 0);
+        const o0 = L.createOutput(doc, 216, -72, 'F');
+        const o1 = L.createOutput(doc, 216, -24, 'G');
+        const o2 = L.createOutput(doc, 216, 24, 'H');
+        const o3 = L.createOutput(doc, 216, 72, 'Y');
+        doc.inputs.push(si);
+        doc.gates.push(clk, sreg);
+        doc.outputs.push(o0, o1, o2, o3);
+
+        L.connectWire(doc, { nodeId: si.id, pin: 'out' },    { nodeId: sreg.id, pin: 'in0' });
+        L.connectWire(doc, { nodeId: clk.id, pin: 'out' },   { nodeId: sreg.id, pin: 'in1' });
+        L.connectWire(doc, { nodeId: sreg.id, pin: 'out' },  { nodeId: o0.id, pin: 'in0' });
+        L.connectWire(doc, { nodeId: sreg.id, pin: 'out1' }, { nodeId: o1.id, pin: 'in0' });
+        L.connectWire(doc, { nodeId: sreg.id, pin: 'out2' }, { nodeId: o2.id, pin: 'in0' });
+        L.connectWire(doc, { nodeId: sreg.id, pin: 'out3' }, { nodeId: o3.id, pin: 'in0' });
+        return doc;
+    }
+
+    function makeDemux4Router() {
+        const doc = L.blank();
+        const dIn = L.createInput(doc, -216, 0, 'A', 1);
+        const s1 = L.createInput(doc, -144, 144, 'B', 0);
+        const s0 = L.createInput(doc, -48, 144, 'C', 1);
+        const demux = L.createGate('DEMUX4', 0, 0);
+        const o0 = L.createOutput(doc, 216, -72, 'F');
+        const o1 = L.createOutput(doc, 216, -24, 'G');
+        const o2 = L.createOutput(doc, 216, 24, 'H');
+        const o3 = L.createOutput(doc, 216, 72, 'Y');
+        doc.inputs.push(dIn, s1, s0);
+        doc.gates.push(demux);
+        doc.outputs.push(o0, o1, o2, o3);
+
+        L.connectWire(doc, { nodeId: dIn.id, pin: 'out' },   { nodeId: demux.id, pin: 'in0' });
+        L.connectWire(doc, { nodeId: s1.id, pin: 'out' },    { nodeId: demux.id, pin: 'in1' });
+        L.connectWire(doc, { nodeId: s0.id, pin: 'out' },    { nodeId: demux.id, pin: 'in2' });
+        L.connectWire(doc, { nodeId: demux.id, pin: 'out' },  { nodeId: o0.id, pin: 'in0' });
+        L.connectWire(doc, { nodeId: demux.id, pin: 'out1' }, { nodeId: o1.id, pin: 'in0' });
+        L.connectWire(doc, { nodeId: demux.id, pin: 'out2' }, { nodeId: o2.id, pin: 'in0' });
+        L.connectWire(doc, { nodeId: demux.id, pin: 'out3' }, { nodeId: o3.id, pin: 'in0' });
+        return doc;
+    }
+
     const PRESETS = {
         basicAndOr: {
             name: 'Basic AND / OR circuit · F = A·B + C',
@@ -441,6 +533,11 @@
             description: 'Routes 4 data inputs (A..D) to output F using 2-bit select lines E (S1) and I (S0).',
             make: makeMux4Router
         },
+        demux4Router: {
+            name: '1:4 Demultiplexer · DEMUX4 Trapezoid',
+            description: 'Routes single data input A to one of four outputs (F, G, H, Y) via bottom select lines S1, S0.',
+            make: makeDemux4Router
+        },
         priorityEncoder: {
             name: '4-to-2 Priority Encoder · ENC42 Block',
             description: 'Encodes highest-priority active input D3..D0 into 2-bit binary index (F, G) plus Valid flag (H).',
@@ -450,6 +547,21 @@
             name: 'SR-Latch & D-Latch Memory Bench',
             description: 'Interactive SR Bistable Latch (top) and Gated D Transparent Latch (bottom) with live memory retention.',
             make: makeLatchesDemo
+        },
+        jkToggleDivider: {
+            name: 'JK & T Flip-Flop Frequency Divider (CLK → ÷2 → ÷4)',
+            description: 'Cascades a Clock Generator into a JK Flip-Flop (J=K=1) and T Flip-Flop (T=1) to divide clock frequency by 2 and 4.',
+            make: makeJkToggleDivider
+        },
+        counter4Bit: {
+            name: '4-Bit Up/Down Binary Counter · CLOCK + CNT4',
+            description: 'Synchronous 4-bit counter stepped automatically by a Clock Generator with Enable (A) and Up/Down (B) controls.',
+            make: makeCounter4Bit
+        },
+        shiftRegister4: {
+            name: '4-Bit SIPO Shift Register · CLOCK + SREG4',
+            description: 'Toggle Serial Input A (0/1) and watch each bit shift across Q0 → Q1 → Q2 → Q3 on every rising clock edge.',
+            make: makeShiftRegister4
         },
         deMorgan: {
             name: 'De Morgan\'s Law · (A·B)\' = A\' + B\'',

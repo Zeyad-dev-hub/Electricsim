@@ -387,6 +387,139 @@
             },
             outputs: [8, 9, 11, 12],
             gates: []
+        },
+        '7476': {
+            model: '7476',
+            partNumber: 'SN74LS76AN',
+            description: 'Dual Negative-Edge J-K Flip-Flop w/ Preset & Clear',
+            gateType: 'JK-FF',
+            fanIn: 5,
+            pinCount: 16,
+            vccPin: 5,
+            gndPin: 13,
+            iccMa: 16.0,
+            tpdNs: 15,
+            msi: true,
+            pinLabels: {
+                1: '1CLK', 2: '1PRE\'', 3: '1CLR\'', 4: '1J', 5: 'VCC', 6: '2CLK', 7: '2PRE\'', 8: '2CLR\'',
+                9: '2J', 10: '2Q\'', 11: '2Q', 12: '2K', 13: 'GND', 14: '1Q\'', 15: '1Q', 16: '1K'
+            },
+            outputs: [10, 11, 14, 15],
+            gates: []
+        },
+        '74175': {
+            model: '74175',
+            partNumber: 'SN74LS175N',
+            description: 'Quad D Flip-Flop / 4-Bit Register w/ Common CLK & CLR\'',
+            gateType: '4B-REG',
+            fanIn: 6,
+            pinCount: 16,
+            vccPin: 16,
+            gndPin: 8,
+            iccMa: 18.0,
+            tpdNs: 16,
+            msi: true,
+            pinLabels: {
+                1: 'CLR\'', 2: '1Q', 3: '1Q\'', 4: '1D', 5: '2D', 6: '2Q\'', 7: '2Q', 8: 'GND',
+                9: 'CLK', 10: '3Q', 11: '3Q\'', 12: '3D', 13: '4D', 14: '4Q\'', 15: '4Q', 16: 'VCC'
+            },
+            outputs: [2, 3, 6, 7, 10, 11, 14, 15],
+            gates: []
+        },
+        '74161': {
+            model: '74161',
+            partNumber: 'SN74LS161AN',
+            description: 'Synchronous 4-Bit Binary Counter w/ Parallel Load & RCO',
+            gateType: 'SYNC-CNT',
+            fanIn: 9,
+            pinCount: 16,
+            vccPin: 16,
+            gndPin: 8,
+            iccMa: 31.0,
+            tpdNs: 14,
+            msi: true,
+            pinLabels: {
+                1: 'CLR\'', 2: 'CLK', 3: 'A', 4: 'B', 5: 'C', 6: 'D', 7: 'ENP', 8: 'GND',
+                9: 'LOAD\'', 10: 'ENT', 11: 'QD', 12: 'QC', 13: 'QB', 14: 'QA', 15: 'RCO', 16: 'VCC'
+            },
+            outputs: [11, 12, 13, 14, 15],
+            gates: []
+        },
+        '74164': {
+            model: '74164',
+            partNumber: 'SN74LS164N',
+            description: '8-Bit Serial-In Parallel-Out (SIPO) Shift Register',
+            gateType: '8B-SREG',
+            fanIn: 4,
+            pinCount: 14,
+            vccPin: 14,
+            gndPin: 7,
+            iccMa: 27.0,
+            tpdNs: 18,
+            msi: true,
+            pinLabels: {
+                1: 'DSA', 2: 'DSB', 3: 'Q0', 4: 'Q1', 5: 'Q2', 6: 'Q3', 7: 'GND',
+                8: 'CLK', 9: 'CLR\'', 10: 'Q4', 11: 'Q5', 12: 'Q6', 13: 'Q7', 14: 'VCC'
+            },
+            outputs: [3, 4, 5, 6, 10, 11, 12, 13],
+            gates: []
+        },
+        '74138': {
+            model: '74138',
+            partNumber: 'SN74LS138N',
+            description: '3-to-8 Line Decoder / Demultiplexer (Active-Low Outputs)',
+            gateType: 'DEC 3:8',
+            fanIn: 6,
+            pinCount: 16,
+            vccPin: 16,
+            gndPin: 8,
+            iccMa: 10.0,
+            tpdNs: 18,
+            msi: true,
+            pinLabels: {
+                1: 'A0', 2: 'A1', 3: 'A2', 4: 'E1\'', 5: 'E2\'', 6: 'E3', 7: 'Y7\'', 8: 'GND',
+                9: 'Y6\'', 10: 'Y5\'', 11: 'Y4\'', 12: 'Y3\'', 13: 'Y2\'', 14: 'Y1\'', 15: 'Y0\'', 16: 'VCC'
+            },
+            outputs: [15, 14, 13, 12, 11, 10, 9, 7],
+            gates: []
+        },
+        '74151': {
+            model: '74151',
+            partNumber: 'SN74LS151N',
+            description: '8-to-1 Data Selector / Multiplexer w/ Strobe & Y/Y\'',
+            gateType: 'MUX 8:1',
+            fanIn: 12,
+            pinCount: 16,
+            vccPin: 16,
+            gndPin: 8,
+            iccMa: 10.0,
+            tpdNs: 14,
+            msi: true,
+            pinLabels: {
+                1: 'D3', 2: 'D2', 3: 'D1', 4: 'D0', 5: 'Y', 6: 'Y\'', 7: 'EN\'', 8: 'GND',
+                9: 'S2', 10: 'S1', 11: 'S0', 12: 'D7', 13: 'D6', 14: 'D5', 15: 'D4', 16: 'VCC'
+            },
+            outputs: [5, 6],
+            gates: []
+        },
+        '7485': {
+            model: '7485',
+            partNumber: 'SN74LS85N',
+            description: '4-Bit Magnitude Comparator (A>B, A=B, A<B w/ Cascade)',
+            gateType: '4B-CMP',
+            fanIn: 11,
+            pinCount: 16,
+            vccPin: 16,
+            gndPin: 8,
+            iccMa: 20.0,
+            tpdNs: 20,
+            msi: true,
+            pinLabels: {
+                1: 'B3', 2: 'I<', 3: 'I=', 4: 'I>', 5: 'A>B', 6: 'A=B', 7: 'A<B', 8: 'GND',
+                9: 'B0', 10: 'A0', 11: 'B1', 12: 'A1', 13: 'A2', 14: 'B2', 15: 'A3', 16: 'VCC'
+            },
+            outputs: [5, 6, 7],
+            gates: []
         }
     };
 
@@ -456,6 +589,174 @@
         const hw = (swapped ? b.h : b.w) / 2;
         const hh = (swapped ? b.w : b.h) / 2;
         return { left: -hw, right: hw, top: -hh, bottom: hh };
+    }
+
+    function isPointOnComponent(comp, pt, pad = 5) {
+        if (!comp || !pt) return false;
+        if (comp.kind === 'breadboard') {
+            const b = getComponentBounds(comp);
+            return pt.x >= b.x && pt.x <= b.x + b.w && pt.y >= b.y && pt.y <= b.y + b.h;
+        }
+        const rect = getComponentOcclusionLocalRect(comp);
+        if (!rect) {
+            const b = getComponentBounds(comp);
+            return pt.x >= b.x - pad && pt.x <= b.x + b.w + pad && pt.y >= b.y - pad && pt.y <= b.y + b.h + pad;
+        }
+        const dx = pt.x - comp.position.x;
+        const dy = pt.y - comp.position.y;
+        const rot = ((comp.rotation || 0) % 360 + 360) % 360;
+        const local = rotateLocal(dx, dy, (360 - rot) % 360);
+        return (
+            local.x >= rect.left - pad &&
+            local.x <= rect.right + pad &&
+            local.y >= rect.top - pad &&
+            local.y <= rect.bottom + pad
+        );
+    }
+
+    function distToSegmentPt(pt, a, b) {
+        const dx = b.x - a.x;
+        const dy = b.y - a.y;
+        const len2 = dx * dx + dy * dy;
+        if (len2 < 1e-6) return Math.hypot(pt.x - a.x, pt.y - a.y);
+        const t = Math.max(0, Math.min(1, ((pt.x - a.x) * dx + (pt.y - a.y) * dy) / len2));
+        return Math.hypot(pt.x - (a.x + t * dx), pt.y - (a.y + t * dy));
+    }
+
+    function findClosestWire(doc, evalData, worldPt, tol = 10) {
+        if (!doc || !evalData || !Array.isArray(doc.wires) || !doc.wires.length) return null;
+        const wireGeom = computeICWireGeometry(doc, evalData.pins, evalData.pinToNet);
+        let best = null;
+        let bestDist = tol;
+        for (const w of doc.wires) {
+            const pts = wireGeom.routes.get(w.id) || [];
+            for (let i = 1; i < pts.length; i++) {
+                const a = pts[i - 1];
+                const b = pts[i];
+                const d = distToSegmentPt(worldPt, a, b);
+                if (d <= bestDist) {
+                    bestDist = d;
+                    best = {
+                        wire: w,
+                        segA: { ...a },
+                        segB: { ...b },
+                        verticalSegment: Math.abs(a.x - b.x) < 1e-4,
+                        dist: d
+                    };
+                }
+            }
+        }
+        return best;
+    }
+
+    // Unified visual-Z target picker used by both hover & click handlers (and unit tests):
+    // Ensures jumper wires on top of a breadboard are ALWAYS selectable, components are picked by
+    // their actual rotated visual footprint (e.g. LED dome, cap cylinder, resistor body), and open
+    // breadboard holes never steal clicks from wires or components.
+    function pickElectronicsTarget(doc, evalData, worldPt, opts = {}) {
+        const zoom = Math.max(0.2, opts.zoom || 1);
+        const mode = opts.tool || 'select';
+        const activeWire = Boolean(opts.wireStartPin);
+        const isTouch = Boolean(opts.isTouch);
+
+        const occupiedHoles = new Set();
+        if (evalData && evalData.pluggedPinMap) {
+            for (const holeKey of evalData.pluggedPinMap.values()) {
+                occupiedHoles.add(holeKey);
+            }
+        }
+
+        const findBestPin = (maxDist, { includeNonBB = true, includeBB = true } = {}) => {
+            const pinMaxDist = Math.min(maxDist, 14);
+            const bbMaxDist = Math.min(maxDist, (mode === 'wire' || activeWire) ? 12.5 : 7.5);
+            const cursorOverComp = includeBB && isPointUnderComponent(doc, worldPt);
+
+            let bestNonBB = null;
+            let bestNonBBDist = pinMaxDist;
+            let bestBB = null;
+            let bestBBDist = bbMaxDist;
+
+            for (const p of evalData.pins.values()) {
+                const d = Math.hypot(p.x - worldPt.x, p.y - worldPt.y);
+                if (p.isBreadboardHole) {
+                    if (!includeBB || cursorOverComp) continue;
+                    if (d >= bestBBDist) continue;
+                    if (occupiedHoles.has(p.key)) continue;
+                    if (isPointUnderComponent(doc, p)) continue;
+                    bestBBDist = d;
+                    bestBB = { pin: p, dist: d };
+                } else {
+                    if (!includeNonBB) continue;
+                    if (d >= bestNonBBDist) continue;
+                    if (evalData.pluggedPinMap && evalData.pluggedPinMap.has(p.key)) continue;
+                    bestNonBBDist = d;
+                    bestNonBB = { pin: p, dist: d };
+                }
+            }
+            return bestNonBB || bestBB;
+        };
+
+        const pinRadius = ((mode === 'wire' || activeWire)
+            ? (isTouch ? 24 : 16)
+            : (isTouch ? 16 : 11)) / zoom;
+        const wireRadius = Math.max(7, Math.min(22, (isTouch ? 16 : 10) / zoom));
+
+        const hitWire = findClosestWire(doc, evalData, worldPt, wireRadius);
+
+        // In Wire tool or while finishing an active wire drag, pins & open holes take top priority
+        if (mode === 'wire' || activeWire) {
+            const pinHit = findBestPin(pinRadius, { includeNonBB: true, includeBB: true });
+            if (pinHit) return { kind: 'pin', pin: pinHit.pin, dist: pinHit.dist, hitWire };
+            if (hitWire) return { kind: 'wire', wireHit: hitWire };
+            return null;
+        }
+
+        // In Select tool:
+        // 1. Free off-breadboard component pins (e.g. Battery/PSU/DMM terminals) when clicked closely
+        const freePinHit = findBestPin(pinRadius, { includeNonBB: true, includeBB: false });
+        if (freePinHit && (!hitWire || freePinHit.dist <= Math.min(6.5, 6.5 / zoom))) {
+            return { kind: 'pin', pin: freePinHit.pin, dist: freePinHit.dist, hitWire };
+        }
+
+        // 2. Non-breadboard components (tested against true visual rotated hitbox with grab padding)
+        const grabPad = Math.max(4, Math.min(8, 5 / zoom));
+        let hitPart = null;
+        for (let i = doc.components.length - 1; i >= 0; i--) {
+            const c = doc.components[i];
+            if (c.kind === 'breadboard') continue;
+            if (isPointOnComponent(c, worldPt, grabPad)) {
+                hitPart = c;
+                break;
+            }
+        }
+
+        // 3. Jumper wires drawn on top of breadboards & bench ALWAYS win over breadboard holes & breadboard body!
+        //    If a wire runs directly across an IC or passive body, clicking dead-center on the wire (<= 4.5px) picks the wire.
+        const interactiveKinds = new Set(['pushbutton', 'spdt', 'switch', 'dip4', 'dip4_bb', 'potentiometer', 'tilt', 'pir', 'multimeter']);
+        if (hitWire && (!hitPart || (hitWire.dist <= Math.min(4.5, wireRadius * 0.48) && !interactiveKinds.has(hitPart.kind)))) {
+            return { kind: 'wire', wireHit: hitWire };
+        }
+
+        if (hitPart) {
+            return { kind: 'comp', comp: hitPart, hitWire };
+        }
+
+        // 4. Open breadboard hole (only when NOT on a wire and NOT on a component!)
+        const bbPinHit = findBestPin(pinRadius, { includeNonBB: false, includeBB: true });
+        if (bbPinHit) {
+            return { kind: 'pin', pin: bbPinHit.pin, dist: bbPinHit.dist, hitWire };
+        }
+
+        // 5. Breadboard body underneath everything else
+        for (let i = doc.components.length - 1; i >= 0; i--) {
+            const c = doc.components[i];
+            if (c.kind !== 'breadboard') continue;
+            if (isPointOnComponent(c, worldPt, 0)) {
+                return { kind: 'comp', comp: c, hitWire };
+            }
+        }
+
+        return null;
     }
 
     function isPointUnderComponent(doc, pt, ignoreCompId = null) {
@@ -1850,6 +2151,156 @@
             outPins.set(8, (cnt >> 2) & 1);
             outPins.set(11, (cnt >> 3) & 1);
             summary = `CNT=${cnt} (0x${cnt.toString(16).toUpperCase()})`;
+        } else if (comp.model === '7476') {
+            const clk1 = P(1, 0), pre1 = P(2, 1), clr1 = P(3, 1), j1 = P(4, 0), k1 = P(16, 0);
+            const clk2 = P(6, 0), pre2 = P(7, 1), clr2 = P(8, 1), j2 = P(9, 0), k2 = P(12, 0);
+
+            let q1 = st.q[0] ? 1 : 0;
+            let qb1 = st.qBar[0] ? 1 : 0;
+            if (pre1 === 0 && clr1 === 0) {
+                q1 = 1; qb1 = 1;
+            } else if (pre1 === 0) {
+                q1 = 1; qb1 = 0;
+            } else if (clr1 === 0) {
+                q1 = 0; qb1 = 1;
+            } else if (isCommit) {
+                if (st.prevClk76_1 === undefined) {
+                    st.prevClk76_1 = clk1;
+                } else if (st.prevClk76_1 === 1 && clk1 === 0) {
+                    if (j1 === 1 && k1 === 0) { q1 = 1; qb1 = 0; }
+                    else if (j1 === 0 && k1 === 1) { q1 = 0; qb1 = 1; }
+                    else if (j1 === 1 && k1 === 1) { q1 = q1 ? 0 : 1; qb1 = q1 ? 0 : 1; }
+                }
+            }
+
+            let q2 = st.q[1] ? 1 : 0;
+            let qb2 = st.qBar[1] ? 1 : 0;
+            if (pre2 === 0 && clr2 === 0) {
+                q2 = 1; qb2 = 1;
+            } else if (pre2 === 0) {
+                q2 = 1; qb2 = 0;
+            } else if (clr2 === 0) {
+                q2 = 0; qb2 = 1;
+            } else if (isCommit) {
+                if (st.prevClk76_2 === undefined) {
+                    st.prevClk76_2 = clk2;
+                } else if (st.prevClk76_2 === 1 && clk2 === 0) {
+                    if (j2 === 1 && k2 === 0) { q2 = 1; qb2 = 0; }
+                    else if (j2 === 0 && k2 === 1) { q2 = 0; qb2 = 1; }
+                    else if (j2 === 1 && k2 === 1) { q2 = q2 ? 0 : 1; qb2 = q2 ? 0 : 1; }
+                }
+            }
+
+            if (isCommit) {
+                st.q[0] = q1; st.qBar[0] = qb1; st.prevClk76_1 = clk1;
+                st.q[1] = q2; st.qBar[1] = qb2; st.prevClk76_2 = clk2;
+            }
+            outPins.set(15, q1); outPins.set(14, qb1);
+            outPins.set(11, q2); outPins.set(10, qb2);
+            summary = `Q1=${q1} Q2=${q2}`;
+        } else if (comp.model === '74175') {
+            const clr = P(1, 1), clk = P(9, 0);
+            const d = [P(4, 0), P(5, 0), P(12, 0), P(13, 0)];
+            const q = [...(st.q || [0, 0, 0, 0])];
+            if (clr === 0) {
+                q[0] = 0; q[1] = 0; q[2] = 0; q[3] = 0;
+            } else if (isCommit && st.prevClk175 === 0 && clk === 1) {
+                q[0] = d[0]; q[1] = d[1]; q[2] = d[2]; q[3] = d[3];
+            }
+            if (isCommit) {
+                st.q = q;
+                st.qBar = q.map(b => (b ? 0 : 1));
+                st.prevClk175 = clk;
+            }
+            outPins.set(2, q[0]); outPins.set(3, q[0] ? 0 : 1);
+            outPins.set(7, q[1]); outPins.set(6, q[1] ? 0 : 1);
+            outPins.set(10, q[2]); outPins.set(11, q[2] ? 0 : 1);
+            outPins.set(15, q[3]); outPins.set(14, q[3] ? 0 : 1);
+            summary = `REG=${q[3]}${q[2]}${q[1]}${q[0]}`;
+        } else if (comp.model === '74161') {
+            const clr = P(1, 1), clk = P(2, 0), enp = P(7, 1), loadBar = P(9, 1), ent = P(10, 1);
+            const loadVal = (P(6, 0) << 3) | (P(5, 0) << 2) | (P(4, 0) << 1) | P(3, 0);
+            let cnt = st.count || 0;
+            if (clr === 0) {
+                cnt = 0;
+            } else if (isCommit && st.prevClk161 === 0 && clk === 1) {
+                if (loadBar === 0) {
+                    cnt = loadVal;
+                } else if (enp === 1 && ent === 1) {
+                    cnt = (cnt + 1) & 0x0F;
+                }
+            }
+            if (isCommit) {
+                st.count = cnt;
+                st.prevClk161 = clk;
+            }
+            const rco = (cnt === 15 && ent === 1) ? 1 : 0;
+            outPins.set(14, (cnt >> 0) & 1);
+            outPins.set(13, (cnt >> 1) & 1);
+            outPins.set(12, (cnt >> 2) & 1);
+            outPins.set(11, (cnt >> 3) & 1);
+            outPins.set(15, rco);
+            summary = `CNT=${cnt} (0x${cnt.toString(16).toUpperCase()})${rco ? ' RCO' : ''}`;
+        } else if (comp.model === '74164') {
+            const dsa = P(1, 0), dsb = P(2, 1), clk = P(8, 0), clr = P(9, 1);
+            let bits = st.shiftReg || 0;
+            if (clr === 0) {
+                bits = 0;
+            } else if (isCommit && st.prevClk164 === 0 && clk === 1) {
+                const din = (dsa === 1 && dsb === 1) ? 1 : 0;
+                bits = ((bits << 1) | din) & 0xFF;
+            }
+            if (isCommit) {
+                st.shiftReg = bits;
+                st.prevClk164 = clk;
+            }
+            const qPins = [3, 4, 5, 6, 10, 11, 12, 13];
+            for (let i = 0; i < 8; i++) {
+                outPins.set(qPins[i], (bits >> i) & 1);
+            }
+            summary = `SR=0x${bits.toString(16).toUpperCase().padStart(2, '0')} (${bits.toString(2).padStart(8, '0')})`;
+        } else if (comp.model === '74138') {
+            const addr = (P(3, 0) << 2) | (P(2, 0) << 1) | P(1, 0);
+            const enabled = P(4, 0) === 0 && P(5, 0) === 0 && P(6, 1) === 1;
+            const yPins = [15, 14, 13, 12, 11, 10, 9, 7];
+            for (let i = 0; i < 8; i++) {
+                outPins.set(yPins[i], (enabled && i === addr) ? 0 : 1);
+            }
+            summary = enabled ? `SEL=Y${addr}' (A=${addr})` : 'DISABLED';
+        } else if (comp.model === '74151') {
+            const enBar = P(7, 0);
+            const sel = (P(9, 0) << 2) | (P(10, 0) << 1) | P(11, 0);
+            const dPins = [4, 3, 2, 1, 15, 14, 13, 12];
+            if (enBar === 1) {
+                outPins.set(5, 0);
+                outPins.set(6, 1);
+                summary = 'DISABLED';
+            } else {
+                const y = P(dPins[sel], 0);
+                outPins.set(5, y);
+                outPins.set(6, y ? 0 : 1);
+                summary = `S=${sel} → Y=${y}`;
+            }
+        } else if (comp.model === '7485') {
+            const a = (P(15, 0) << 3) | (P(13, 0) << 2) | (P(12, 0) << 1) | P(10, 0);
+            const b = (P(1, 0) << 3) | (P(14, 0) << 2) | (P(11, 0) << 1) | P(9, 0);
+            let gt = 0, eq = 0, lt = 0;
+            if (a > b) {
+                gt = 1;
+            } else if (a < b) {
+                lt = 1;
+            } else {
+                const iLt = P(2, 0), iEq = P(3, 1), iGt = P(4, 0);
+                if (iEq === 1) { eq = 1; }
+                else if (iGt === 1 && iLt === 0) { gt = 1; }
+                else if (iLt === 1 && iGt === 0) { lt = 1; }
+                else if (iGt === 0 && iLt === 0) { gt = 1; lt = 1; }
+            }
+            outPins.set(5, gt);
+            outPins.set(6, eq);
+            outPins.set(7, lt);
+            const sym = gt && !lt ? '>' : lt && !gt ? '<' : '=';
+            summary = `A(${a}) ${sym} B(${b})`;
         }
 
         return { outPins, summary };
@@ -2034,183 +2485,7 @@
         const icOutputDrivers = new Map(); // pinKey -> 0 | 1
         const icStates = new Map();        // compId -> { powered, fault, gates: Map(gateId -> { outVal, inVals }), msiSummary }
 
-        function evalMsiIC(comp, spec, getPin, phase = 'settle') {
-            if (!comp.state) {
-                comp.state = {
-                    q: [0, 0, 0, 0],
-                    qBar: [1, 1, 1, 1],
-                    count: 0,
-                    prevClk1: 0,
-                    prevClk2: 0
-                };
-            }
-            const st = comp.state;
-            const isCommit = phase === 'commit';
-            const P = (pin, def = 0) => {
-                const v = getPin(`${comp.id}:${pin}`);
-                return (v === 0 || v === 1) ? v : def;
-            };
-            const outPins = new Map();
-            let summary = '';
-
-            if (comp.model === '7474') {
-                // Dual Positive-Edge-Triggered D Flip-Flop w/ Preset & Clear (active-low PRE'/CLR' float HIGH)
-                const clr1 = P(1, 1), d1 = P(2, 0), clk1 = P(3, 0), pre1 = P(4, 1);
-                const clr2 = P(13, 1), d2 = P(12, 0), clk2 = P(11, 0), pre2 = P(10, 1);
-
-                let q1 = st.q[0] ? 1 : 0;
-                let qb1 = st.qBar[0] ? 1 : 0;
-                if (pre1 === 0 && clr1 === 0) {
-                    q1 = 1; qb1 = 1;
-                } else if (pre1 === 0) {
-                    q1 = 1; qb1 = 0;
-                } else if (clr1 === 0) {
-                    q1 = 0; qb1 = 1;
-                } else if (isCommit && st.prevClk1 === 0 && clk1 === 1) {
-                    q1 = d1; qb1 = d1 ? 0 : 1;
-                }
-
-                let q2 = st.q[1] ? 1 : 0;
-                let qb2 = st.qBar[1] ? 1 : 0;
-                if (pre2 === 0 && clr2 === 0) {
-                    q2 = 1; qb2 = 1;
-                } else if (pre2 === 0) {
-                    q2 = 1; qb2 = 0;
-                } else if (clr2 === 0) {
-                    q2 = 0; qb2 = 1;
-                } else if (isCommit && st.prevClk2 === 0 && clk2 === 1) {
-                    q2 = d2; qb2 = d2 ? 0 : 1;
-                }
-
-                if (isCommit) {
-                    st.q[0] = q1; st.qBar[0] = qb1; st.prevClk1 = clk1;
-                    st.q[1] = q2; st.qBar[1] = qb2; st.prevClk2 = clk2;
-                }
-                outPins.set(5, q1); outPins.set(6, qb1);
-                outPins.set(9, q2); outPins.set(8, qb2);
-                summary = `Q1=${q1} Q2=${q2}`;
-            } else if (comp.model === '7475') {
-                // 4-Bit Bistable Transparent D-Latch
-                const d1 = P(2, 0), d2 = P(3, 0), en12 = P(4, 0);
-                const d3 = P(6, 0), d4 = P(7, 0), en34 = P(12, 0);
-                const q = [...(st.q || [0, 0, 0, 0])];
-                if (en12 === 1) { q[0] = d1; q[1] = d2; }
-                if (en34 === 1) { q[2] = d3; q[3] = d4; }
-                if (isCommit) {
-                    st.q = q;
-                    st.qBar = q.map(b => (b ? 0 : 1));
-                }
-                outPins.set(15, q[0]); outPins.set(1, q[0] ? 0 : 1);
-                outPins.set(14, q[1]); outPins.set(13, q[1] ? 0 : 1);
-                outPins.set(11, q[2]); outPins.set(10, q[2] ? 0 : 1);
-                outPins.set(9, q[3]); outPins.set(5, q[3] ? 0 : 1);
-                summary = `Q=${q[3]}${q[2]}${q[1]}${q[0]}`;
-            } else if (comp.model === '74279') {
-                // Quad S-R Bistable Latch (Active-HIGH S/R for intuitive bench operation)
-                const pairs = [
-                    { s: P(1, 0), r: P(2, 0), qPin: 4, qbPin: 3, idx: 0 },
-                    { s: P(5, 0), r: P(6, 0), qPin: 7, qbPin: null, idx: 1 },
-                    { s: P(9, 0), r: P(10, 0), qPin: 11, qbPin: 12, idx: 2 },
-                    { s: P(13, 0), r: P(14, 0), qPin: 15, qbPin: null, idx: 3 }
-                ];
-                const q = [...(st.q || [0, 0, 0, 0])];
-                const qb = [...(st.qBar || [1, 1, 1, 1])];
-                for (const p of pairs) {
-                    if (p.s === 1 && p.r === 0) { q[p.idx] = 1; qb[p.idx] = 0; }
-                    else if (p.s === 0 && p.r === 1) { q[p.idx] = 0; qb[p.idx] = 1; }
-                    else if (p.s === 1 && p.r === 1) { q[p.idx] = 0; qb[p.idx] = 0; }
-                    outPins.set(p.qPin, q[p.idx]);
-                    if (p.qbPin) outPins.set(p.qbPin, qb[p.idx]);
-                }
-                if (isCommit) { st.q = q; st.qBar = qb; }
-                summary = `SR=${q[3]}${q[2]}${q[1]}${q[0]}`;
-            } else if (comp.model === '74283') {
-                // 4-Bit Binary Full Adder with Fast Carry
-                const a = (P(12, 0) << 3) | (P(14, 0) << 2) | (P(3, 0) << 1) | P(5, 0);
-                const b = (P(11, 0) << 3) | (P(15, 0) << 2) | (P(2, 0) << 1) | P(6, 0);
-                const c0 = P(7, 0);
-                const sum = a + b + c0;
-                outPins.set(4, (sum >> 0) & 1);
-                outPins.set(1, (sum >> 1) & 1);
-                outPins.set(13, (sum >> 2) & 1);
-                outPins.set(10, (sum >> 3) & 1);
-                outPins.set(9, (sum >> 4) & 1);
-                summary = `${a}+${b}+${c0}=${sum}`;
-            } else if (comp.model === '74157') {
-                // Quad 2-to-1 Data Multiplexer (Pin 1 = SEL, Pin 15 = EN' active-low)
-                const sel = P(1, 0);
-                const enBar = P(15, 0);
-                if (enBar === 1) {
-                    outPins.set(4, 0); outPins.set(7, 0); outPins.set(9, 0); outPins.set(12, 0);
-                    summary = 'DISABLED';
-                } else {
-                    const y1 = sel ? P(3, 0) : P(2, 0);
-                    const y2 = sel ? P(6, 0) : P(5, 0);
-                    const y3 = sel ? P(10, 0) : P(11, 0);
-                    const y4 = sel ? P(13, 0) : P(14, 0);
-                    outPins.set(4, y1); outPins.set(7, y2); outPins.set(9, y3); outPins.set(12, y4);
-                    summary = `SEL=${sel ? 'B' : 'A'} Y=${y4}${y3}${y2}${y1}`;
-                }
-            } else if (comp.model === '74148') {
-                // 8-to-3 Priority Encoder (inputs 0..7 on pins 10,11,12,13,1,2,3,4; Pin 5 = EI'; outputs A0=9, A1=7, A2=6, GS=14, EO=15)
-                const rawPins = [10, 11, 12, 13, 1, 2, 3, 4].map(p => getPin(`${comp.id}:${p}`));
-                const eiRaw = getPin(`${comp.id}:5`);
-                const activeLowMode = (eiRaw === 0) && rawPins.some(v => v === 0) && !rawPins.some(v => v === 1);
-                if (activeLowMode) {
-                    let pri = -1;
-                    for (let i = 7; i >= 0; i--) {
-                        if (rawPins[i] === 0) { pri = i; break; }
-                    }
-                    const valid = pri >= 0;
-                    const code = valid ? pri : 0;
-                    outPins.set(9, valid ? (((code >> 0) & 1) ^ 1) : 1);
-                    outPins.set(7, valid ? (((code >> 1) & 1) ^ 1) : 1);
-                    outPins.set(6, valid ? (((code >> 2) & 1) ^ 1) : 1);
-                    outPins.set(14, valid ? 0 : 1);
-                    outPins.set(15, valid ? 1 : 0);
-                    summary = valid ? `PRI=I${pri}' (${code})` : 'IDLE';
-                } else {
-                    const d = [P(10, 0), P(11, 0), P(12, 0), P(13, 0), P(1, 0), P(2, 0), P(3, 0), P(4, 0)];
-                    let pri = -1;
-                    for (let i = 7; i >= 0; i--) {
-                        if (d[i] === 1) { pri = i; break; }
-                    }
-                    const valid = pri >= 0 ? 1 : 0;
-                    const code = pri >= 0 ? pri : 0;
-                    outPins.set(9, (code >> 0) & 1);
-                    outPins.set(7, (code >> 1) & 1);
-                    outPins.set(6, (code >> 2) & 1);
-                    outPins.set(14, valid);
-                    outPins.set(15, valid ? 0 : 1);
-                    summary = valid ? `PRI=D${pri} (${code})` : 'IDLE';
-                }
-            } else if (comp.model === '7493') {
-                // 4-Bit Binary Ripple Counter (Pin 1 = CLK, Pins 2 & 3 = Reset R0(1)&R0(2); QA=12, QB=9, QC=8, QD=11)
-                const clk = P(1, 0);
-                const r1 = P(2, 0), r2 = P(3, 0);
-                let cnt = st.count || 0;
-                if (r1 === 1 && r2 === 1) {
-                    cnt = 0;
-                } else if (isCommit) {
-                    if (st.prevClk93 === undefined) {
-                        st.prevClk93 = clk;
-                    } else if (st.prevClk93 === 1 && clk === 0) {
-                        cnt = (cnt + 1) & 0x0F;
-                    }
-                }
-                if (isCommit) {
-                    st.count = cnt;
-                    st.prevClk93 = clk;
-                }
-                outPins.set(12, (cnt >> 0) & 1);
-                outPins.set(9, (cnt >> 1) & 1);
-                outPins.set(8, (cnt >> 2) & 1);
-                outPins.set(11, (cnt >> 3) & 1);
-                summary = `CNT=${cnt} (0x${cnt.toString(16).toUpperCase()})`;
-            }
-
-            return { outPins, summary };
-        }
+        // Uses outer evalMsiIC() (single source of truth for all 14 MSI & sequential 74xx ICs)
 
         function resolveNets() {
             const netState = nets.map(net => {
@@ -3934,13 +4209,15 @@
                 ctx.restore();
             }
 
-            // Soft live glow ONLY when wire carries real closed-loop current or is focused on hover
-            if (!preview && !conflict && (focused || hasActiveFlow)) {
+            // Soft live glow when wire is selected, focused on hover, or carries real closed-loop current
+            if (!preview && !conflict && (selected || focused || hasActiveFlow)) {
                 ctx.save();
-                ctx.strokeStyle = focused
-                    ? 'rgba(56, 189, 248, 0.42)'
+                ctx.strokeStyle = selected
+                    ? 'rgba(99, 179, 255, 0.56)'
+                    : focused
+                    ? 'rgba(56, 189, 248, 0.46)'
                     : (customHex ? customHex + '44' : COLORS.wire1Glow);
-                ctx.lineWidth = mainWidth + 6.5;
+                ctx.lineWidth = mainWidth + (selected ? 8.5 : 6.5);
                 ctx.lineCap = 'round';
                 ctx.lineJoin = 'round';
                 this.traceWireWithHops(points, crossings);
@@ -4156,8 +4433,8 @@
                 }
             }
 
-            // 2. DIP Package Body (Semi-Transparent X-Ray vs Opaque Ceramic)
-            roundedRect(ctx, -halfW, -halfH, bodyW, bodyH, 8);
+            // 2. DIP Package Body (Crisp sharp corners r = 2)
+            roundedRect(ctx, -halfW, -halfH, bodyW, bodyH, 2);
             ctx.fillStyle = this.xrayMode ? COLORS.icBodyXray : COLORS.icBodyOpaque;
             ctx.fill();
 
@@ -5050,6 +5327,23 @@
             for (const comp of doc.components) {
                 if (comp.kind === 'breadboard') continue;
                 const isSelected = uiState.selected && uiState.selected.kind === 'comp' && uiState.selected.id === comp.id;
+                const isHovered = uiState.hoverCompId === comp.id && !isSelected;
+                if (isHovered) {
+                    const rect = getComponentOcclusionLocalRect(comp);
+                    if (rect) {
+                        ctx.save();
+                        ctx.translate(comp.position.x, comp.position.y);
+                        if (comp.rotation) ctx.rotate((comp.rotation * Math.PI) / 180);
+                        roundedRect(ctx, rect.left - 5, rect.top - 5, (rect.right - rect.left) + 10, (rect.bottom - rect.top) + 10, 7);
+                        ctx.fillStyle = 'rgba(56, 189, 248, 0.08)';
+                        ctx.fill();
+                        ctx.strokeStyle = 'rgba(56, 189, 248, 0.72)';
+                        ctx.lineWidth = 1.6;
+                        ctx.setLineDash([5, 3]);
+                        ctx.stroke();
+                        ctx.restore();
+                    }
+                }
                 if (comp.kind === 'ic') {
                     this.drawICPackage(comp, evalData, isSelected, doc.autoPower);
                 } else {
@@ -5086,6 +5380,25 @@
                     currentMa: wc ? wc.currentMa : 0,
                     flowDir: wc ? wc.dir : 0
                 });
+                if (isSelected && pts && pts.length >= 2) {
+                    const pStart = pts[0];
+                    const pEnd = pts[pts.length - 1];
+                    const midIdx = Math.floor(pts.length / 2);
+                    const pMid = pts.length > 2
+                        ? pts[midIdx]
+                        : { x: (pStart.x + pEnd.x) / 2, y: (pStart.y + pEnd.y) / 2 };
+                    for (const hp of [pStart, pMid, pEnd]) {
+                        ctx.save();
+                        ctx.beginPath();
+                        ctx.arc(hp.x, hp.y, 4.6, 0, Math.PI * 2);
+                        ctx.fillStyle = '#ffffff';
+                        ctx.fill();
+                        ctx.lineWidth = 2;
+                        ctx.strokeStyle = '#38bdf8';
+                        ctx.stroke();
+                        ctx.restore();
+                    }
+                }
             }
 
             // Draw T-junction dots where same-net wires branch
@@ -5318,6 +5631,7 @@
         let selected = null; // { kind: 'comp' | 'wire', id }
         let wireStartPin = null;
         let hoverPinKey = null;
+        let hoverCompId = null;
         let hoverWireId = null;
         let hoverWireNetId = null;
         let activeWireColor = 'auto';
@@ -5407,6 +5721,7 @@
                     selected,
                     wireStartPin,
                     hoverPinKey,
+                    hoverCompId,
                     hoverWireId,
                     hoverWireNetId,
                     activeWireColor,
@@ -7467,55 +7782,24 @@
         }
 
         function findHitComponent(worldPt) {
-            // Check non-breadboard components FIRST so parts plugged into a breadboard are always selected/dragged cleanly!
+            const grabPad = Math.max(4, Math.min(8, 5 / (renderer.view.zoom || 1)));
+            // Check non-breadboard components FIRST using their actual rotated visual footprint!
             for (let i = currentDoc.components.length - 1; i >= 0; i--) {
                 const c = currentDoc.components[i];
                 if (c.kind === 'breadboard') continue;
-                const b = getComponentBounds(c);
-                if (worldPt.x >= b.x && worldPt.x <= b.x + b.w && worldPt.y >= b.y && worldPt.y <= b.y + b.h) {
-                    return c;
-                }
+                if (isPointOnComponent(c, worldPt, grabPad)) return c;
             }
             // Then check breadboards underneath
             for (let i = currentDoc.components.length - 1; i >= 0; i--) {
                 const c = currentDoc.components[i];
                 if (c.kind !== 'breadboard') continue;
-                const b = getComponentBounds(c);
-                if (worldPt.x >= b.x && worldPt.x <= b.x + b.w && worldPt.y >= b.y && worldPt.y <= b.y + b.h) {
-                    return c;
-                }
+                if (isPointOnComponent(c, worldPt, 0)) return c;
             }
             return null;
         }
 
-        function distToSegment(pt, a, b) {
-            const dx = b.x - a.x;
-            const dy = b.y - a.y;
-            const len2 = dx * dx + dy * dy;
-            if (len2 < 1e-6) return Math.hypot(pt.x - a.x, pt.y - a.y);
-            const t = Math.max(0, Math.min(1, ((pt.x - a.x) * dx + (pt.y - a.y) * dy) / len2));
-            return Math.hypot(pt.x - (a.x + t * dx), pt.y - (a.y + t * dy));
-        }
-
-        function findHitWire(worldPt, tol = 8 / renderer.view.zoom) {
-            const wireGeom = computeICWireGeometry(currentDoc, evalData.pins, evalData.pinToNet);
-            for (const w of currentDoc.wires) {
-                const pts = wireGeom.routes.get(w.id) || [];
-                for (let i = 1; i < pts.length; i++) {
-                    const a = pts[i - 1];
-                    const b = pts[i];
-                    if (distToSegment(worldPt, a, b) <= tol) {
-                        const isVert = Math.abs(a.x - b.x) < 1e-4;
-                        return {
-                            wire: w,
-                            segA: { ...a },
-                            segB: { ...b },
-                            verticalSegment: isVert
-                        };
-                    }
-                }
-            }
-            return null;
+        function findHitWire(worldPt, tol = Math.max(7, Math.min(22, 10 / (renderer.view.zoom || 1)))) {
+            return findClosestWire(currentDoc, evalData, worldPt, tol);
         }
 
         const isPlacementTool = t => Boolean(
@@ -7598,13 +7882,17 @@
                 return;
             }
 
-            // Check pin hit first (for wiring in both 'select' and 'wire' tools)
-            const pinRadius = ((tool === 'wire' || wireStartPin)
-                ? (e.pointerType === 'touch' ? 24 : 16)
-                : (e.pointerType === 'touch' ? 16 : 11)) / renderer.view.zoom;
-            const wireRadius = (e.pointerType === 'touch' ? 14 : 8) / renderer.view.zoom;
-            const hitPin = findNearestPin(worldPt, pinRadius);
-            if (hitPin) {
+            // Unified visual-Z picking: wires on top of a breadboard are ALWAYS selectable,
+            // components use their true rotated visual hitboxes, and open breadboard holes never steal wire/part clicks!
+            const picked = pickElectronicsTarget(currentDoc, evalData, worldPt, {
+                zoom: renderer.view.zoom,
+                tool,
+                wireStartPin,
+                isTouch: e.pointerType === 'touch'
+            });
+
+            if (picked && picked.kind === 'pin') {
+                const hitPin = picked.pin;
                 if (wireStartPin && wireStartPin.key !== hitPin.key) {
                     const next = cloneICDoc(currentDoc);
                     if (connectICWire(next, wireStartPin.key, hitPin.key, [], { color: activeWireColor })) {
@@ -7626,8 +7914,8 @@
             }
 
             // If we already have a wireStartPin and clicked on an existing wire, branch from that wire (T-junction)!
-            const hitW = findHitWire(worldPt, wireRadius);
-            if (wireStartPin && hitW) {
+            if (wireStartPin && picked && picked.kind === 'wire') {
+                const hitW = picked.wireHit;
                 const targetKey = hitW.wire.from !== wireStartPin.key ? hitW.wire.from : hitW.wire.to;
                 if (targetKey && targetKey !== wireStartPin.key) {
                     const next = cloneICDoc(currentDoc);
@@ -7652,10 +7940,35 @@
                 return;
             }
 
-            // Check component hit
-            const hitComp = findHitComponent(worldPt);
-            if (hitComp) {
+            // Wire hit (works even when the wire lies directly over a breadboard and its holes!)
+            if (picked && picked.kind === 'wire') {
+                const hitW = picked.wireHit;
+                selected = { kind: 'wire', id: hitW.wire.id };
+                hoverWireId = hitW.wire.id;
+                hoverPinKey = null;
+                hoverCompId = null;
+                dragState = {
+                    type: 'moveWire',
+                    id: hitW.wire.id,
+                    startClientX: e.clientX,
+                    startClientY: e.clientY,
+                    segA: hitW.segA,
+                    segB: hitW.segB,
+                    verticalSegment: hitW.verticalSegment,
+                    baseDoc: cloneICDoc(currentDoc),
+                    moved: false
+                };
+                syncInspector();
+                scheduleRender();
+                return;
+            }
+
+            // Component hit (non-breadboard parts first, breadboard body last!)
+            if (picked && picked.kind === 'comp') {
+                const hitComp = picked.comp;
                 selected = { kind: 'comp', id: hitComp.id };
+                hoverCompId = hitComp.kind === 'breadboard' ? null : hitComp.id;
+                canvas.style.cursor = 'grabbing';
 
                 // Momentary Push Button press-and-hold!
                 if (hitComp.kind === 'pushbutton' && !hitComp.latched) {
@@ -7683,29 +7996,11 @@
                 dragState = {
                     type: 'moveComp',
                     id: hitComp.id,
+                    isBreadboard: hitComp.kind === 'breadboard',
                     startClientX: e.clientX,
                     startClientY: e.clientY,
                     origPos: { ...hitComp.position },
                     pluggedChildren,
-                    baseDoc: cloneICDoc(currentDoc),
-                    moved: false
-                };
-                syncInspector();
-                scheduleRender();
-                return;
-            }
-
-            // Check wire hit (select and allow dragging the wire segment to reroute!)
-            if (hitW) {
-                selected = { kind: 'wire', id: hitW.wire.id };
-                dragState = {
-                    type: 'moveWire',
-                    id: hitW.wire.id,
-                    startClientX: e.clientX,
-                    startClientY: e.clientY,
-                    segA: hitW.segA,
-                    segB: hitW.segB,
-                    verticalSegment: hitW.verticalSegment,
                     baseDoc: cloneICDoc(currentDoc),
                     moved: false
                 };
@@ -7752,20 +8047,33 @@
             cursorWorld = worldPt;
 
             if (!dragState) {
-                const hp = findNearestPin(worldPt);
-                const nextKey = hp ? hp.key : null;
-                const hitW = !hp ? findHitWire(worldPt) : null;
+                const picked = pickElectronicsTarget(currentDoc, evalData, worldPt, {
+                    zoom: renderer.view.zoom,
+                    tool,
+                    wireStartPin,
+                    isTouch: e.pointerType === 'touch'
+                });
+                const nextKey = (picked && picked.kind === 'pin') ? picked.pin.key : null;
+                const hitW = (picked && picked.kind === 'wire') ? picked.wireHit : null;
                 const nextWireId = hitW ? hitW.wire.id : null;
                 const nextWireNet = hitW ? evalData.pinToNet.get(hitW.wire.from) : null;
-                canvas.style.cursor = hp
+                const nextCompId = (picked && picked.kind === 'comp' && picked.comp.kind !== 'breadboard')
+                    ? picked.comp.id
+                    : null;
+
+                canvas.style.cursor = nextKey
                     ? 'crosshair'
                     : hitW
                     ? (hitW.verticalSegment ? 'ew-resize' : 'ns-resize')
+                    : nextCompId
+                    ? 'grab'
                     : 'default';
-                if (nextKey !== hoverPinKey || nextWireId !== hoverWireId) {
+
+                if (nextKey !== hoverPinKey || nextWireId !== hoverWireId || nextCompId !== hoverCompId) {
                     hoverPinKey = nextKey;
                     hoverWireId = nextWireId;
                     hoverWireNetId = nextWireNet !== undefined ? nextWireNet : null;
+                    hoverCompId = nextCompId;
                     scheduleRender();
                 } else if (wireStartPin || isPlacementTool(tool) || hoverWireId) {
                     scheduleRender();
@@ -7789,7 +8097,8 @@
 
             if (dragState.type === 'moveComp') {
                 const distPx = Math.hypot(e.clientX - dragState.startClientX, e.clientY - dragState.startClientY);
-                if (distPx > 4) {
+                const deadzone = dragState.isBreadboard ? 8 : 4;
+                if (distPx > deadzone) {
                     dragState.moved = true;
                     if (activePushBtnId) {
                         const pb = currentDoc.components.find(c => c.id === activePushBtnId);
@@ -7802,16 +8111,22 @@
                 const dx = (e.clientX - dragState.startClientX) / renderer.view.zoom;
                 const dy = (e.clientY - dragState.startClientY) / renderer.view.zoom;
                 const snap = $('icSnapToggle')?.checked && !e.shiftKey;
-                const nextPos = snapICPoint({ x: dragState.origPos.x + dx, y: dragState.origPos.y + dy }, snap);
+                const rawPos = { x: dragState.origPos.x + dx, y: dragState.origPos.y + dy };
+                const nextPos = snapICPoint(rawPos, snap);
                 const comp = currentDoc.components.find(c => c.id === dragState.id);
                 if (comp) {
                     comp.position = nextPos;
                     dragState.snapHoles = null;
                     if (snap && comp.kind !== 'breadboard') {
-                        const bbSnap = snapCompToBreadboard(currentDoc, comp);
+                        // Use raw cursor-tracked position with a balanced 28px magnetic radius so sliding
+                        // 1 breadboard hole over or pulling off the breadboard feels smooth and never sticky!
+                        comp.position = { x: Math.round(rawPos.x), y: Math.round(rawPos.y) };
+                        const bbSnap = snapCompToBreadboard(currentDoc, comp, 28);
                         if (bbSnap) {
                             comp.position = { x: bbSnap.x, y: bbSnap.y };
                             dragState.snapHoles = bbSnap.holes;
+                        } else {
+                            comp.position = nextPos;
                         }
                     }
                     const deltaX = comp.position.x - dragState.origPos.x;
@@ -8048,6 +8363,7 @@
             if (!dragState) {
                 cursorWorld = null;
                 hoverPinKey = null;
+                hoverCompId = null;
                 hoverWireId = null;
                 hoverWireNetId = null;
                 scheduleRender();
@@ -8214,8 +8530,11 @@
         getComponentPins,
         getComponentBounds,
         getComponentOcclusionLocalRect,
+        isPointOnComponent,
         isPointUnderComponent,
         isBreadboardHoleAccessible,
+        findClosestWire,
+        pickElectronicsTarget,
         snapCompToBreadboard,
         connectICWire,
         tidyAllWires,

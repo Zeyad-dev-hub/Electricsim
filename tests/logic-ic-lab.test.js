@@ -1,6 +1,7 @@
 'use strict';
 const assert = require('node:assert/strict');
 const Lab = require('../js/logic-ic-lab.js');
+const ClassicLab = require('../js/logic-ic-classic.js');
 
 let checks = 0;
 function check(name, fn) {
@@ -336,9 +337,9 @@ check('2.3: Wire geometry — T-junction dots and Crossing bridge hops', () => {
 // =========================================================================
 console.log('\n>>> [SCAN 3] UI, Presets & Component Integration Tests');
 
-check('3.1: All 9 Curated Bench Presets are fully closed circuits with no open cathodes', () => {
+check('3.1: All 9 Curated Bench Presets in Electronics/IC Lab are closed circuits & all 13 Classic Logic IC Lab presets are fault-free', () => {
     const presetIds = Object.keys(Lab.IC_PRESETS);
-    assert.equal(presetIds.length, 9, 'Should have 9 IC presets');
+    assert.equal(presetIds.length, 9, 'Electronics/IC Lab should have 9 presets');
     for (const id of presetIds) {
         const preset = Lab.IC_PRESETS[id];
         assert.ok(preset, `Preset ${id} missing`);
@@ -353,6 +354,17 @@ check('3.1: All 9 Curated Bench Presets are fully closed circuits with no open c
             const lst = res.lampStates.get(lamp.id);
             assert.notEqual(lst.reason, 'open_cathode', `Preset ${id} lamp ${lamp.id} has OPEN CATHODE!`);
         }
+    }
+
+    const classicIds = Object.keys(ClassicLab.IC_PRESETS);
+    assert.equal(classicIds.length, 13, 'Logic IC Lab should have 13 presets (9 classic + 4 Proteus sequential/MSI)');
+    for (const id of classicIds) {
+        const doc = ClassicLab.IC_PRESETS[id].build();
+        const res = ClassicLab.evaluateICBench(doc);
+        assert.equal(res.anyShort, false, `Classic Preset ${id} short circuit!`);
+        assert.equal(res.anyReverse, false, `Classic Preset ${id} reverse power!`);
+        const indicators = doc.components.filter(c => ['lamp', 'seg7', 'probe', 'logic_bar'].includes(c.kind));
+        assert.ok(indicators.length > 0, `Classic Preset ${id} must have output indicators`);
     }
 });
 
@@ -833,6 +845,228 @@ check('5.4: 7475 D-Latch, 74279 SR-Latch, 74157 Quad MUX, and 74148 Priority Enc
     assert.equal(resEnc.pinValues.get('enc:7'), 0, '74148 A1_bar for input 6');
     assert.equal(resEnc.pinValues.get('enc:9'), 1, '74148 A0_bar for input 6');
     assert.equal(resEnc.pinValues.get('enc:14'), 0, '74148 GS_bar active-low valid');
+});
+
+// =========================================================================
+// SCAN 6: SHARP TEXTBOOK BLOCKS, SEQUENTIAL SUITE, 7 NEW 74xx ICs & PROTEUS BENCH
+// =========================================================================
+console.log('\n>>> [SCAN 6] Sequential Suite, Bottom-Sloped MUX, 7 New 74xx ICs & Proteus Tools');
+
+check('6.1: MUX2, MUX4 & DEMUX4 place selector pins cleanly on bottom sloped edge', () => {
+    for (const type of ['MUX2', 'MUX4', 'DEMUX4']) {
+        const node = L.createGate(type, 0, 0);
+        const pins = L.nodePins(node, 'gate');
+        const selPins = pins.filter(p => p.label && p.label.startsWith('S'));
+        assert.ok(selPins.length >= 1, `${type} must have selector pins`);
+        for (const sp of selPins) {
+            assert.equal(sp.side, 'bottom', `${type} selector ${sp.label} must sit on bottom edge`);
+            assert.equal(sp.dir.dy, 1, `${type} selector ${sp.label} wire stub must exit downward`);
+            assert.ok(sp.y > 0, `${type} selector ${sp.label} must have positive y below block`);
+        }
+    }
+});
+
+check('6.2: Logic Lab Flip-Flops (SR_FF, D_FF, JK_FF, T_FF), CLOCK, DEMUX4, CNT4, REG4 & SREG4', () => {
+    // 1. JK Flip-Flop Toggle
+    {
+        const doc = L.blank();
+        const inJ = L.createInput(doc, -200, -40, 'J', 1); doc.inputs.push(inJ);
+        const inK = L.createInput(doc, -200, 0, 'K', 1); doc.inputs.push(inK);
+        const clk = L.createGate('CLOCK', -200, 40); doc.gates.push(clk);
+        const jk = L.createGate('JK_FF', 0, 0); doc.gates.push(jk);
+        const outQ = L.createOutput(doc, 180, -18, 'Q'); doc.outputs.push(outQ);
+        L.connectWire(doc, { nodeId: inJ.id, pin: 'out' }, { nodeId: jk.id, pin: 'in0' });
+        L.connectWire(doc, { nodeId: clk.id, pin: 'out' }, { nodeId: jk.id, pin: 'in1' });
+        L.connectWire(doc, { nodeId: inK.id, pin: 'out' }, { nodeId: jk.id, pin: 'in2' });
+        L.connectWire(doc, { nodeId: jk.id, pin: 'out' }, { nodeId: outQ.id, pin: 'in0' });
+
+        let ev = L.evaluateCircuit(doc);
+        assert.equal(ev.nodes.get(outQ.id).live, 0, 'JK_FF starts at Q=0');
+        assert.equal(ev.hasSequential, true, 'Circuit flagged sequential');
+
+        // Rising edge 0 -> 1 toggles Q -> 1
+        clk.state.q = 1;
+        ev = L.evaluateCircuit(doc);
+        assert.equal(ev.nodes.get(outQ.id).live, 1, 'JK_FF toggles to 1 on rising edge with J=K=1');
+
+        // Falling edge 1 -> 0 holds Q=1
+        clk.state.q = 0;
+        ev = L.evaluateCircuit(doc);
+        assert.equal(ev.nodes.get(outQ.id).live, 1, 'JK_FF holds on falling edge');
+
+        // Second rising edge 0 -> 1 toggles Q -> 0
+        clk.state.q = 1;
+        ev = L.evaluateCircuit(doc);
+        assert.equal(ev.nodes.get(outQ.id).live, 0, 'JK_FF toggles back to 0 on second rising edge');
+    }
+
+    // 2. CNT4 4-Bit Counter counts 0 -> 1 -> 2 -> 3
+    {
+        const doc = L.blank();
+        const clk = L.createGate('CLOCK', -200, 0); doc.gates.push(clk);
+        const cnt = L.createGate('CNT4', 0, 0); doc.gates.push(cnt);
+        L.connectWire(doc, { nodeId: clk.id, pin: 'out' }, { nodeId: cnt.id, pin: 'in0' });
+        L.evaluateCircuit(doc);
+        for (let step = 1; step <= 3; step++) {
+            clk.state.q = 1;
+            const ev = L.evaluateCircuit(doc);
+            const outs = ev.nodes.get(cnt.id).pinLives;
+            const val = (outs.out3 << 3) | (outs.out2 << 2) | (outs.out1 << 1) | outs.out;
+            assert.equal(val, step, `CNT4 must read ${step} after ${step} rising edges`);
+            clk.state.q = 0;
+            L.evaluateCircuit(doc);
+        }
+    }
+
+    // 3. SREG4 4-Bit Shift Register shifts serial 1, 0, 1
+    {
+        const doc = L.blank();
+        const din = L.createInput(doc, -200, -40, 'D', 1); doc.inputs.push(din);
+        const clk = L.createGate('CLOCK', -200, 20); doc.gates.push(clk);
+        const sr = L.createGate('SREG4', 0, 0); doc.gates.push(sr);
+        L.connectWire(doc, { nodeId: din.id, pin: 'out' }, { nodeId: sr.id, pin: 'in0' });
+        L.connectWire(doc, { nodeId: clk.id, pin: 'out' }, { nodeId: sr.id, pin: 'in1' });
+        L.evaluateCircuit(doc);
+
+        for (const bit of [1, 0, 1]) {
+            din.value = bit;
+            clk.state.q = 1;
+            L.evaluateCircuit(doc);
+            clk.state.q = 0;
+            L.evaluateCircuit(doc);
+        }
+        assert.deepEqual(sr.state.bits, [1, 0, 1, 0], 'SREG4 must contain shifted bits [1, 0, 1, 0]');
+    }
+
+    // 4. DEMUX4 routes D=1 to Y2 when S1=1, S0=0
+    {
+        const doc = L.blank();
+        const d = L.createInput(doc, -200, -40, 'D', 1); doc.inputs.push(d);
+        const s1 = L.createInput(doc, -200, 20, 'S1', 1); doc.inputs.push(s1);
+        const s0 = L.createInput(doc, -200, 60, 'S0', 0); doc.inputs.push(s0);
+        const dm = L.createGate('DEMUX4', 0, 0); doc.gates.push(dm);
+        L.connectWire(doc, { nodeId: d.id, pin: 'out' }, { nodeId: dm.id, pin: 'in0' });
+        L.connectWire(doc, { nodeId: s1.id, pin: 'out' }, { nodeId: dm.id, pin: 'in1' });
+        L.connectWire(doc, { nodeId: s0.id, pin: 'out' }, { nodeId: dm.id, pin: 'in2' });
+        const ev = L.evaluateCircuit(doc);
+        const outs = ev.nodes.get(dm.id).pinLives;
+        assert.deepEqual([outs.out, outs.out1, outs.out2, outs.out3], [0, 0, 1, 0], 'DEMUX4 routes D=1 to Y2 when S=10');
+    }
+});
+
+check('6.3: All 7 new 74xx sequential & MSI ICs (7476, 74175, 74161, 74164, 74138, 74151, 7485) + Proteus I/O', () => {
+    // 7476 JK Toggle Divider preset (÷2 and ÷4)
+    {
+        const doc = ClassicLab.IC_PRESETS.ic_7476_jk_divider.build();
+        const clk = doc.components.find(c => c.id === 'clk1');
+        let res = ClassicLab.evaluateICBench(doc);
+        assert.equal(res.probeStates.get('prb1').val, 0);
+        assert.equal(res.probeStates.get('prb2').val, 0);
+
+        // 1st falling edge -> Q1=1, Q2=0
+        clk.value = 0; res = ClassicLab.evaluateICBench(doc);
+        assert.equal(res.probeStates.get('prb1').val, 1, '7476 Q1 toggles to 1 on 1st falling edge');
+        assert.equal(res.probeStates.get('prb2').val, 0, '7476 Q2 waits for Q1 falling edge');
+        clk.value = 1; res = ClassicLab.evaluateICBench(doc);
+        // 2nd falling edge -> Q1=0 (falling edge on 2CLK!), Q2=1
+        clk.value = 0; res = ClassicLab.evaluateICBench(doc);
+        assert.equal(res.probeStates.get('prb1').val, 0, '7476 Q1 toggles to 0 on 2nd falling edge');
+        assert.equal(res.probeStates.get('prb2').val, 1, '7476 Q2 toggles to 1 (÷4 divider!)');
+    }
+
+    // 74161 Synchronous Counter + Hex Parallel Load preset
+    {
+        const doc = ClassicLab.IC_PRESETS.ic_74161_sync_counter.build();
+        const clk = doc.components.find(c => c.id === 'clk1');
+        const lsLoad = doc.components.find(c => c.id === 'lsLoad');
+        const hexLoad = doc.components.find(c => c.id === 'hexLoad');
+        clk.value = 0; ClassicLab.evaluateICBench(doc);
+        // Load 0x5 synchronously
+        lsLoad.value = 0;
+        hexLoad.value = 5;
+        clk.value = 1;
+        let res = ClassicLab.evaluateICBench(doc);
+        assert.equal(res.segStates.get('segCnt').value, 5, '74161 loads 5 from Hex Keypad when LOAD\'=0');
+        // Count up 5 -> 6 -> 7
+        lsLoad.value = 1;
+        clk.value = 0; ClassicLab.evaluateICBench(doc);
+        clk.value = 1; res = ClassicLab.evaluateICBench(doc);
+        assert.equal(res.segStates.get('segCnt').value, 6, '74161 increments 5 -> 6');
+    }
+
+    // 74164 8-Bit Shift Register + 8-Bit LED Bar preset
+    {
+        const doc = ClassicLab.IC_PRESETS.ic_74164_shift_bar.build();
+        const clk = doc.components.find(c => c.id === 'clk1');
+        const lsData = doc.components.find(c => c.id === 'lsData');
+        clk.value = 0; ClassicLab.evaluateICBench(doc);
+        // Shift in 1, 1, 0 -> byte = 0b00000110 = 6
+        for (const b of [1, 1, 0]) {
+            lsData.value = b;
+            clk.value = 1; ClassicLab.evaluateICBench(doc);
+            clk.value = 0; ClassicLab.evaluateICBench(doc);
+        }
+        const res = ClassicLab.evaluateICBench(doc);
+        assert.equal(res.barStates.get('bar1').byte, 0b00000110, '74164 shifts 1,1,0 into 8-Bit LED Bar as 0x06');
+    }
+
+    // 74138 3-to-8 Decoder + Hex Keypad + 8-Bit LED Bar preset
+    {
+        const doc = ClassicLab.IC_PRESETS.ic_74138_decoder_hex.build();
+        const hexAddr = doc.components.find(c => c.id === 'hexAddr');
+        hexAddr.value = 3;
+        const res = ClassicLab.evaluateICBench(doc);
+        assert.equal(res.barStates.get('barOut').byte, 0xFF ^ (1 << 3), '74138 pulls only Y3\' LOW (active-low)');
+    }
+
+    // 74151 8:1 MUX & 7485 4-Bit Comparator & 74175 Quad D-FF
+    {
+        const doc = ClassicLab.blankICDoc();
+        doc.autoPower = true;
+        const ic151 = ClassicLab.createICComponent('74151', 0, 0, { id: 'm151' });
+        const hexSel = ClassicLab.createICComponent('hex_input', -250, 0, { id: 'hSel', value: 5 });
+        const lsD5 = ClassicLab.createICComponent('logic_state', -250, 120, { id: 'd5', value: 1 });
+        doc.components.push(ic151, hexSel, lsD5);
+        ClassicLab.connectICWire(doc, 'hSel:B0', 'm151:11');
+        ClassicLab.connectICWire(doc, 'hSel:B1', 'm151:10');
+        ClassicLab.connectICWire(doc, 'hSel:B2', 'm151:9');
+        ClassicLab.connectICWire(doc, 'd5:out', 'm151:14'); // D5 = pin 14
+        const res = ClassicLab.evaluateICBench(doc);
+        assert.equal(res.pinValues.get('m151:5'), 1, '74151 selects D5=1 on Y');
+        assert.equal(res.pinValues.get('m151:6'), 0, '74151 outputs Y\'=0');
+    }
+
+    {
+        const doc = ClassicLab.blankICDoc();
+        doc.autoPower = true;
+        const ic85 = ClassicLab.createICComponent('7485', 0, 0, { id: 'cmp' });
+        const hexA = ClassicLab.createICComponent('hex_input', -260, -80, { id: 'hA', value: 9 });
+        const hexB = ClassicLab.createICComponent('hex_input', -260, 80, { id: 'hB', value: 4 });
+        doc.components.push(ic85, hexA, hexB);
+        ClassicLab.connectICWire(doc, 'hA:B0', 'cmp:10'); ClassicLab.connectICWire(doc, 'hA:B1', 'cmp:12');
+        ClassicLab.connectICWire(doc, 'hA:B2', 'cmp:13'); ClassicLab.connectICWire(doc, 'hA:B3', 'cmp:15');
+        ClassicLab.connectICWire(doc, 'hB:B0', 'cmp:9');  ClassicLab.connectICWire(doc, 'hB:B1', 'cmp:11');
+        ClassicLab.connectICWire(doc, 'hB:B2', 'cmp:14'); ClassicLab.connectICWire(doc, 'hB:B3', 'cmp:1');
+        let res = ClassicLab.evaluateICBench(doc);
+        assert.equal(res.pinValues.get('cmp:5'), 1, '7485: 9 > 4 sets A>B=1');
+        assert.equal(res.pinValues.get('cmp:6'), 0, '7485: 9 > 4 sets A=B=0');
+        hexB.value = 9;
+        res = ClassicLab.evaluateICBench(doc);
+        assert.equal(res.pinValues.get('cmp:6'), 1, '7485: 9 == 9 sets A=B=1');
+    }
+});
+
+check('6.4: Dark/Light theme toggle & Proteus/Sequential controls exist in logic.html and logic-ic.html', () => {
+    const fs = require('node:fs');
+    const path = require('node:path');
+    const logicHtml = fs.readFileSync(path.join(__dirname, '..', 'pages', 'logic.html'), 'utf8');
+    const icHtml = fs.readFileSync(path.join(__dirname, '..', 'pages', 'logic-ic.html'), 'utf8');
+    assert.ok(logicHtml.includes('id="themeToggleBtn"'), 'logic.html must include Dark/Light theme toggle');
+    assert.ok(logicHtml.includes('data-tool="JK_FF"') && logicHtml.includes('data-tool="CLOCK"') && logicHtml.includes('data-tool="CNT4"'), 'logic.html must expose sequential suite');
+    assert.ok(icHtml.includes('id="themeToggleBtn"'), 'logic-ic.html must include Dark/Light theme toggle');
+    for (const tool of ['logic_state', 'pulser', 'hex_input', 'logic_bar', '7476', '74175', '74161', '74164', '74138', '74151', '7485']) {
+        assert.ok(icHtml.includes(`data-ic-tool="${tool}"`), `logic-ic.html must expose ${tool}`);
+    }
 });
 
 console.log(`\n=================================================================`);

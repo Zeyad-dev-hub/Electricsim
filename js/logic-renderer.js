@@ -2,27 +2,89 @@
     'use strict';
     const L = root.LogicLab || (root.LogicLab = {});
 
-    const COLORS = {
+    const DARK_COLORS = {
         bg: '#06070b',
+        gridDot: 'rgba(255, 255, 255, 0.08)',
         wire0: '#59677f',
         wire1: '#3dd9ff',
         wire1Glow: 'rgba(61, 217, 255, 0.22)',
         wireFloat: '#7b879c',
         wireLoop: '#ff5a52',
         gateFill: '#0e111a',
+        gateFillTop: '#141926',
+        gateFillBot: '#0b0e16',
+        gateFillActTop: '#16253b',
+        gateFillActBot: '#0b1220',
         gateFillActive: '#111827',
         gateStroke: '#b9c6da',
         gateStroke1: '#3dd9ff',
         gateStrokeLoop: '#ff5a52',
         selected: '#8b9dff',
-        hoverHalo: 'rgba(61, 217, 255, 0.32)',
+        hoverHalo: 'rgba(61, 217, 255, 0.28)',
         text: '#e8eef7',
+        titleText: '#f8fafc',
         muted: '#8fa0b5',
+        innerRule: 'rgba(255, 255, 255, 0.14)',
+        badgeBg: 'rgba(255, 255, 255, 0.06)',
+        badgeBorder: 'rgba(255, 255, 255, 0.18)',
         amber: '#f6b944',
         emerald: '#37e0a1',
         pinFill: '#141824',
         pinHover: '#f6b944'
     };
+
+    const LIGHT_COLORS = {
+        bg: '#f4f7fb',
+        gridDot: 'rgba(15, 23, 42, 0.13)',
+        wire0: '#64748b',
+        wire1: '#0284c7',
+        wire1Glow: 'rgba(2, 132, 199, 0.16)',
+        wireFloat: '#94a3b8',
+        wireLoop: '#dc2626',
+        gateFill: '#ffffff',
+        gateFillTop: '#ffffff',
+        gateFillBot: '#f1f5f9',
+        gateFillActTop: '#e0f2fe',
+        gateFillActBot: '#f0f9ff',
+        gateFillActive: '#e0f2fe',
+        gateStroke: '#1e293b',
+        gateStroke1: '#0284c7',
+        gateStrokeLoop: '#dc2626',
+        selected: '#4f46e5',
+        hoverHalo: 'rgba(2, 132, 199, 0.18)',
+        text: '#0f172a',
+        titleText: '#0f172a',
+        muted: '#475569',
+        innerRule: 'rgba(15, 23, 42, 0.16)',
+        badgeBg: 'rgba(15, 23, 42, 0.05)',
+        badgeBorder: 'rgba(15, 23, 42, 0.22)',
+        amber: '#b45309',
+        emerald: '#059669',
+        pinFill: '#ffffff',
+        pinHover: '#d97706'
+    };
+
+    function isLightTheme() {
+        return typeof document !== 'undefined' && document.documentElement?.dataset?.theme === 'light';
+    }
+
+    function getColors() {
+        return isLightTheme() ? LIGHT_COLORS : DARK_COLORS;
+    }
+
+    // Dynamic Proxy so existing COLORS.xxx reads always reflect active Dark/Light theme!
+    const COLORS = new Proxy({}, {
+        get(_, prop) { return getColors()[prop]; }
+    });
+
+    function sharpTrapezoid(ctx, xLeft, xRight, halfHLeft, halfHRight) {
+        ctx.beginPath();
+        ctx.moveTo(xLeft, -halfHLeft);
+        ctx.lineTo(xRight, -halfHRight);
+        ctx.lineTo(xRight, halfHRight);
+        ctx.lineTo(xLeft, halfHLeft);
+        ctx.closePath();
+    }
 
     function roundedRect(ctx, x, y, w, h, r) {
         const radius = Math.min(r, w / 2, h / 2);
@@ -218,7 +280,7 @@
             // Adaptive grid step when zoomed far out so dot count stays fast and crisp
             const step = zoom < 0.45 ? L.GRID * 2 : L.GRID;
 
-            ctx.fillStyle = 'rgba(255, 255, 255, 0.07)';
+            ctx.fillStyle = COLORS.gridDot;
             ctx.beginPath();
             const r = Math.max(0.8 / zoom, 0.6);
             for (let x = Math.floor(left / step) * step; x <= right; x += step) {
@@ -508,17 +570,17 @@
             } else {
                 const inGrad = ctx.createLinearGradient(0, -18, 0, 18);
                 if (isOne) {
-                    inGrad.addColorStop(0, '#142338');
-                    inGrad.addColorStop(1, '#0b121e');
+                    inGrad.addColorStop(0, COLORS.gateFillActTop);
+                    inGrad.addColorStop(1, COLORS.gateFillActBot);
                 } else {
-                    inGrad.addColorStop(0, '#141926');
-                    inGrad.addColorStop(1, '#0b0e16');
+                    inGrad.addColorStop(0, COLORS.gateFillTop);
+                    inGrad.addColorStop(1, COLORS.gateFillBot);
                 }
                 ctx.fillStyle = inGrad;
                 ctx.strokeStyle = isSelected ? COLORS.selected : (isOne ? COLORS.wire1 : COLORS.gateStroke);
                 ctx.lineWidth = isSelected ? 2.3 : 1.7;
             }
-            roundedRect(ctx, -34, -18, 58, 36, 8);
+            roundedRect(ctx, -34, -18, 58, 36, 4);
             ctx.fill();
             ctx.stroke();
 
@@ -534,12 +596,12 @@
             // Toggle pill [0 / 1]
             ctx.fillStyle = this.bw
                 ? '#ffffff'
-                : (isOne ? 'rgba(61, 217, 255, 0.22)' : 'rgba(255, 255, 255, 0.06)');
+                : (isOne ? (isLightTheme() ? 'rgba(2, 132, 199, 0.16)' : 'rgba(61, 217, 255, 0.22)') : COLORS.badgeBg);
             ctx.strokeStyle = this.bw
                 ? '#000000'
-                : (isOne ? COLORS.wire1 : 'rgba(255, 255, 255, 0.18)');
+                : (isOne ? COLORS.wire1 : COLORS.badgeBorder);
             ctx.lineWidth = 1.2;
-            roundedRect(ctx, 1, -12, 19, 24, 5);
+            roundedRect(ctx, 1, -12, 19, 24, 3);
             ctx.fill();
             ctx.stroke();
 
@@ -594,11 +656,11 @@
             } else {
                 const outGrad = ctx.createLinearGradient(0, -18, 0, 18);
                 if (live === 1) {
-                    outGrad.addColorStop(0, '#15253b');
-                    outGrad.addColorStop(1, '#0b1320');
+                    outGrad.addColorStop(0, COLORS.gateFillActTop);
+                    outGrad.addColorStop(1, COLORS.gateFillActBot);
                 } else {
-                    outGrad.addColorStop(0, '#141926');
-                    outGrad.addColorStop(1, '#0b0e16');
+                    outGrad.addColorStop(0, COLORS.gateFillTop);
+                    outGrad.addColorStop(1, COLORS.gateFillBot);
                 }
                 ctx.fillStyle = outGrad;
                 ctx.strokeStyle = isSelected
@@ -612,7 +674,7 @@
                     : COLORS.amber;
                 ctx.lineWidth = isSelected ? 2.2 : 1.7;
             }
-            roundedRect(ctx, -24, -18, 58, 36, 8);
+            roundedRect(ctx, -24, -18, 58, 36, 4);
             ctx.fill();
             ctx.stroke();
 
@@ -637,71 +699,97 @@
             const loop = Boolean(evalNode && evalNode.loop);
             const pinLives = evalNode?.pinLives || {};
             const anyOutHigh = valid && Object.values(pinLives).some(v => v === 1);
+            const light = isLightTheme();
 
             ctx.save();
             ctx.globalAlpha = alpha;
             ctx.translate(x, y);
             ctx.rotate(((gate.rotation || 0) * Math.PI) / 180);
 
-            const isMux = gate.type === 'MUX2' || gate.type === 'MUX4';
-            const rightH = isMux ? Math.round(bodyH * 0.56) : bodyH;
-            const traceBody = (pad = 0, r = 8) => {
-                if (isMux) {
-                    roundedTrapezoid(ctx, -bodyW - pad, bodyW + pad, bodyH + pad, rightH + pad, r);
+            const isMux = spec.shape === 'mux' || gate.type === 'MUX2' || gate.type === 'MUX4';
+            const isDemux = spec.shape === 'demux' || gate.type === 'DEMUX4';
+            const halfHLeft = isDemux ? Math.round(bodyH * 0.56) : bodyH;
+            const halfHRight = isMux ? Math.round(bodyH * 0.56) : bodyH;
+
+            // Exact y-coordinate of the bottom wall (horizontal for boxes, exact sloped hypotenuse for MUX/DEMUX!)
+            const bottomWallYAt = lx => {
+                const t = Math.max(0, Math.min(1, (lx + bodyW) / (2 * bodyW)));
+                return halfHLeft + t * (halfHRight - halfHLeft);
+            };
+
+            // Sharp engineering textbook polygon (0px crisp vertices!)
+            const traceBody = (pad = 0) => {
+                if (isMux || isDemux) {
+                    sharpTrapezoid(ctx, -bodyW - pad, bodyW + pad, halfHLeft + pad, halfHRight + pad);
                 } else {
-                    roundedRect(ctx, -bodyW - pad, -bodyH - pad, (bodyW + pad) * 2, (bodyH + pad) * 2, r);
+                    ctx.beginPath();
+                    ctx.rect(-bodyW - pad, -bodyH - pad, (bodyW + pad) * 2, (bodyH + pad) * 2);
                 }
             };
 
             if (!this.bw && (isHovered || isSelected)) {
                 ctx.fillStyle = isHovered ? COLORS.hoverHalo : 'rgba(139, 157, 255, 0.16)';
-                traceBody(6, 12);
+                traceBody(5);
                 ctx.fill();
             }
 
-            // Input & Output pin lead stubs
-            ctx.lineWidth = 1.8;
+            // Input & Output pin lead stubs (supports left, right, and sloped bottom selector pins!)
+            ctx.lineWidth = 1.85;
             for (const inp of spec.inputs) {
                 ctx.strokeStyle = this.bw ? '#000000' : COLORS.gateStroke;
                 ctx.beginPath();
-                ctx.moveTo(-halfW, inp.y);
-                ctx.lineTo(-bodyW, inp.y);
+                if (inp.side === 'bottom') {
+                    const px = inp.x || 0;
+                    const wallY = bottomWallYAt(px);
+                    const startY = inp.activeLow ? wallY + 7 : wallY;
+                    ctx.moveTo(px, halfH + 10);
+                    ctx.lineTo(px, startY);
+                } else if (inp.side === 'top') {
+                    const px = inp.x || 0;
+                    ctx.moveTo(px, -halfH - 10);
+                    ctx.lineTo(px, -bodyH);
+                } else {
+                    const endX = inp.activeLow ? -bodyW - 7 : -bodyW;
+                    ctx.moveTo(-halfW, inp.y);
+                    ctx.lineTo(endX, inp.y);
+                }
                 ctx.stroke();
             }
             for (const outp of spec.outputs) {
                 const outHigh = valid && pinLives[outp.pin] === 1;
                 ctx.strokeStyle = this.bw ? '#000000' : (outHigh ? COLORS.wire1 : COLORS.gateStroke);
                 ctx.beginPath();
-                ctx.moveTo(bodyW, outp.y);
+                const startX = outp.activeLow ? bodyW + 7 : bodyW;
+                ctx.moveTo(startX, outp.y);
                 ctx.lineTo(halfW, outp.y);
                 ctx.stroke();
             }
 
-            // Outer active glow
-            if (!this.bw && anyOutHigh && !loop) {
+            // Subtle outer glow on active state (dark mode only)
+            if (!this.bw && !light && anyOutHigh && !loop) {
                 ctx.save();
-                ctx.shadowColor = 'rgba(61, 217, 255, 0.25)';
-                ctx.shadowBlur = 12;
-                traceBody(0, 8);
-                ctx.strokeStyle = 'rgba(61, 217, 255, 0.35)';
-                ctx.lineWidth = 2.8;
+                ctx.shadowColor = 'rgba(61, 217, 255, 0.22)';
+                ctx.shadowBlur = 10;
+                traceBody(0);
+                ctx.strokeStyle = 'rgba(61, 217, 255, 0.34)';
+                ctx.lineWidth = 2.4;
                 ctx.stroke();
                 ctx.restore();
             }
 
-            // Main block body
+            // Main sharp engineering block body
             if (this.bw) {
                 ctx.fillStyle = '#ffffff';
                 ctx.strokeStyle = '#000000';
-                ctx.lineWidth = 2.0;
+                ctx.lineWidth = 2.1;
             } else {
                 const bodyGrad = ctx.createLinearGradient(0, -bodyH, 0, bodyH);
                 if (anyOutHigh) {
-                    bodyGrad.addColorStop(0, '#16253b');
-                    bodyGrad.addColorStop(1, '#0b1220');
+                    bodyGrad.addColorStop(0, COLORS.gateFillActTop);
+                    bodyGrad.addColorStop(1, COLORS.gateFillActBot);
                 } else {
-                    bodyGrad.addColorStop(0, '#141926');
-                    bodyGrad.addColorStop(1, '#0a0d15');
+                    bodyGrad.addColorStop(0, COLORS.gateFillTop);
+                    bodyGrad.addColorStop(1, COLORS.gateFillBot);
                 }
                 ctx.fillStyle = bodyGrad;
                 ctx.strokeStyle = isSelected
@@ -711,85 +799,215 @@
                     : anyOutHigh
                     ? COLORS.gateStroke1
                     : COLORS.gateStroke;
-                ctx.lineWidth = isSelected ? 2.4 : 1.8;
+                ctx.lineWidth = isSelected ? 2.4 : 1.9;
             }
-            traceBody(0, 8);
+            traceBody(0);
             ctx.fill();
             ctx.stroke();
 
-            // Accent header / subtle monochrome tint clipped to body shape
+            // Crisp architectural inner technical frame + header bar clipped strictly to sharp shape
             ctx.save();
-            traceBody(-1, 7);
+            traceBody(0);
             ctx.clip();
-            ctx.fillStyle = this.bw ? '#ebebeb' : (spec.accent || '#38bdf8');
-            ctx.globalAlpha = this.bw ? alpha : alpha * (isMux ? 0.16 : 0.22);
-            ctx.fillRect(-bodyW, -bodyH, bodyW * 2, isMux ? 24 : 18);
+            const headerH = (isMux || isDemux) ? 22 : 18;
+            ctx.fillStyle = this.bw ? '#efefef' : (spec.accent || '#38bdf8');
+            ctx.globalAlpha = this.bw ? alpha : alpha * (light ? 0.14 : 0.20);
+            ctx.fillRect(-bodyW, -bodyH, bodyW * 2, headerH);
+            ctx.globalAlpha = alpha;
+            if (!isMux && !isDemux) {
+                // Crisp textbook horizontal header rule
+                ctx.beginPath();
+                ctx.moveTo(-bodyW, -bodyH + headerH);
+                ctx.lineTo(bodyW, -bodyH + headerH);
+                ctx.strokeStyle = this.bw ? '#000000' : COLORS.innerRule;
+                ctx.lineWidth = 1.0;
+                ctx.stroke();
+            }
             ctx.restore();
 
-            // Block Title
-            ctx.fillStyle = this.bw ? '#000000' : '#f8fafc';
-            ctx.font = '700 10px Inter, system-ui, sans-serif';
-            ctx.textAlign = 'center';
-            ctx.textBaseline = 'middle';
-            ctx.fillText(spec.label, isMux ? -2 : 0, isMux ? -rightH + 2 : -bodyH + 10);
+            // Active-low negation bubbles (○) on CLR' / Q' right on the sharp wall!
+            const drawBubble = (bx, by, strokeCol) => {
+                ctx.beginPath();
+                ctx.arc(bx, by, 3.6, 0, Math.PI * 2);
+                ctx.fillStyle = this.bw ? '#ffffff' : COLORS.gateFill;
+                ctx.fill();
+                ctx.strokeStyle = this.bw ? '#000000' : strokeCol;
+                ctx.lineWidth = 1.5;
+                ctx.stroke();
+            };
 
-            // Pin internal labels
-            ctx.font = '600 8.5px "JetBrains Mono", monospace, sans-serif';
-            ctx.textAlign = 'left';
+            // IEEE Edge-Triggered Clock Chevron (▷) & Input Pin Labels
+            ctx.font = '700 8.5px "JetBrains Mono", monospace, sans-serif';
             for (const inp of spec.inputs) {
-                ctx.fillStyle = this.bw ? '#000000' : COLORS.muted;
-                ctx.fillText(inp.label, -bodyW + 5, inp.y + 0.5);
+                if (inp.side === 'bottom') {
+                    const px = inp.x || 0;
+                    const wallY = bottomWallYAt(px);
+                    if (inp.activeLow) drawBubble(px, wallY + 3.8, COLORS.gateStroke);
+                    ctx.textAlign = 'center';
+                    ctx.textBaseline = 'bottom';
+                    ctx.fillStyle = this.bw ? '#000000' : COLORS.muted;
+                    ctx.fillText(inp.label, px, wallY - 4);
+                } else {
+                    if (inp.activeLow) drawBubble(-bodyW - 3.8, inp.y, COLORS.gateStroke);
+                    if (inp.clock) {
+                        // Razor-sharp IEEE dynamic clock edge chevron pointing inward (▷)
+                        ctx.beginPath();
+                        ctx.moveTo(-bodyW, inp.y - 5);
+                        ctx.lineTo(-bodyW + 8, inp.y);
+                        ctx.lineTo(-bodyW, inp.y + 5);
+                        ctx.strokeStyle = this.bw ? '#000000' : (anyOutHigh ? COLORS.wire1 : COLORS.gateStroke);
+                        ctx.lineWidth = 1.5;
+                        ctx.stroke();
+                    }
+                    ctx.textAlign = 'left';
+                    ctx.textBaseline = 'middle';
+                    ctx.fillStyle = this.bw ? '#000000' : COLORS.muted;
+                    ctx.fillText(inp.label, -bodyW + (inp.clock ? 11 : 5), inp.y + 0.5);
+                }
             }
+
+            // Output pin labels & active-low output bubbles
             ctx.textAlign = 'right';
+            ctx.textBaseline = 'middle';
             for (const outp of spec.outputs) {
                 const outHigh = valid && pinLives[outp.pin] === 1;
+                if (outp.activeLow) drawBubble(bodyW + 3.8, outp.y, outHigh ? COLORS.wire1 : COLORS.gateStroke);
                 ctx.fillStyle = this.bw ? '#000000' : (outHigh ? COLORS.wire1 : COLORS.text);
                 ctx.fillText(outp.label, bodyW - 5, outp.y + 0.5);
             }
 
-            // Center live telemetry badge for stateful latches or arithmetic blocks
+            // Block Title
+            ctx.fillStyle = this.bw ? '#000000' : COLORS.titleText;
+            ctx.font = '800 9.5px "JetBrains Mono", Inter, sans-serif';
+            ctx.textAlign = 'center';
+            ctx.textBaseline = 'middle';
+            if (isMux) {
+                ctx.fillText(spec.label, -4, -halfHRight + 4);
+            } else if (isDemux) {
+                ctx.fillText(spec.label, 4, -halfHLeft + 4);
+            } else {
+                ctx.fillText(spec.label, 0, -bodyH + 9.5);
+            }
+
+            // Creative Live Textbook Interior Diagrams & Readouts!
             const st = evalNode?.state || gate.state;
-            if (spec.stateful && st) {
+            if (gate.type === 'CLOCK') {
+                const isHi = Boolean(st?.q);
+                const hz = Number(gate.hz) || 1;
+                // Crisp square-wave timing diagram right inside the sharp CLOCK block!
+                ctx.beginPath();
+                const wx0 = -bodyW + 10, wx1 = bodyW - 24;
+                const wyHi = -8, wyLo = 8;
+                const seg = (wx1 - wx0) / 4;
+                if (isHi) {
+                    ctx.moveTo(wx0, wyLo); ctx.lineTo(wx0 + seg, wyLo);
+                    ctx.lineTo(wx0 + seg, wyHi); ctx.lineTo(wx0 + seg * 2, wyHi);
+                    ctx.lineTo(wx0 + seg * 2, wyLo); ctx.lineTo(wx0 + seg * 3, wyLo);
+                    ctx.lineTo(wx0 + seg * 3, wyHi); ctx.lineTo(wx1, wyHi);
+                } else {
+                    ctx.moveTo(wx0, wyHi); ctx.lineTo(wx0 + seg, wyHi);
+                    ctx.lineTo(wx0 + seg, wyLo); ctx.lineTo(wx0 + seg * 2, wyLo);
+                    ctx.lineTo(wx0 + seg * 2, wyHi); ctx.lineTo(wx0 + seg * 3, wyHi);
+                    ctx.lineTo(wx0 + seg * 3, wyLo); ctx.lineTo(wx1, wyLo);
+                }
+                ctx.strokeStyle = this.bw ? '#000000' : (isHi ? COLORS.wire1 : COLORS.muted);
+                ctx.lineWidth = 2.0;
+                ctx.stroke();
+
+                ctx.fillStyle = this.bw ? '#000000' : (isHi ? COLORS.wire1 : COLORS.muted);
+                ctx.font = '700 8px "JetBrains Mono", monospace';
+                ctx.textAlign = 'center';
+                ctx.fillText(`${hz}Hz · ${gate.running === false ? 'HOLD' : (isHi ? 'HI' : 'LO')}`, -6, bodyH - 8);
+            } else if (gate.type === 'CNT4' && st) {
+                const cnt = (Number(st.count) || 0) & 0x0f;
+                const hex = cnt.toString(16).toUpperCase();
+                // 4-cell sharp binary register strip [b3][b2][b1][b0]
+                const cw = 13, ch = 16, startX = -26, cy = -4;
+                for (let b = 3; b >= 0; b--) {
+                    const bit = (cnt >> b) & 1;
+                    const cx = startX + (3 - b) * cw;
+                    ctx.fillStyle = this.bw ? '#ffffff' : (bit ? (light ? 'rgba(2,132,199,0.2)' : 'rgba(61,217,255,0.24)') : COLORS.badgeBg);
+                    ctx.strokeStyle = this.bw ? '#000000' : (bit ? COLORS.wire1 : COLORS.badgeBorder);
+                    ctx.lineWidth = 1;
+                    ctx.fillRect(cx, cy, cw, ch);
+                    ctx.strokeRect(cx, cy, cw, ch);
+                    ctx.fillStyle = this.bw ? '#000000' : (bit ? COLORS.wire1 : COLORS.muted);
+                    ctx.font = '700 8.5px "JetBrains Mono", monospace';
+                    ctx.textAlign = 'center';
+                    ctx.fillText(String(bit), cx + cw / 2, cy + ch / 2 + 0.5);
+                }
+                ctx.fillStyle = this.bw ? '#000000' : COLORS.text;
+                ctx.font = '800 9px "JetBrains Mono", monospace';
+                ctx.textAlign = 'center';
+                ctx.fillText(`0x${hex} (${cnt})`, 0, 24);
+            } else if ((gate.type === 'REG4' || gate.type === 'SREG4') && st) {
+                const bits = Array.isArray(st.bits) ? st.bits : [0, 0, 0, 0];
+                const cw = 13, ch = 16, startX = -26, cy = -6;
+                for (let i = 0; i < 4; i++) {
+                    const bit = bits[3 - i] ? 1 : 0;
+                    const cx = startX + i * cw;
+                    ctx.fillStyle = this.bw ? '#ffffff' : (bit ? (light ? 'rgba(2,132,199,0.2)' : 'rgba(61,217,255,0.24)') : COLORS.badgeBg);
+                    ctx.strokeStyle = this.bw ? '#000000' : (bit ? COLORS.wire1 : COLORS.badgeBorder);
+                    ctx.lineWidth = 1;
+                    ctx.fillRect(cx, cy, cw, ch);
+                    ctx.strokeRect(cx, cy, cw, ch);
+                    ctx.fillStyle = this.bw ? '#000000' : (bit ? COLORS.wire1 : COLORS.muted);
+                    ctx.font = '700 8.5px "JetBrains Mono", monospace';
+                    ctx.textAlign = 'center';
+                    ctx.fillText(String(bit), cx + cw / 2, cy + ch / 2 + 0.5);
+                }
+                ctx.fillStyle = this.bw ? '#000000' : COLORS.muted;
+                ctx.font = '700 7.5px "JetBrains Mono", monospace';
+                ctx.textAlign = 'center';
+                ctx.fillText(gate.type === 'SREG4' ? 'SI → Q0→Q3' : (st.mode || 'HOLD'), 0, 20);
+            } else if (spec.stateful && st) {
                 const isInvalid = Boolean(st.invalid);
                 const qVal = st.q ? 1 : 0;
                 const badgeText = isInvalid ? 'INV!' : `Q=${qVal}`;
                 ctx.fillStyle = this.bw
                     ? '#ffffff'
                     : isInvalid
-                    ? 'rgba(239, 68, 68, 0.25)'
+                    ? 'rgba(239, 68, 68, 0.22)'
                     : qVal === 1
-                    ? 'rgba(16, 185, 129, 0.22)'
-                    : 'rgba(255, 255, 255, 0.06)';
+                    ? (light ? 'rgba(5, 150, 105, 0.16)' : 'rgba(16, 185, 129, 0.22)')
+                    : COLORS.badgeBg;
                 ctx.strokeStyle = this.bw
                     ? '#000000'
                     : isInvalid
                     ? '#ef4444'
                     : qVal === 1
-                    ? '#10b981'
-                    : 'rgba(255, 255, 255, 0.16)';
-                ctx.lineWidth = 1;
-                roundedRect(ctx, -18, 2, 36, 16, 4);
-                ctx.fill();
-                ctx.stroke();
+                    ? COLORS.emerald
+                    : COLORS.badgeBorder;
+                ctx.lineWidth = 1.1;
+                ctx.fillRect(-19, -4, 38, 17);
+                ctx.strokeRect(-19, -4, 38, 17);
 
-                ctx.fillStyle = this.bw ? '#000000' : (isInvalid ? '#fca5a5' : (qVal === 1 ? '#34d399' : COLORS.muted));
-                ctx.font = '700 8.5px "JetBrains Mono", monospace, sans-serif';
+                ctx.fillStyle = this.bw ? '#000000' : (isInvalid ? '#ef4444' : (qVal === 1 ? COLORS.emerald : COLORS.muted));
+                ctx.font = '800 8.5px "JetBrains Mono", monospace';
                 ctx.textAlign = 'center';
-                ctx.fillText(badgeText, 0, 10.5);
+                ctx.fillText(badgeText, 0, 5);
+                if (st.mode && st.mode !== 'HOLD') {
+                    ctx.fillStyle = this.bw ? '#000000' : COLORS.muted;
+                    ctx.font = '700 7px "JetBrains Mono", monospace';
+                    ctx.fillText(st.mode, 0, 22);
+                }
             } else if ((gate.type === 'HA' || gate.type === 'FA') && valid) {
                 const sumVal = (pinLives.out ? 1 : 0) + ((pinLives.out1 ? 1 : 0) * 2);
-                ctx.fillStyle = this.bw ? '#ffffff' : 'rgba(56, 189, 248, 0.14)';
-                roundedRect(ctx, -16, 2, 32, 15, 4);
-                ctx.fill();
-                if (this.bw) {
-                    ctx.strokeStyle = '#000000';
-                    ctx.lineWidth = 1;
-                    ctx.stroke();
-                }
-                ctx.fillStyle = this.bw ? '#000000' : '#38bdf8';
-                ctx.font = '700 8.5px "JetBrains Mono", monospace, sans-serif';
+                ctx.fillStyle = this.bw ? '#ffffff' : (light ? 'rgba(2, 132, 199, 0.12)' : 'rgba(56, 189, 248, 0.14)');
+                ctx.strokeStyle = this.bw ? '#000000' : COLORS.wire1;
+                ctx.lineWidth = 1;
+                ctx.fillRect(-16, -2, 32, 16);
+                ctx.strokeRect(-16, -2, 32, 16);
+                ctx.fillStyle = this.bw ? '#000000' : COLORS.wire1;
+                ctx.font = '800 8.5px "JetBrains Mono", monospace';
                 ctx.textAlign = 'center';
-                ctx.fillText(`Σ=${sumVal}`, 0, 10);
+                ctx.fillText(`Σ=${sumVal}`, 0, 6.5);
+            } else if (gate.type === 'COMP2' && valid) {
+                const sym = pinLives.out === 1 ? '>' : (pinLives.out1 === 1 ? '=' : '<');
+                ctx.fillStyle = this.bw ? '#000000' : COLORS.wire1;
+                ctx.font = '900 16px "JetBrains Mono", monospace';
+                ctx.textAlign = 'center';
+                ctx.fillText(sym, -6, 6);
             } else if (isMux && valid && evalNode?.inputValues) {
                 const iv = evalNode.inputValues;
                 const selIdx = gate.type === 'MUX2'
@@ -799,25 +1017,49 @@
                 if (selPin) {
                     const outHigh = pinLives.out === 1;
                     ctx.save();
-                    ctx.strokeStyle = this.bw ? '#333333' : (outHigh ? 'rgba(61, 217, 255, 0.72)' : 'rgba(168, 85, 247, 0.55)');
+                    ctx.strokeStyle = this.bw ? '#333333' : (outHigh ? COLORS.wire1 : 'rgba(168, 85, 247, 0.65)');
                     ctx.lineWidth = 1.6;
                     ctx.setLineDash([4, 3]);
                     ctx.beginPath();
-                    ctx.moveTo(-bodyW + 22, selPin.y);
-                    ctx.bezierCurveTo(-4, selPin.y, 4, 0, bodyW - 16, 0);
+                    ctx.moveTo(-bodyW + 20, selPin.y);
+                    ctx.bezierCurveTo(-4, selPin.y, 4, 0, bodyW - 15, 0);
                     ctx.stroke();
                     ctx.restore();
                 }
-                ctx.fillStyle = this.bw ? '#ffffff' : 'rgba(168, 85, 247, 0.18)';
-                ctx.strokeStyle = this.bw ? '#000000' : 'rgba(168, 85, 247, 0.45)';
+                ctx.fillStyle = this.bw ? '#ffffff' : (light ? 'rgba(147, 51, 234, 0.12)' : 'rgba(168, 85, 247, 0.18)');
+                ctx.strokeStyle = this.bw ? '#000000' : 'rgba(168, 85, 247, 0.55)';
                 ctx.lineWidth = 1;
-                roundedRect(ctx, -19, 8, 38, 15, 4);
-                ctx.fill();
-                ctx.stroke();
-                ctx.fillStyle = this.bw ? '#000000' : '#d8b4fe';
-                ctx.font = '700 8px "JetBrains Mono", monospace, sans-serif';
+                ctx.fillRect(-19, 8, 38, 15);
+                ctx.strokeRect(-19, 8, 38, 15);
+                ctx.fillStyle = this.bw ? '#000000' : (light ? '#6b21a8' : '#d8b4fe');
+                ctx.font = '800 8px "JetBrains Mono", monospace';
                 ctx.textAlign = 'center';
                 ctx.fillText(`D${selIdx}→Y`, 0, 16);
+            } else if (isDemux && valid && evalNode?.inputValues) {
+                const iv = evalNode.inputValues;
+                const selIdx = (iv[1] === 1 ? 2 : 0) + (iv[2] === 1 ? 1 : 0);
+                const targetOut = spec.outputs[selIdx];
+                if (targetOut) {
+                    const outHigh = pinLives[targetOut.pin] === 1;
+                    ctx.save();
+                    ctx.strokeStyle = this.bw ? '#333333' : (outHigh ? COLORS.wire1 : 'rgba(192, 38, 211, 0.65)');
+                    ctx.lineWidth = 1.6;
+                    ctx.setLineDash([4, 3]);
+                    ctx.beginPath();
+                    ctx.moveTo(-bodyW + 15, 0);
+                    ctx.bezierCurveTo(-4, 0, 4, targetOut.y, bodyW - 20, targetOut.y);
+                    ctx.stroke();
+                    ctx.restore();
+                }
+                ctx.fillStyle = this.bw ? '#ffffff' : (light ? 'rgba(192, 38, 211, 0.12)' : 'rgba(192, 38, 211, 0.20)');
+                ctx.strokeStyle = this.bw ? '#000000' : 'rgba(192, 38, 211, 0.55)';
+                ctx.lineWidth = 1;
+                ctx.fillRect(-19, 8, 38, 15);
+                ctx.strokeRect(-19, 8, 38, 15);
+                ctx.fillStyle = this.bw ? '#000000' : (light ? '#86198f' : '#f0abfc');
+                ctx.font = '800 8px "JetBrains Mono", monospace';
+                ctx.textAlign = 'center';
+                ctx.fillText(`D→Y${selIdx}`, 0, 16);
             }
 
             ctx.restore();
@@ -894,11 +1136,11 @@
             } else {
                 const bodyGrad = ctx.createLinearGradient(0, -26, 0, 26);
                 if (live === 1) {
-                    bodyGrad.addColorStop(0, '#16253b');
-                    bodyGrad.addColorStop(1, '#0c1422');
+                    bodyGrad.addColorStop(0, COLORS.gateFillActTop);
+                    bodyGrad.addColorStop(1, COLORS.gateFillActBot);
                 } else {
-                    bodyGrad.addColorStop(0, '#141926');
-                    bodyGrad.addColorStop(1, '#0b0e16');
+                    bodyGrad.addColorStop(0, COLORS.gateFillTop);
+                    bodyGrad.addColorStop(1, COLORS.gateFillBot);
                 }
                 ctx.fillStyle = bodyGrad;
                 ctx.strokeStyle = isSelected

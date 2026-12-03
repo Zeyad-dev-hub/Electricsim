@@ -300,8 +300,19 @@
             ioCtrls.hidden = true;
             if (spec && spec.stateful) {
                 toggleValBtn.hidden = false;
-                const q = node.state?.q ? 1 : 0;
-                toggleValBtn.textContent = `Stored Q = ${q} · Click to Toggle Memory`;
+                if (node.type === 'CLOCK') {
+                    const q = node.state?.q ? 1 : 0;
+                    toggleValBtn.textContent = `CLK = ${q} · Click to Pulse Edge`;
+                } else if (node.type === 'CNT4') {
+                    const cnt = (Number(node.state?.count) || 0) & 0x0f;
+                    toggleValBtn.textContent = `Count = ${cnt} (0x${cnt.toString(16).toUpperCase()}) · Reset to 0`;
+                } else if (node.type === 'REG4' || node.type === 'SREG4') {
+                    const b = Array.isArray(node.state?.bits) ? node.state.bits : [0, 0, 0, 0];
+                    toggleValBtn.textContent = `Bits [${b[3]}${b[2]}${b[1]}${b[0]}] · Clear to 0000`;
+                } else {
+                    const q = node.state?.q ? 1 : 0;
+                    toggleValBtn.textContent = `Stored Q = ${q} · Click to Toggle Memory`;
+                }
             } else {
                 toggleValBtn.hidden = true;
             }
@@ -705,9 +716,22 @@
             if (anyFloatingOut) {
                 statusEl.className = 'logic-status-warn';
                 statusEl.textContent = '● Unconnected pins present';
+            } else if (evaluation.hasSequential) {
+                statusEl.className = 'logic-status-ok';
+                statusEl.textContent = '↻ Sequential logic active';
             } else {
                 statusEl.className = 'logic-status-ok';
                 statusEl.textContent = '✓ Valid combinational circuit';
+            }
+        }
+        const clkBar = $('clockTransportBar');
+        if (clkBar) {
+            const clocks = doc().gates.filter(g => g.type === 'CLOCK');
+            clkBar.hidden = clocks.length === 0;
+            if (clocks.length > 0) {
+                const anyRunning = clocks.some(c => c.running !== false);
+                const ppBtn = $('clkPlayPauseBtn');
+                if (ppBtn) ppBtn.textContent = anyRunning ? '⏸ Pause CLK' : '▶ Run CLK';
             }
         }
     }
@@ -1173,9 +1197,18 @@
             found.node.value = found.node.value ? 0 : 1;
             recomputeAll();
         } else if (found.kind === 'gate' && L.BLOCK_SPECS?.[found.node.type]?.stateful) {
-            const prevQ = found.node.state?.q ? 1 : 0;
-            const nextQ = prevQ ? 0 : 1;
-            found.node.state = { q: nextQ, qBar: nextQ ? 0 : 1, invalid: false, mode: 'HOLD' };
+            if (found.node.type === 'CLOCK') {
+                const nextQ = found.node.state?.q ? 0 : 1;
+                found.node.state = { q: nextQ, ticks: (found.node.state?.ticks || 0) + 1 };
+            } else if (found.node.type === 'CNT4') {
+                found.node.state = { count: 0, prevClk: found.node.state?.prevClk || 0, mode: 'CLEAR' };
+            } else if (found.node.type === 'REG4' || found.node.type === 'SREG4') {
+                found.node.state = { bits: [0, 0, 0, 0], prevClk: found.node.state?.prevClk || 0, mode: 'CLEAR' };
+            } else {
+                const prevQ = found.node.state?.q ? 1 : 0;
+                const nextQ = prevQ ? 0 : 1;
+                found.node.state = { q: nextQ, qBar: nextQ ? 0 : 1, prevClk: found.node.state?.prevClk || 0, invalid: false, mode: 'HOLD' };
+            }
             recomputeAll();
         }
     });
@@ -1609,6 +1642,14 @@
                         return;
                     }
                 }
+            } else if (action.kind === 'gate') {
+                const found = L.findNode(history.doc, action.id);
+                if (found && found.node.type === 'CLOCK') {
+                    const nextQ = found.node.state?.q ? 0 : 1;
+                    found.node.state = { q: nextQ, ticks: (found.node.state?.ticks || 0) + 1 };
+                    recomputeAll();
+                    return;
+                }
             }
             syncFormulaBar();
             syncInspector();
@@ -1790,6 +1831,71 @@
         renderer.resize();
         scheduleRender();
     };
+
+    // Live Clock Generator Engine + Transport Controls
+    let lastClockTickMs = performance.now();
+    function stepAllClocks(force = false) {
+        const current = doc();
+        const clocks = current.gates.filter(g => g.type === 'CLOCK');
+        if (!clocks.length) return;
+        const now = performance.now();
+        let changed = false;
+        for (const clk of clocks) {
+            if (!force && clk.running === false) continue;
+            const hz = Math.max(0.25, Math.min(8, Number(clk.hz) || 1));
+            const halfPeriodMs = 500 / hz;
+            if (force || !clk._lastToggleMs || (now - clk._lastToggleMs) >= halfPeriodMs) {
+                clk._lastToggleMs = now;
+                const nextQ = clk.state?.q ? 0 : 1;
+                clk.state = { q: nextQ, ticks: (clk.state?.ticks || 0) + 1 };
+                changed = true;
+            }
+        }
+        if (changed) recomputeAll();
+    }
+    setInterval(() => stepAllClocks(false), 60);
+
+    $('clkPlayPauseBtn')?.addEventListener('click', () => {
+        const clocks = doc().gates.filter(g => g.type === 'CLOCK');
+        if (!clocks.length) return;
+        const anyRunning = clocks.some(c => c.running !== false);
+        for (const c of clocks) c.running = !anyRunning;
+        syncFooter();
+        scheduleRender();
+    });
+
+    $('clkStepBtn')?.addEventListener('click', () => {
+        const clocks = doc().gates.filter(g => g.type === 'CLOCK');
+        for (const c of clocks) c.running = false;
+        // Perform one crisp rising edge (0 -> 1) or toggle so sequential blocks visibly advance!
+        stepAllClocks(true);
+    });
+
+    $('clkFreqSelect')?.addEventListener('change', e => {
+        const hz = Number(e.target.value) || 1;
+        for (const c of doc().gates) {
+            if (c.type === 'CLOCK') c.hz = hz;
+        }
+        scheduleRender();
+    });
+
+    // Dark / Light Engineering Theme Toggle (persisted across Logic Lab & Logic IC Lab)
+    function applyTheme(theme) {
+        const mode = theme === 'light' ? 'light' : 'dark';
+        document.documentElement.dataset.theme = mode;
+        const btn = $('themeToggleBtn');
+        if (btn) btn.textContent = mode === 'light' ? '☾ Dark' : '☀ Light';
+        try { localStorage.setItem('electricsim-theme', mode); } catch (_) {}
+        scheduleRender();
+    }
+    try {
+        applyTheme(localStorage.getItem('electricsim-theme') || 'dark');
+    } catch (_) {
+        applyTheme('dark');
+    }
+    $('themeToggleBtn')?.addEventListener('click', () => {
+        applyTheme(document.documentElement.dataset.theme === 'light' ? 'dark' : 'light');
+    });
 
     // Initial fit & render
     renderer.fit(doc());
