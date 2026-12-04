@@ -8,15 +8,17 @@
     const GATE_TYPES = [
         'AND', 'OR', 'NOT', 'NAND', 'NOR', 'XOR', 'XNOR', 'BUF',
         'HA', 'FA', 'MUX2', 'MUX4', 'DEMUX4', 'ENC42', 'DEC24', 'COMP2',
-        'CLOCK', 'SR_LATCH', 'D_LATCH',
+        'CLOCK', 'TIMER555', 'SR_LATCH', 'D_LATCH',
         'SR_FF', 'D_FF', 'JK_FF', 'T_FF',
-        'CNT4', 'REG4', 'SREG4'
+        'CNT4', 'BCD_CNT', 'RING4', 'JOHN4',
+        'REG4', 'SREG4', 'SISO4', 'PISO4', 'USR4'
     ];
     const BLOCK_TYPES = new Set([
         'HA', 'FA', 'MUX2', 'MUX4', 'DEMUX4', 'ENC42', 'DEC24', 'COMP2',
-        'CLOCK', 'SR_LATCH', 'D_LATCH',
+        'CLOCK', 'TIMER555', 'SR_LATCH', 'D_LATCH',
         'SR_FF', 'D_FF', 'JK_FF', 'T_FF',
-        'CNT4', 'REG4', 'SREG4'
+        'CNT4', 'BCD_CNT', 'RING4', 'JOHN4',
+        'REG4', 'SREG4', 'SISO4', 'PISO4', 'USR4'
     ]);
     const SINGLE_INPUT_GATES = new Set(['NOT', 'BUF']);
     const INVERTING_GATES = new Set(['NOT', 'NAND', 'NOR', 'XNOR']);
@@ -359,7 +361,7 @@
         SREG4: {
             type: 'SREG4',
             label: 'SIPO 4B',
-            subLabel: 'Shift Reg',
+            subLabel: 'SIPO Shift Reg',
             category: 'sequential',
             accent: '#ec4899',
             w: 108,
@@ -376,6 +378,161 @@
                 { pin: 'out1', label: 'Q1', y: -16 },
                 { pin: 'out2', label: 'Q2', y: 16 },
                 { pin: 'out3', label: 'Q3', y: 48 }
+            ]
+        },
+        SISO4: {
+            type: 'SISO4',
+            label: 'SISO 4B',
+            subLabel: 'SISO Shift Reg',
+            category: 'sequential',
+            accent: '#f43f5e',
+            w: 104,
+            h: 156,
+            stateful: true,
+            clocked: true,
+            inputs: [
+                { pin: 'in0', label: 'SI',  y: -36 },
+                { pin: 'in1', label: 'CLK', y: 0, clock: true },
+                { pin: 'in2', label: "CLR'", y: 36, activeLow: true, optional: true, defaultVal: 1 }
+            ],
+            outputs: [
+                { pin: 'out', label: 'SO', y: 0 }
+            ]
+        },
+        PISO4: {
+            type: 'PISO4',
+            label: 'PISO 4B',
+            subLabel: 'PISO Shift Reg',
+            category: 'sequential',
+            accent: '#d946ef',
+            w: 112,
+            h: 192,
+            stateful: true,
+            clocked: true,
+            inputs: [
+                { pin: 'in0', label: 'D0', y: -64, optional: true, defaultVal: 0 },
+                { pin: 'in1', label: 'D1', y: -38, optional: true, defaultVal: 0 },
+                { pin: 'in2', label: 'D2', y: -12, optional: true, defaultVal: 0 },
+                { pin: 'in3', label: 'D3', y: 14,  optional: true, defaultVal: 0 },
+                { pin: 'in4', label: "SH/LD'", y: 40, optional: true, defaultVal: 1 },
+                { pin: 'in5', label: 'CLK', y: 66, clock: true }
+            ],
+            outputs: [
+                { pin: 'out', label: 'SO', y: 0 }
+            ]
+        },
+        USR4: {
+            type: 'USR4',
+            label: 'USR 4B',
+            subLabel: 'Universal Shift',
+            category: 'sequential',
+            accent: '#a855f7',
+            w: 120,
+            h: 216,
+            stateful: true,
+            clocked: true,
+            inputs: [
+                { pin: 'in0', label: 'D0', y: -76, optional: true, defaultVal: 0 },
+                { pin: 'in1', label: 'D1', y: -52, optional: true, defaultVal: 0 },
+                { pin: 'in2', label: 'D2', y: -28, optional: true, defaultVal: 0 },
+                { pin: 'in3', label: 'D3', y: -4,  optional: true, defaultVal: 0 },
+                { pin: 'in4', label: 'SR', y: 20,  optional: true, defaultVal: 0 },
+                { pin: 'in5', label: 'SL', y: 44,  optional: true, defaultVal: 0 },
+                { pin: 'in6', label: 'CLK', y: 68, clock: true },
+                { pin: 'in7', label: "CLR'", y: 90, activeLow: true, optional: true, defaultVal: 1 },
+                { pin: 'in8', label: 'S1', side: 'bottom', x: -16, optional: true, defaultVal: 0 },
+                { pin: 'in9', label: 'S0', side: 'bottom', x: 16,  optional: true, defaultVal: 1 }
+            ],
+            outputs: [
+                { pin: 'out',  label: 'Q0', y: -54 },
+                { pin: 'out1', label: 'Q1', y: -18 },
+                { pin: 'out2', label: 'Q2', y: 18 },
+                { pin: 'out3', label: 'Q3', y: 54 }
+            ]
+        },
+        RING4: {
+            type: 'RING4',
+            label: 'RING 4B',
+            subLabel: 'Ring Counter',
+            category: 'sequential',
+            accent: '#14b8a6',
+            w: 104,
+            h: 168,
+            stateful: true,
+            clocked: true,
+            inputs: [
+                { pin: 'in0', label: 'CLK', y: -24, clock: true },
+                { pin: 'in1', label: "CLR'", y: 24, activeLow: true, optional: true, defaultVal: 1 }
+            ],
+            outputs: [
+                { pin: 'out',  label: 'Q0', y: -48 },
+                { pin: 'out1', label: 'Q1', y: -16 },
+                { pin: 'out2', label: 'Q2', y: 16 },
+                { pin: 'out3', label: 'Q3', y: 48 }
+            ]
+        },
+        JOHN4: {
+            type: 'JOHN4',
+            label: 'JOHN 4B',
+            subLabel: 'Johnson Counter',
+            category: 'sequential',
+            accent: '#06b6d4',
+            w: 104,
+            h: 168,
+            stateful: true,
+            clocked: true,
+            inputs: [
+                { pin: 'in0', label: 'CLK', y: -24, clock: true },
+                { pin: 'in1', label: "CLR'", y: 24, activeLow: true, optional: true, defaultVal: 1 }
+            ],
+            outputs: [
+                { pin: 'out',  label: 'Q0', y: -48 },
+                { pin: 'out1', label: 'Q1', y: -16 },
+                { pin: 'out2', label: 'Q2', y: 16 },
+                { pin: 'out3', label: 'Q3', y: 48 }
+            ]
+        },
+        BCD_CNT: {
+            type: 'BCD_CNT',
+            label: 'BCD 0-9',
+            subLabel: 'Decade Counter',
+            category: 'sequential',
+            accent: '#2563eb',
+            w: 108,
+            h: 184,
+            stateful: true,
+            clocked: true,
+            inputs: [
+                { pin: 'in0', label: 'CLK', y: -42, clock: true },
+                { pin: 'in1', label: 'EN',  y: 0,   optional: true, defaultVal: 1 },
+                { pin: 'in2', label: "CLR'", y: 42, activeLow: true, optional: true, defaultVal: 1 }
+            ],
+            outputs: [
+                { pin: 'out',  label: 'Q0',  y: -56 },
+                { pin: 'out1', label: 'Q1',  y: -28 },
+                { pin: 'out2', label: 'Q2',  y: 0 },
+                { pin: 'out3', label: 'Q3',  y: 28 },
+                { pin: 'out4', label: 'RCO', y: 56 }
+            ]
+        },
+        TIMER555: {
+            type: 'TIMER555',
+            label: 'NE555',
+            subLabel: '555 Timer IC',
+            category: 'sequential',
+            accent: '#f97316',
+            w: 100,
+            h: 148,
+            stateful: true,
+            sourceBlock: true,
+            inputs: [
+                { pin: 'in0', label: "TRIG'", y: -36, activeLow: true, optional: true, defaultVal: 1 },
+                { pin: 'in1', label: 'THRS',  y: 0,   optional: true, defaultVal: 0 },
+                { pin: 'in2', label: "RST'",  y: 36,  activeLow: true, optional: true, defaultVal: 1 }
+            ],
+            outputs: [
+                { pin: 'out',  label: 'OUT', y: -24 },
+                { pin: 'out1', label: 'DIS', y: 24 }
             ]
         }
     };
@@ -398,6 +555,7 @@
         DEC24: () => 20,
         COMP2: () => 18,
         CLOCK: () => 12,
+        TIMER555: () => 25,
         SR_LATCH: () => 8,
         D_LATCH: () => 18,
         SR_FF: () => 22,
@@ -405,8 +563,14 @@
         JK_FF: () => 32,
         T_FF: () => 26,
         CNT4: () => 140,
+        BCD_CNT: () => 144,
+        RING4: () => 108,
+        JOHN4: () => 110,
         REG4: () => 112,
-        SREG4: () => 104
+        SREG4: () => 104,
+        SISO4: () => 96,
+        PISO4: () => 124,
+        USR4: () => 156
     };
 
     let serial = 0;
@@ -493,9 +657,15 @@
                 gate.hz = 1;
                 gate.running = true;
                 gate.state = { q: 0, ticks: 0 };
-            } else if (upper === 'CNT4') {
+            } else if (upper === 'TIMER555') {
+                gate.hz = 1;
+                gate.running = true;
+                gate.state = { q: 0, mode: 'ASTABLE', ticks: 0 };
+            } else if (upper === 'CNT4' || upper === 'BCD_CNT') {
                 gate.state = { count: 0, prevClk: 0, mode: 'HOLD' };
-            } else if (upper === 'REG4' || upper === 'SREG4') {
+            } else if (upper === 'RING4') {
+                gate.state = { bits: [1, 0, 0, 0], prevClk: 0, mode: 'RING' };
+            } else if (upper === 'REG4' || upper === 'SREG4' || upper === 'SISO4' || upper === 'PISO4' || upper === 'USR4' || upper === 'JOHN4') {
                 gate.state = { bits: [0, 0, 0, 0], prevClk: 0, mode: 'HOLD' };
             } else {
                 gate.state = { q: 0, qBar: 1, prevClk: 0, invalid: false, mode: 'HOLD' };

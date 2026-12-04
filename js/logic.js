@@ -312,13 +312,16 @@
             ioCtrls.hidden = true;
             if (spec && spec.stateful) {
                 toggleValBtn.hidden = false;
-                if (node.type === 'CLOCK') {
+                if (node.type === 'CLOCK' || node.type === 'TIMER555') {
                     const q = node.state?.q ? 1 : 0;
-                    toggleValBtn.textContent = `CLK = ${q} · Click to Pulse Edge`;
-                } else if (node.type === 'CNT4') {
+                    toggleValBtn.textContent = `${node.type === 'TIMER555' ? '555 OUT' : 'CLK'} = ${q} · Click to Pulse Edge`;
+                } else if (node.type === 'CNT4' || node.type === 'BCD_CNT') {
                     const cnt = (Number(node.state?.count) || 0) & 0x0f;
                     toggleValBtn.textContent = `Count = ${cnt} (0x${cnt.toString(16).toUpperCase()}) · Reset to 0`;
-                } else if (node.type === 'REG4' || node.type === 'SREG4') {
+                } else if (node.type === 'RING4') {
+                    const b = Array.isArray(node.state?.bits) ? node.state.bits : [1, 0, 0, 0];
+                    toggleValBtn.textContent = `Ring [${b[3]}${b[2]}${b[1]}${b[0]}] · Reset to 0001`;
+                } else if (['REG4', 'SREG4', 'SISO4', 'PISO4', 'USR4', 'JOHN4'].includes(node.type)) {
                     const b = Array.isArray(node.state?.bits) ? node.state.bits : [0, 0, 0, 0];
                     toggleValBtn.textContent = `Bits [${b[3]}${b[2]}${b[1]}${b[0]}] · Clear to 0000`;
                 } else {
@@ -738,7 +741,7 @@
         }
         const clkBar = $('clockTransportBar');
         if (clkBar) {
-            const clocks = doc().gates.filter(g => g.type === 'CLOCK');
+            const clocks = doc().gates.filter(g => g.type === 'CLOCK' || g.type === 'TIMER555');
             clkBar.hidden = clocks.length === 0;
             if (clocks.length > 0) {
                 const anyRunning = clocks.some(c => c.running !== false);
@@ -1222,12 +1225,14 @@
             found.node.value = found.node.value ? 0 : 1;
             recomputeAll();
         } else if (found.kind === 'gate' && L.BLOCK_SPECS?.[found.node.type]?.stateful) {
-            if (found.node.type === 'CLOCK') {
+            if (found.node.type === 'CLOCK' || found.node.type === 'TIMER555') {
                 const nextQ = found.node.state?.q ? 0 : 1;
-                found.node.state = { q: nextQ, ticks: (found.node.state?.ticks || 0) + 1 };
-            } else if (found.node.type === 'CNT4') {
+                found.node.state = { ...(found.node.state || {}), q: nextQ, ticks: (found.node.state?.ticks || 0) + 1 };
+            } else if (found.node.type === 'CNT4' || found.node.type === 'BCD_CNT') {
                 found.node.state = { count: 0, prevClk: found.node.state?.prevClk || 0, mode: 'CLEAR' };
-            } else if (found.node.type === 'REG4' || found.node.type === 'SREG4') {
+            } else if (found.node.type === 'RING4') {
+                found.node.state = { bits: [1, 0, 0, 0], prevClk: found.node.state?.prevClk || 0, mode: 'INIT' };
+            } else if (['REG4', 'SREG4', 'SISO4', 'PISO4', 'USR4', 'JOHN4'].includes(found.node.type)) {
                 found.node.state = { bits: [0, 0, 0, 0], prevClk: found.node.state?.prevClk || 0, mode: 'CLEAR' };
             } else {
                 const prevQ = found.node.state?.q ? 1 : 0;
@@ -1778,9 +1783,9 @@
                 }
             } else if (action.kind === 'gate') {
                 const found = L.findNode(history.doc, action.id);
-                if (found && found.node.type === 'CLOCK') {
+                if (found && (found.node.type === 'CLOCK' || found.node.type === 'TIMER555')) {
                     const nextQ = found.node.state?.q ? 0 : 1;
-                    found.node.state = { q: nextQ, ticks: (found.node.state?.ticks || 0) + 1 };
+                    found.node.state = { ...(found.node.state || {}), q: nextQ, ticks: (found.node.state?.ticks || 0) + 1 };
                     recomputeAll();
                     return;
                 }
@@ -2002,18 +2007,23 @@
     let lastClockTickMs = performance.now();
     function stepAllClocks(force = false) {
         const current = doc();
-        const clocks = current.gates.filter(g => g.type === 'CLOCK');
+        const clocks = current.gates.filter(g => g.type === 'CLOCK' || g.type === 'TIMER555');
         if (!clocks.length) return;
         const now = performance.now();
         let changed = false;
         for (const clk of clocks) {
             if (!force && clk.running === false) continue;
+            if (clk.type === 'TIMER555') {
+                // Only auto-oscillate in astable mode when TRIG' & THRS are not externally driven
+                const driven = current.wires.some(w => w.to?.nodeId === clk.id && (w.to.pin === 'in0' || w.to.pin === 'in1'));
+                if (driven && !force) continue;
+            }
             const hz = Math.max(0.25, Math.min(8, Number(clk.hz) || 1));
             const halfPeriodMs = 500 / hz;
             if (force || !clk._lastToggleMs || (now - clk._lastToggleMs) >= halfPeriodMs) {
                 clk._lastToggleMs = now;
                 const nextQ = clk.state?.q ? 0 : 1;
-                clk.state = { q: nextQ, ticks: (clk.state?.ticks || 0) + 1 };
+                clk.state = { ...(clk.state || {}), q: nextQ, mode: clk.type === 'TIMER555' ? 'ASTABLE' : undefined, ticks: (clk.state?.ticks || 0) + 1 };
                 changed = true;
             }
         }
@@ -2022,7 +2032,7 @@
     setInterval(() => stepAllClocks(false), 60);
 
     $('clkPlayPauseBtn')?.addEventListener('click', () => {
-        const clocks = doc().gates.filter(g => g.type === 'CLOCK');
+        const clocks = doc().gates.filter(g => g.type === 'CLOCK' || g.type === 'TIMER555');
         if (!clocks.length) return;
         const anyRunning = clocks.some(c => c.running !== false);
         for (const c of clocks) c.running = !anyRunning;
@@ -2031,16 +2041,15 @@
     });
 
     $('clkStepBtn')?.addEventListener('click', () => {
-        const clocks = doc().gates.filter(g => g.type === 'CLOCK');
+        const clocks = doc().gates.filter(g => g.type === 'CLOCK' || g.type === 'TIMER555');
         for (const c of clocks) c.running = false;
-        // Perform one crisp rising edge (0 -> 1) or toggle so sequential blocks visibly advance!
         stepAllClocks(true);
     });
 
     $('clkFreqSelect')?.addEventListener('change', e => {
         const hz = Number(e.target.value) || 1;
         for (const c of doc().gates) {
-            if (c.type === 'CLOCK') c.hz = hz;
+            if (c.type === 'CLOCK' || c.type === 'TIMER555') c.hz = hz;
         }
         scheduleRender();
     });

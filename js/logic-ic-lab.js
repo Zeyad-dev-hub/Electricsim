@@ -520,6 +520,158 @@
             },
             outputs: [5, 6, 7],
             gates: []
+        },
+        '74595': {
+            model: '74595',
+            partNumber: 'SN74HC595N',
+            description: '8-Bit SIPO Shift Register with Output Storage Latch & Daisy-Chain QH\'',
+            gateType: '8B-SHIFT+LATCH',
+            fanIn: 5,
+            pinCount: 16,
+            vccPin: 16,
+            gndPin: 8,
+            iccMa: 8.0,
+            tpdNs: 16,
+            msi: true,
+            pinLabels: {
+                1: 'QB', 2: 'QC', 3: 'QD', 4: 'QE', 5: 'QF', 6: 'QG', 7: 'QH', 8: 'GND',
+                9: 'QH\'', 10: 'CLR\'', 11: 'SCLK', 12: 'RCLK', 13: 'OE\'', 14: 'SER', 15: 'QA', 16: 'VCC'
+            },
+            outputs: [15, 1, 2, 3, 4, 5, 6, 7, 9],
+            gates: []
+        },
+        '74194': {
+            model: '74194',
+            partNumber: 'SN74LS194AN',
+            description: '4-Bit Bidirectional Universal Shift Register (Hold / Shift-R / Shift-L / Load)',
+            gateType: '4B-UNIV-SR',
+            fanIn: 10,
+            pinCount: 16,
+            vccPin: 16,
+            gndPin: 8,
+            iccMa: 15.0,
+            tpdNs: 22,
+            msi: true,
+            pinLabels: {
+                1: 'CLR\'', 2: 'SR', 3: 'A', 4: 'B', 5: 'C', 6: 'D', 7: 'SL', 8: 'GND',
+                9: 'S0', 10: 'S1', 11: 'CLK', 12: 'QD', 13: 'QC', 14: 'QB', 15: 'QA', 16: 'VCC'
+            },
+            outputs: [15, 14, 13, 12],
+            gates: []
+        },
+        '74165': {
+            model: '74165',
+            partNumber: 'SN74LS165N',
+            description: '8-Bit Parallel-In Serial-Out (PISO) Shift Register',
+            gateType: '8B-PISO-SR',
+            fanIn: 12,
+            pinCount: 16,
+            vccPin: 16,
+            gndPin: 8,
+            iccMa: 18.0,
+            tpdNs: 21,
+            msi: true,
+            pinLabels: {
+                1: 'SH/LD', 2: 'CLK', 3: 'E', 4: 'F', 5: 'G', 6: 'H', 7: 'QH\'', 8: 'GND',
+                9: 'QH', 10: 'SER', 11: 'A', 12: 'B', 13: 'C', 14: 'D', 15: 'INH', 16: 'VCC'
+            },
+            outputs: [9, 7],
+            gates: []
+        },
+        '74195': {
+            model: '74195',
+            partNumber: 'SN74LS195AN',
+            description: '4-Bit Parallel-Access Shift Register with J/K\' Serial Inputs',
+            gateType: '4B-PAR-SR',
+            fanIn: 9,
+            pinCount: 16,
+            vccPin: 16,
+            gndPin: 8,
+            iccMa: 14.0,
+            tpdNs: 19,
+            msi: true,
+            pinLabels: {
+                1: 'CLR\'', 2: 'J', 3: 'K\'', 4: 'A', 5: 'B', 6: 'C', 7: 'D', 8: 'GND',
+                9: 'SH/LD', 10: 'CLK', 11: 'QD\'', 12: 'QD', 13: 'QC', 14: 'QB', 15: 'QA', 16: 'VCC'
+            },
+            outputs: [15, 14, 13, 12, 11],
+            gates: []
+        },
+        '74173': {
+            model: '74173',
+            partNumber: 'SN74LS173AN',
+            description: '4-Bit D-Type Register with Input Clock Enable (G1\'/G2\') & Master Clear',
+            gateType: '4B-D-REG',
+            fanIn: 8,
+            pinCount: 16,
+            vccPin: 16,
+            gndPin: 8,
+            iccMa: 17.0,
+            tpdNs: 23,
+            msi: true,
+            pinLabels: {
+                1: 'M', 2: 'N', 3: 'Q0', 4: 'Q1', 5: 'Q2', 6: 'Q3', 7: 'CLK', 8: 'GND',
+                9: 'G1\'', 10: 'G2\'', 11: 'D3', 12: 'D2', 13: 'D1', 14: 'D0', 15: 'CLR', 16: 'VCC'
+            },
+            outputs: [3, 4, 5, 6],
+            gates: []
+        },
+        '74193': {
+            model: '74193',
+            partNumber: 'SN74LS193N',
+            description: '4-Bit Synchronous Up/Down Binary Counter with Load, Clear, Borrow & Carry',
+            gateType: '4B-UP/DN',
+            fanIn: 8,
+            pinCount: 16,
+            vccPin: 16,
+            gndPin: 8,
+            iccMa: 19.0,
+            tpdNs: 27,
+            msi: true,
+            pinLabels: {
+                1: 'B', 2: 'QB', 3: 'QA', 4: 'DN', 5: 'UP', 6: 'QC', 7: 'QD', 8: 'GND',
+                9: 'D', 10: 'C', 11: 'LD\'', 12: 'CO\'', 13: 'BO\'', 14: 'CLR', 15: 'A', 16: 'VCC'
+            },
+            outputs: [3, 2, 6, 7, 12, 13],
+            gates: []
+        },
+        '7490': {
+            model: '7490',
+            partNumber: 'SN74LS90N',
+            description: 'BCD Decade Counter (Split ÷2 CKA & ÷5 CKB, Reset-to-0 / Reset-to-9)',
+            gateType: 'BCD-CNT',
+            fanIn: 6,
+            pinCount: 14,
+            vccPin: 5,
+            gndPin: 10,
+            iccMa: 9.0,
+            tpdNs: 26,
+            msi: true,
+            pinLabels: {
+                1: 'CKB', 2: 'R01', 3: 'R02', 4: 'NC', 5: 'VCC', 6: 'R91', 7: 'R92',
+                8: 'QC', 9: 'QB', 10: 'GND', 11: 'QD', 12: 'QA', 13: 'NC', 14: 'CKA'
+            },
+            outputs: [12, 9, 8, 11],
+            gates: []
+        },
+        '4017': {
+            model: '4017',
+            partNumber: 'CD4017BE',
+            description: '10-Stage Decoded Johnson Decade Counter / LED Chaser (Q0–Q9 + CO)',
+            gateType: 'JOHNSON-10',
+            fanIn: 3,
+            pinCount: 16,
+            vccPin: 16,
+            gndPin: 8,
+            iccMa: 2.0,
+            tpdNs: 35,
+            msi: true,
+            pinLabels: {
+                1: 'Q5', 2: 'Q1', 3: 'Q0', 4: 'Q2', 5: 'Q6', 6: 'Q7', 7: 'Q3', 8: 'GND',
+                9: 'Q8', 10: 'Q4', 11: 'Q9', 12: 'CO', 13: 'EN\'', 14: 'CLK', 15: 'RST', 16: 'VCC'
+            },
+            outputs: [3, 2, 4, 7, 10, 1, 5, 6, 9, 11, 12],
+            gates: []
         }
     };
 
@@ -2301,6 +2453,150 @@
             outPins.set(7, lt);
             const sym = gt && !lt ? '>' : lt && !gt ? '<' : '=';
             summary = `A(${a}) ${sym} B(${b})`;
+        } else if (comp.model === '74595') {
+            const ser = P(14, 0), srclk = P(11, 0), rclk = P(12, 0), srclr = P(10, 1), oeN = P(13, 0);
+            let shift = (st.shift595 || 0) & 0xFF;
+            let latch = (st.latch595 || 0) & 0xFF;
+            if (srclr === 0) {
+                shift = 0;
+            } else if (isCommit && st.prevSrClk595 === 0 && srclk === 1) {
+                shift = ((shift << 1) | ser) & 0xFF;
+            }
+            if (isCommit && st.prevRClk595 === 0 && rclk === 1) {
+                latch = shift;
+            }
+            if (isCommit) {
+                st.shift595 = shift;
+                st.latch595 = latch;
+                st.prevSrClk595 = srclk;
+                st.prevRClk595 = rclk;
+            }
+            const qPins = [15, 1, 2, 3, 4, 5, 6, 7];
+            if (oeN === 0) {
+                for (let i = 0; i < 8; i++) outPins.set(qPins[i], (latch >> i) & 1);
+            }
+            outPins.set(9, (shift >> 7) & 1);
+            summary = `SR=0x${shift.toString(16).toUpperCase().padStart(2, '0')} LAT=0x${latch.toString(16).toUpperCase().padStart(2, '0')}`;
+        } else if (comp.model === '74194') {
+            const clr = P(1, 1), sr = P(2, 0), sl = P(7, 0), s0 = P(9, 0), s1 = P(10, 0), clk = P(11, 0);
+            const d = [P(3, 0), P(4, 0), P(5, 0), P(6, 0)];
+            let q = Array.isArray(st.q194) ? st.q194.slice(0, 4) : [0, 0, 0, 0];
+            let mode = st.mode194 || 'HOLD';
+            if (clr === 0) {
+                q = [0, 0, 0, 0]; mode = 'CLR';
+            } else if (isCommit && st.prevClk194 === 0 && clk === 1) {
+                const sel = (s1 << 1) | s0;
+                if (sel === 1) { q = [sr, q[0], q[1], q[2]]; mode = 'SH-R'; }
+                else if (sel === 2) { q = [q[1], q[2], q[3], sl]; mode = 'SH-L'; }
+                else if (sel === 3) { q = d; mode = 'LOAD'; }
+                else { mode = 'HOLD'; }
+            }
+            if (isCommit) { st.q194 = q; st.prevClk194 = clk; st.mode194 = mode; }
+            outPins.set(15, q[0]); outPins.set(14, q[1]); outPins.set(13, q[2]); outPins.set(12, q[3]);
+            summary = `${mode} [${q.join('')}]`;
+        } else if (comp.model === '74165') {
+            const shLd = P(1, 1), clk = P(2, 0), inh = P(15, 0), ser = P(10, 0);
+            let bits = (st.bits165 || 0) & 0xFF;
+            if (shLd === 0) {
+                const dPins = [11, 12, 13, 14, 3, 4, 5, 6];
+                bits = 0;
+                for (let i = 0; i < 8; i++) {
+                    if (P(dPins[i], 0)) bits |= (1 << i);
+                }
+            } else if (isCommit && inh === 0 && st.prevClk165 === 0 && clk === 1) {
+                bits = ((bits << 1) | ser) & 0xFF;
+            }
+            if (isCommit) { st.bits165 = bits; st.prevClk165 = clk; }
+            const qh = (bits >> 7) & 1;
+            outPins.set(9, qh);
+            outPins.set(7, qh ? 0 : 1);
+            summary = `${shLd === 0 ? 'LOAD' : 'PISO'} 0x${bits.toString(16).toUpperCase().padStart(2, '0')} QH=${qh}`;
+        } else if (comp.model === '74195') {
+            const clr = P(1, 1), j = P(2, 0), kBar = P(3, 1), shLd = P(9, 1), clk = P(10, 0);
+            const d = [P(4, 0), P(5, 0), P(6, 0), P(7, 0)];
+            let q = Array.isArray(st.q195) ? st.q195.slice(0, 4) : [0, 0, 0, 0];
+            if (clr === 0) {
+                q = [0, 0, 0, 0];
+            } else if (isCommit && st.prevClk195 === 0 && clk === 1) {
+                if (shLd === 0) {
+                    q = d;
+                } else {
+                    let nextQA = q[0];
+                    if (j === 1 && kBar === 1) nextQA = 1;
+                    else if (j === 0 && kBar === 0) nextQA = 0;
+                    else if (j === 1 && kBar === 0) nextQA = q[0] ? 0 : 1;
+                    q = [nextQA, q[0], q[1], q[2]];
+                }
+            }
+            if (isCommit) { st.q195 = q; st.prevClk195 = clk; }
+            outPins.set(15, q[0]); outPins.set(14, q[1]); outPins.set(13, q[2]); outPins.set(12, q[3]);
+            outPins.set(11, q[3] ? 0 : 1);
+            summary = `Q=[${q.join('')}]`;
+        } else if (comp.model === '74173') {
+            const m = P(1, 0), n = P(2, 0), clk = P(7, 0), g1 = P(9, 0), g2 = P(10, 0), clr = P(15, 0);
+            const d = [P(14, 0), P(13, 0), P(12, 0), P(11, 0)];
+            let q = Array.isArray(st.q173) ? st.q173.slice(0, 4) : [0, 0, 0, 0];
+            if (clr === 1) {
+                q = [0, 0, 0, 0];
+            } else if (isCommit && g1 === 0 && g2 === 0 && st.prevClk173 === 0 && clk === 1) {
+                q = d;
+            }
+            if (isCommit) { st.q173 = q; st.prevClk173 = clk; }
+            if (m === 0 && n === 0) {
+                outPins.set(3, q[0]); outPins.set(4, q[1]); outPins.set(5, q[2]); outPins.set(6, q[3]);
+            }
+            summary = `REG=[${q[3]}${q[2]}${q[1]}${q[0]}]`;
+        } else if (comp.model === '74193') {
+            const up = P(5, 1), dn = P(4, 1), ldN = P(11, 1), clr = P(14, 0);
+            let cnt = (st.cnt193 || 0) & 0x0F;
+            if (clr === 1) {
+                cnt = 0;
+            } else if (ldN === 0) {
+                cnt = (P(9, 0) << 3) | (P(10, 0) << 2) | (P(1, 0) << 1) | P(15, 0);
+            } else if (isCommit) {
+                if (st.prevUp193 === 0 && up === 1 && dn === 1) cnt = (cnt + 1) & 0x0F;
+                else if (st.prevDn193 === 0 && dn === 1 && up === 1) cnt = (cnt - 1) & 0x0F;
+            }
+            if (isCommit) { st.cnt193 = cnt; st.prevUp193 = up; st.prevDn193 = dn; }
+            outPins.set(3, (cnt >> 0) & 1);
+            outPins.set(2, (cnt >> 1) & 1);
+            outPins.set(6, (cnt >> 2) & 1);
+            outPins.set(7, (cnt >> 3) & 1);
+            outPins.set(12, (cnt === 15 && up === 0) ? 0 : 1);
+            outPins.set(13, (cnt === 0 && dn === 0) ? 0 : 1);
+            summary = `UP/DN=${cnt} (0x${cnt.toString(16).toUpperCase()})`;
+        } else if (comp.model === '7490') {
+            const cka = P(14, 0), ckb = P(1, 0);
+            const r0 = P(2, 0) === 1 && P(3, 0) === 1;
+            const r9 = P(6, 0) === 1 && P(7, 0) === 1;
+            let qa = st.qa90 ? 1 : 0;
+            let mod5 = (st.mod5_90 || 0) % 5;
+            if (r9) {
+                qa = 1; mod5 = 4;
+            } else if (r0) {
+                qa = 0; mod5 = 0;
+            } else if (isCommit) {
+                if (st.prevCka90 === 1 && cka === 0) qa = qa ? 0 : 1;
+                if (st.prevCkb90 === 1 && ckb === 0) mod5 = (mod5 + 1) % 5;
+            }
+            if (isCommit) { st.qa90 = qa; st.mod5_90 = mod5; st.prevCka90 = cka; st.prevCkb90 = ckb; }
+            const qb = mod5 & 1, qc = (mod5 >> 1) & 1, qd = (mod5 >> 2) & 1;
+            const bcdVal = (qd << 3) | (qc << 2) | (qb << 1) | qa;
+            outPins.set(12, qa); outPins.set(9, qb); outPins.set(8, qc); outPins.set(11, qd);
+            summary = `BCD=${bcdVal}`;
+        } else if (comp.model === '4017') {
+            const clk = P(14, 0), enN = P(13, 0), rst = P(15, 0);
+            let step = (st.step4017 || 0) % 10;
+            if (rst === 1) {
+                step = 0;
+            } else if (isCommit && enN === 0 && st.prevClk4017 === 0 && clk === 1) {
+                step = (step + 1) % 10;
+            }
+            if (isCommit) { st.step4017 = step; st.prevClk4017 = clk; }
+            const qPins = [3, 2, 4, 7, 10, 1, 5, 6, 9, 11];
+            for (let i = 0; i < 10; i++) outPins.set(qPins[i], i === step ? 1 : 0);
+            outPins.set(12, step < 5 ? 1 : 0);
+            summary = `ACTIVE=Q${step}`;
         }
 
         return { outPins, summary };

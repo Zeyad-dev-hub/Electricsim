@@ -14,7 +14,7 @@
 
     function getDipPinLocal(pinNumber, pinCount = 14) {
         const half = pinCount / 2;
-        const startX = pinCount === 16 ? -126 : -108;
+        const startX = -((half - 1) * 36) / 2;
         if (pinNumber >= 1 && pinNumber <= half) {
             return {
                 pin: pinNumber,
@@ -465,6 +465,177 @@
             },
             outputs: [5, 6, 7],
             gates: []
+        },
+        'NE555': {
+            model: 'NE555',
+            partNumber: 'NE555P',
+            description: 'Precision Timer IC (8-Pin DIP · Astable Clock & Monostable/SR Trigger)',
+            gateType: '555 TIMER',
+            fanIn: 3,
+            pinCount: 8,
+            vccPin: 8,
+            gndPin: 1,
+            iccMa: 6.0,
+            tpdNs: 100,
+            msi: true,
+            pinLabels: {
+                1: 'GND', 2: 'TRG\'', 3: 'OUT', 4: 'RST\'',
+                5: 'CTRL', 6: 'THRS', 7: 'DIS', 8: 'VCC'
+            },
+            outputs: [3, 7],
+            gates: []
+        },
+        '74595': {
+            model: '74595',
+            partNumber: 'SN74HC595N',
+            description: '8-Bit SIPO Shift Register with Storage Output Latch & Daisy-Chain QH\'',
+            gateType: '8B-SHIFT+LATCH',
+            fanIn: 5,
+            pinCount: 16,
+            vccPin: 16,
+            gndPin: 8,
+            iccMa: 8.0,
+            tpdNs: 16,
+            msi: true,
+            pinLabels: {
+                1: 'QB', 2: 'QC', 3: 'QD', 4: 'QE', 5: 'QF', 6: 'QG', 7: 'QH', 8: 'GND',
+                9: 'QH\'', 10: 'CLR\'', 11: 'SCLK', 12: 'RCLK', 13: 'OE\'', 14: 'SER', 15: 'QA', 16: 'VCC'
+            },
+            outputs: [15, 1, 2, 3, 4, 5, 6, 7, 9],
+            gates: []
+        },
+        '74194': {
+            model: '74194',
+            partNumber: 'SN74LS194AN',
+            description: '4-Bit Bidirectional Universal Shift Register (Hold / Shift-R / Shift-L / Load)',
+            gateType: '4B-UNIV-SR',
+            fanIn: 10,
+            pinCount: 16,
+            vccPin: 16,
+            gndPin: 8,
+            iccMa: 15.0,
+            tpdNs: 22,
+            msi: true,
+            pinLabels: {
+                1: 'CLR\'', 2: 'SR', 3: 'A', 4: 'B', 5: 'C', 6: 'D', 7: 'SL', 8: 'GND',
+                9: 'S0', 10: 'S1', 11: 'CLK', 12: 'QD', 13: 'QC', 14: 'QB', 15: 'QA', 16: 'VCC'
+            },
+            outputs: [15, 14, 13, 12],
+            gates: []
+        },
+        '74165': {
+            model: '74165',
+            partNumber: 'SN74LS165N',
+            description: '8-Bit Parallel-In Serial-Out (PISO) Shift Register',
+            gateType: '8B-PISO-SR',
+            fanIn: 12,
+            pinCount: 16,
+            vccPin: 16,
+            gndPin: 8,
+            iccMa: 18.0,
+            tpdNs: 21,
+            msi: true,
+            pinLabels: {
+                1: 'SH/LD', 2: 'CLK', 3: 'E', 4: 'F', 5: 'G', 6: 'H', 7: 'QH\'', 8: 'GND',
+                9: 'QH', 10: 'SER', 11: 'A', 12: 'B', 13: 'C', 14: 'D', 15: 'INH', 16: 'VCC'
+            },
+            outputs: [9, 7],
+            gates: []
+        },
+        '74195': {
+            model: '74195',
+            partNumber: 'SN74LS195AN',
+            description: '4-Bit Parallel-Access Shift Register with J/K\' Serial Inputs',
+            gateType: '4B-PAR-SR',
+            fanIn: 9,
+            pinCount: 16,
+            vccPin: 16,
+            gndPin: 8,
+            iccMa: 14.0,
+            tpdNs: 19,
+            msi: true,
+            pinLabels: {
+                1: 'CLR\'', 2: 'J', 3: 'K\'', 4: 'A', 5: 'B', 6: 'C', 7: 'D', 8: 'GND',
+                9: 'SH/LD', 10: 'CLK', 11: 'QD\'', 12: 'QD', 13: 'QC', 14: 'QB', 15: 'QA', 16: 'VCC'
+            },
+            outputs: [15, 14, 13, 12, 11],
+            gates: []
+        },
+        '74173': {
+            model: '74173',
+            partNumber: 'SN74LS173AN',
+            description: '4-Bit D-Type Register with Input Clock Enable (G1\'/G2\') & Master Clear',
+            gateType: '4B-D-REG',
+            fanIn: 8,
+            pinCount: 16,
+            vccPin: 16,
+            gndPin: 8,
+            iccMa: 17.0,
+            tpdNs: 23,
+            msi: true,
+            pinLabels: {
+                1: 'M', 2: 'N', 3: 'Q0', 4: 'Q1', 5: 'Q2', 6: 'Q3', 7: 'CLK', 8: 'GND',
+                9: 'G1\'', 10: 'G2\'', 11: 'D3', 12: 'D2', 13: 'D1', 14: 'D0', 15: 'CLR', 16: 'VCC'
+            },
+            outputs: [3, 4, 5, 6],
+            gates: []
+        },
+        '74193': {
+            model: '74193',
+            partNumber: 'SN74LS193N',
+            description: '4-Bit Synchronous Up/Down Binary Counter with Load, Clear, Borrow & Carry',
+            gateType: '4B-UP/DN',
+            fanIn: 8,
+            pinCount: 16,
+            vccPin: 16,
+            gndPin: 8,
+            iccMa: 19.0,
+            tpdNs: 27,
+            msi: true,
+            pinLabels: {
+                1: 'B', 2: 'QB', 3: 'QA', 4: 'DN', 5: 'UP', 6: 'QC', 7: 'QD', 8: 'GND',
+                9: 'D', 10: 'C', 11: 'LD\'', 12: 'CO\'', 13: 'BO\'', 14: 'CLR', 15: 'A', 16: 'VCC'
+            },
+            outputs: [3, 2, 6, 7, 12, 13],
+            gates: []
+        },
+        '7490': {
+            model: '7490',
+            partNumber: 'SN74LS90N',
+            description: 'BCD Decade Counter (Split ÷2 CKA & ÷5 CKB, Reset-to-0 / Reset-to-9)',
+            gateType: 'BCD-CNT',
+            fanIn: 6,
+            pinCount: 14,
+            vccPin: 5,
+            gndPin: 10,
+            iccMa: 9.0,
+            tpdNs: 26,
+            msi: true,
+            pinLabels: {
+                1: 'CKB', 2: 'R01', 3: 'R02', 4: 'NC', 5: 'VCC', 6: 'R91', 7: 'R92',
+                8: 'QC', 9: 'QB', 10: 'GND', 11: 'QD', 12: 'QA', 13: 'NC', 14: 'CKA'
+            },
+            outputs: [12, 9, 8, 11],
+            gates: []
+        },
+        '4017': {
+            model: '4017',
+            partNumber: 'CD4017BE',
+            description: '10-Stage Decoded Johnson Decade Counter / LED Chaser (Q0–Q9 + CO)',
+            gateType: 'JOHNSON-10',
+            fanIn: 3,
+            pinCount: 16,
+            vccPin: 16,
+            gndPin: 8,
+            iccMa: 2.0,
+            tpdNs: 35,
+            msi: true,
+            pinLabels: {
+                1: 'Q5', 2: 'Q1', 3: 'Q0', 4: 'Q2', 5: 'Q6', 6: 'Q7', 7: 'Q3', 8: 'GND',
+                9: 'Q8', 10: 'Q4', 11: 'Q9', 12: 'CO', 13: 'EN\'', 14: 'CLK', 15: 'RST', 16: 'VCC'
+            },
+            outputs: [3, 2, 4, 7, 10, 1, 5, 6, 9, 11, 12],
+            gates: []
         }
     };
 
@@ -486,6 +657,57 @@
 
     function cloneICDoc(doc) {
         return JSON.parse(JSON.stringify(doc));
+    }
+
+    const VALID_BENCH_KINDS = new Set([
+        'ic', 'battery', 'switch', 'resistor', 'lamp', 'gnd', 'clock',
+        'seg7', 'dip4', 'probe', 'logic_state', 'pulser', 'hex_input', 'logic_bar'
+    ]);
+
+    function validateICDoc(doc) {
+        const errors = [];
+        if (!doc || typeof doc !== 'object') {
+            return ['Document must be a JSON object.'];
+        }
+        if (!Array.isArray(doc.components)) {
+            errors.push('Missing "components" array.');
+        }
+        if (!Array.isArray(doc.wires)) {
+            errors.push('Missing "wires" array.');
+        }
+        if (errors.length) return errors;
+
+        for (let i = 0; i < doc.components.length; i++) {
+            const c = doc.components[i];
+            if (!c || typeof c !== 'object') {
+                errors.push(`Component at index ${i} is invalid.`);
+                break;
+            }
+            if (typeof c.id !== 'string' || !c.id) {
+                errors.push(`Component at index ${i} is missing an id.`);
+                break;
+            }
+            if (!VALID_BENCH_KINDS.has(c.kind)) {
+                errors.push(`Unknown component kind "${c.kind}".`);
+                break;
+            }
+            if (c.kind === 'ic' && !IC_CATALOG[c.model]) {
+                errors.push(`Unknown 74xx IC model "${c.model}".`);
+                break;
+            }
+            if (!c.position || !Number.isFinite(c.position.x) || !Number.isFinite(c.position.y)) {
+                errors.push(`Component "${c.id}" has an invalid position.`);
+                break;
+            }
+        }
+        for (let i = 0; i < doc.wires.length; i++) {
+            const w = doc.wires[i];
+            if (!w || typeof w !== 'object' || typeof w.from !== 'string' || typeof w.to !== 'string') {
+                errors.push(`Wire at index ${i} is missing valid endpoints.`);
+                break;
+            }
+        }
+        return errors;
     }
 
     function snapICPoint(pt, snap = true) {
@@ -819,7 +1041,8 @@
         let w = 84, h = 52;
         if (comp.kind === 'ic') {
             const spec = IC_CATALOG[comp.model];
-            w = (spec?.pinCount === 16) ? 300 : 264;
+            const half = (spec?.pinCount || 14) / 2;
+            w = half * 36 + 12;
             h = 148;
         } else if (comp.kind === 'seg7' || comp.kind === 'dip4' || comp.kind === 'hex_input') {
             w = 88;
@@ -1346,6 +1569,179 @@
                 outPins.set(7, lt);
                 const sym = gt && !lt ? '>' : lt && !gt ? '<' : '=';
                 summary = `A(${a}) ${sym} B(${b})`;
+            } else if (comp.model === 'NE555') {
+                // NE555P 8-Pin Timer IC (2=TRIG', 3=OUT, 4=RST', 6=THRS, 7=DIS)
+                const trig = P(2, 1), rst = P(4, 1), thrs = P(6, 0);
+                let out = st.q555 ? 1 : 0;
+                if (rst === 0) {
+                    out = 0;
+                } else if (trig === 0) {
+                    out = 1;
+                } else if (thrs === 1) {
+                    out = 0;
+                }
+                if (isCommit) st.q555 = out;
+                outPins.set(3, out);
+                outPins.set(7, out);
+                summary = rst === 0 ? 'RESET (0)' : `OUT=${out ? 'HIGH' : 'LOW'}`;
+            } else if (comp.model === '74595') {
+                // SN74HC595N 8-Bit Shift Register + Output Storage Latch
+                // 14=SER, 11=SRCLK, 12=RCLK, 10=SRCLR', 13=OE', 15,1..7=QA..QH, 9=QH'
+                const ser = P(14, 0), srclk = P(11, 0), rclk = P(12, 0), srclr = P(10, 1), oeN = P(13, 0);
+                let shift = (st.shift595 || 0) & 0xFF;
+                let latch = (st.latch595 || 0) & 0xFF;
+                if (srclr === 0) {
+                    shift = 0;
+                } else if (isCommit && st.prevSrClk595 === 0 && srclk === 1) {
+                    shift = ((shift << 1) | ser) & 0xFF;
+                }
+                if (isCommit && st.prevRClk595 === 0 && rclk === 1) {
+                    latch = shift;
+                }
+                if (isCommit) {
+                    st.shift595 = shift;
+                    st.latch595 = latch;
+                    st.prevSrClk595 = srclk;
+                    st.prevRClk595 = rclk;
+                }
+                const qPins = [15, 1, 2, 3, 4, 5, 6, 7];
+                if (oeN === 0) {
+                    for (let i = 0; i < 8; i++) outPins.set(qPins[i], (latch >> i) & 1);
+                }
+                outPins.set(9, (shift >> 7) & 1); // QH' always active for daisy-chaining
+                summary = `SR=0x${shift.toString(16).toUpperCase().padStart(2, '0')} LAT=0x${latch.toString(16).toUpperCase().padStart(2, '0')}`;
+            } else if (comp.model === '74194') {
+                // SN74LS194AN 4-Bit Bidirectional Universal Shift Register
+                // 1=CLR', 2=SR, 3..6=A..D, 7=SL, 9=S0, 10=S1, 11=CLK, 15..12=QA..QD
+                const clr = P(1, 1), sr = P(2, 0), sl = P(7, 0), s0 = P(9, 0), s1 = P(10, 0), clk = P(11, 0);
+                const d = [P(3, 0), P(4, 0), P(5, 0), P(6, 0)];
+                let q = Array.isArray(st.q194) ? st.q194.slice(0, 4) : [0, 0, 0, 0];
+                let mode = st.mode194 || 'HOLD';
+                if (clr === 0) {
+                    q = [0, 0, 0, 0]; mode = 'CLR';
+                } else if (isCommit && st.prevClk194 === 0 && clk === 1) {
+                    const sel = (s1 << 1) | s0;
+                    if (sel === 1) { q = [sr, q[0], q[1], q[2]]; mode = 'SH-R'; }
+                    else if (sel === 2) { q = [q[1], q[2], q[3], sl]; mode = 'SH-L'; }
+                    else if (sel === 3) { q = d; mode = 'LOAD'; }
+                    else { mode = 'HOLD'; }
+                }
+                if (isCommit) { st.q194 = q; st.prevClk194 = clk; st.mode194 = mode; }
+                outPins.set(15, q[0]); outPins.set(14, q[1]); outPins.set(13, q[2]); outPins.set(12, q[3]);
+                summary = `${mode} [${q.join('')}]`;
+            } else if (comp.model === '74165') {
+                // SN74LS165N 8-Bit PISO Shift Register
+                // 1=SH/LD', 2=CLK, 15=INH, 10=SER, 11..14=A..D, 3..6=E..H, 9=QH, 7=QH'
+                const shLd = P(1, 1), clk = P(2, 0), inh = P(15, 0), ser = P(10, 0);
+                let bits = (st.bits165 || 0) & 0xFF;
+                if (shLd === 0) {
+                    const dPins = [11, 12, 13, 14, 3, 4, 5, 6];
+                    bits = 0;
+                    for (let i = 0; i < 8; i++) {
+                        if (P(dPins[i], 0)) bits |= (1 << i);
+                    }
+                } else if (isCommit && inh === 0 && st.prevClk165 === 0 && clk === 1) {
+                    bits = ((bits << 1) | ser) & 0xFF;
+                }
+                if (isCommit) { st.bits165 = bits; st.prevClk165 = clk; }
+                const qh = (bits >> 7) & 1;
+                outPins.set(9, qh);
+                outPins.set(7, qh ? 0 : 1);
+                summary = `${shLd === 0 ? 'LOAD' : 'PISO'} 0x${bits.toString(16).toUpperCase().padStart(2, '0')} QH=${qh}`;
+            } else if (comp.model === '74195') {
+                // SN74LS195AN 4-Bit Parallel-Access Shift Register
+                // 1=CLR', 2=J, 3=K', 4..7=A..D, 9=SH/LD', 10=CLK, 15..12=QA..QD, 11=QD'
+                const clr = P(1, 1), j = P(2, 0), kBar = P(3, 1), shLd = P(9, 1), clk = P(10, 0);
+                const d = [P(4, 0), P(5, 0), P(6, 0), P(7, 0)];
+                let q = Array.isArray(st.q195) ? st.q195.slice(0, 4) : [0, 0, 0, 0];
+                if (clr === 0) {
+                    q = [0, 0, 0, 0];
+                } else if (isCommit && st.prevClk195 === 0 && clk === 1) {
+                    if (shLd === 0) {
+                        q = d;
+                    } else {
+                        let nextQA = q[0];
+                        if (j === 1 && kBar === 1) nextQA = 1;
+                        else if (j === 0 && kBar === 0) nextQA = 0;
+                        else if (j === 1 && kBar === 0) nextQA = q[0] ? 0 : 1;
+                        q = [nextQA, q[0], q[1], q[2]];
+                    }
+                }
+                if (isCommit) { st.q195 = q; st.prevClk195 = clk; }
+                outPins.set(15, q[0]); outPins.set(14, q[1]); outPins.set(13, q[2]); outPins.set(12, q[3]);
+                outPins.set(11, q[3] ? 0 : 1);
+                summary = `Q=[${q.join('')}]`;
+            } else if (comp.model === '74173') {
+                // SN74LS173AN 4-Bit D-Type Register with Clock Enable (G1', G2') & Active-High CLR
+                // 1=M, 2=N, 3..6=Q0..Q3, 7=CLK, 9=G1', 10=G2', 11..14=D3..D0, 15=CLR
+                const m = P(1, 0), n = P(2, 0), clk = P(7, 0), g1 = P(9, 0), g2 = P(10, 0), clr = P(15, 0);
+                const d = [P(14, 0), P(13, 0), P(12, 0), P(11, 0)];
+                let q = Array.isArray(st.q173) ? st.q173.slice(0, 4) : [0, 0, 0, 0];
+                if (clr === 1) {
+                    q = [0, 0, 0, 0];
+                } else if (isCommit && g1 === 0 && g2 === 0 && st.prevClk173 === 0 && clk === 1) {
+                    q = d;
+                }
+                if (isCommit) { st.q173 = q; st.prevClk173 = clk; }
+                if (m === 0 && n === 0) {
+                    outPins.set(3, q[0]); outPins.set(4, q[1]); outPins.set(5, q[2]); outPins.set(6, q[3]);
+                }
+                summary = `REG=[${q[3]}${q[2]}${q[1]}${q[0]}]`;
+            } else if (comp.model === '74193') {
+                // SN74LS193N 4-Bit Synchronous Up/Down Binary Counter
+                // 15=A, 1=B, 10=C, 9=D; 5=UP, 4=DN, 11=LD', 14=CLR; 3=QA, 2=QB, 6=QC, 7=QD, 12=CO', 13=BO'
+                const up = P(5, 1), dn = P(4, 1), ldN = P(11, 1), clr = P(14, 0);
+                let cnt = (st.cnt193 || 0) & 0x0F;
+                if (clr === 1) {
+                    cnt = 0;
+                } else if (ldN === 0) {
+                    cnt = (P(9, 0) << 3) | (P(10, 0) << 2) | (P(1, 0) << 1) | P(15, 0);
+                } else if (isCommit) {
+                    if (st.prevUp193 === 0 && up === 1 && dn === 1) cnt = (cnt + 1) & 0x0F;
+                    else if (st.prevDn193 === 0 && dn === 1 && up === 1) cnt = (cnt - 1) & 0x0F;
+                }
+                if (isCommit) { st.cnt193 = cnt; st.prevUp193 = up; st.prevDn193 = dn; }
+                outPins.set(3, (cnt >> 0) & 1);
+                outPins.set(2, (cnt >> 1) & 1);
+                outPins.set(6, (cnt >> 2) & 1);
+                outPins.set(7, (cnt >> 3) & 1);
+                outPins.set(12, (cnt === 15 && up === 0) ? 0 : 1);
+                outPins.set(13, (cnt === 0 && dn === 0) ? 0 : 1);
+                summary = `UP/DN=${cnt} (0x${cnt.toString(16).toUpperCase()})`;
+            } else if (comp.model === '7490') {
+                // SN74LS90N BCD Decade Counter (14=CKA ÷2 -> 12=QA; 1=CKB ÷5 -> 9=QB, 8=QC, 11=QD; R01=2,R02=3; R91=6,R92=7)
+                const cka = P(14, 0), ckb = P(1, 0);
+                const r0 = P(2, 0) === 1 && P(3, 0) === 1;
+                const r9 = P(6, 0) === 1 && P(7, 0) === 1;
+                let qa = st.qa90 ? 1 : 0;
+                let mod5 = (st.mod5_90 || 0) % 5;
+                if (r9) {
+                    qa = 1; mod5 = 4; // BCD 9 = 1001 (QD=1, QC=0, QB=0, QA=1)
+                } else if (r0) {
+                    qa = 0; mod5 = 0;
+                } else if (isCommit) {
+                    if (st.prevCka90 === 1 && cka === 0) qa = qa ? 0 : 1;
+                    if (st.prevCkb90 === 1 && ckb === 0) mod5 = (mod5 + 1) % 5;
+                }
+                if (isCommit) { st.qa90 = qa; st.mod5_90 = mod5; st.prevCka90 = cka; st.prevCkb90 = ckb; }
+                const qb = mod5 & 1, qc = (mod5 >> 1) & 1, qd = (mod5 >> 2) & 1;
+                const bcdVal = (qd << 3) | (qc << 2) | (qb << 1) | qa;
+                outPins.set(12, qa); outPins.set(9, qb); outPins.set(8, qc); outPins.set(11, qd);
+                summary = `BCD=${bcdVal}`;
+            } else if (comp.model === '4017') {
+                // CD4017BE 10-Stage Johnson Decade Counter (14=CLK, 13=EN', 15=RST; Q0..Q9 decoded + 12=CO)
+                const clk = P(14, 0), enN = P(13, 0), rst = P(15, 0);
+                let step = (st.step4017 || 0) % 10;
+                if (rst === 1) {
+                    step = 0;
+                } else if (isCommit && enN === 0 && st.prevClk4017 === 0 && clk === 1) {
+                    step = (step + 1) % 10;
+                }
+                if (isCommit) { st.step4017 = step; st.prevClk4017 = clk; }
+                const qPins = [3, 2, 4, 7, 10, 1, 5, 6, 9, 11];
+                for (let i = 0; i < 10; i++) outPins.set(qPins[i], i === step ? 1 : 0);
+                outPins.set(12, step < 5 ? 1 : 0);
+                summary = `ACTIVE=Q${step}`;
             }
 
             return { outPins, summary };
@@ -2449,6 +2845,54 @@
 
                 return doc;
             }
+        },
+        ic_74595_shift_latch: {
+            title: '74595 — 8-Bit Shift & Storage Latch Register + 8-Bit LED Bar',
+            description: 'Classic SN74HC595N serial-to-parallel shift register: SRCLK shifts DATA IN through the 8-bit shift stage, while RCLK latches the byte cleanly onto the 8-Bit LED Bar.',
+            build() {
+                const doc = blankICDoc();
+                doc.autoPower = true;
+                const lsData = createICComponent('logic_state', -342, -90, { id: 'lsSer', value: 1, label: 'SER' });
+                const clk = createICComponent('clock', -342, 0, { id: 'clk595', value: 1, label: 'SRCLK+RCLK' });
+                const lsClr = createICComponent('logic_state', -342, 90, { id: 'lsClr', value: 1, label: 'SRCLR\'' });
+                const ic595 = createICComponent('74595', -18, 0, { id: 'ic74595' });
+                const bar = createICComponent('logic_bar', 288, 9, { id: 'bar595', label: 'QA–QH' });
+
+                doc.components.push(lsData, clk, lsClr, ic595, bar);
+
+                connectICWire(doc, 'lsSer:out', 'ic74595:14');
+                connectICWire(doc, 'clk595:out', 'ic74595:11');
+                connectICWire(doc, 'clk595:out', 'ic74595:12');
+                connectICWire(doc, 'lsClr:out', 'ic74595:10');
+
+                const qPins = [15, 1, 2, 3, 4, 5, 6, 7];
+                qPins.forEach((p, idx) => {
+                    connectICWire(doc, `ic74595:${p}`, `bar595:D${idx}`);
+                });
+
+                return doc;
+            }
+        },
+        ic_4017_555_chaser: {
+            title: 'NE555 + CD4017 — 10-Stage Johnson Decade LED Chaser',
+            description: 'An 8-Pin NE555P Timer clocks a 16-Pin CD4017BE Johnson Decade Counter, stepping a single active HIGH pulse across outputs Q0–Q7 on the 8-Bit LED Bar.',
+            build() {
+                const doc = blankICDoc();
+                doc.autoPower = true;
+                const ic555 = createICComponent('NE555', -306, -18, { id: 'ic555' });
+                const ic4017 = createICComponent('4017', 0, 0, { id: 'ic4017' });
+                const bar = createICComponent('logic_bar', 306, 9, { id: 'bar4017', label: 'Q0–Q7' });
+
+                doc.components.push(ic555, ic4017, bar);
+
+                connectICWire(doc, 'ic555:3', 'ic4017:14');
+                const qPins = [3, 2, 4, 7, 10, 1, 5, 6];
+                qPins.forEach((p, idx) => {
+                    connectICWire(doc, `ic4017:${p}`, `bar4017:D${idx}`);
+                });
+
+                return doc;
+            }
         }
     };
 
@@ -2561,23 +3005,27 @@
     }
 
     class ICRenderer {
-        constructor(canvas) {
+        constructor(canvas, options = {}) {
             this.canvas = canvas;
             this.ctx = canvas.getContext('2d');
+            this.offscreen = Boolean(options.offscreen);
+            this.bw = Boolean(options.bw);
             this.view = { panX: 0, panY: 0, zoom: 1 };
             this.width = 0;
             this.height = 0;
             this.dpr = 1;
-            this.xrayMode = true;
+            this.xrayMode = options.xrayMode !== undefined ? Boolean(options.xrayMode) : true;
             this.onResize = () => {};
 
-            if (typeof ResizeObserver !== 'undefined') {
-                new ResizeObserver(() => {
-                    this.resize();
-                    this.onResize();
-                }).observe(canvas);
+            if (!this.offscreen) {
+                if (typeof ResizeObserver !== 'undefined') {
+                    new ResizeObserver(() => {
+                        this.resize();
+                        this.onResize();
+                    }).observe(canvas);
+                }
+                this.resize();
             }
-            this.resize();
         }
 
         resize() {
@@ -2768,7 +3216,7 @@
             const ctx = this.ctx;
             const { value, conflict, selected, crossings = [], preview = false } = state;
 
-            if (value === 1 && !preview && !conflict) {
+            if (!this.bw && value === 1 && !preview && !conflict) {
                 ctx.save();
                 ctx.strokeStyle = COLORS.wire1Glow;
                 ctx.lineWidth = selected ? 9 : 6.5;
@@ -2779,26 +3227,30 @@
                 ctx.restore();
             }
 
-            let strokeColor = COLORS.wireFloat;
-            if (preview) {
-                strokeColor = COLORS.cyan;
-            } else if (conflict) {
-                strokeColor = COLORS.wireShort;
-            } else if (selected) {
-                strokeColor = COLORS.selected;
-            } else if (value === 1) {
-                strokeColor = COLORS.wire1;
-            } else if (value === 0) {
-                strokeColor = COLORS.wire0;
+            let strokeColor = this.bw ? '#000000' : COLORS.wireFloat;
+            if (!this.bw) {
+                if (preview) {
+                    strokeColor = COLORS.cyan;
+                } else if (conflict) {
+                    strokeColor = COLORS.wireShort;
+                } else if (selected) {
+                    strokeColor = COLORS.selected;
+                } else if (value === 1) {
+                    strokeColor = COLORS.wire1;
+                } else if (value === 0) {
+                    strokeColor = COLORS.wire0;
+                }
             }
-            const mainWidth = selected ? 3.4 : value === 1 ? 2.6 : 2.1;
+            const mainWidth = this.bw ? 2.1 : (selected ? 3.4 : value === 1 ? 2.6 : 2.1);
 
             ctx.save();
-            if (preview) {
-                ctx.setLineDash([6, 5]);
-            } else if (value === null && !conflict && !selected) {
-                // Open / floating wire: clean dashed pattern to clearly distinguish open from grounded 0V
-                ctx.setLineDash([5, 4]);
+            if (!this.bw) {
+                if (preview) {
+                    ctx.setLineDash([6, 5]);
+                } else if (value === null && !conflict && !selected) {
+                    // Open / floating wire: clean dashed pattern to clearly distinguish open from grounded 0V
+                    ctx.setLineDash([5, 4]);
+                }
             }
             ctx.strokeStyle = strokeColor;
             ctx.lineWidth = mainWidth;
@@ -2811,7 +3263,7 @@
                 for (const a of arcs) {
                     ctx.beginPath();
                     ctx.arc(a.centerX, a.y, a.radius, a.dirX > 0 ? Math.PI : 0, a.dirX > 0 ? 0 : Math.PI, a.dirX < 0);
-                    ctx.strokeStyle = COLORS.bg;
+                    ctx.strokeStyle = this.bw ? '#ffffff' : COLORS.bg;
                     ctx.lineWidth = mainWidth + 4.0;
                     ctx.stroke();
 
@@ -2842,7 +3294,7 @@
                 ctx.rotate((comp.rotation * Math.PI) / 180);
             }
 
-            const bodyW = pinCount === 16 ? 296 : 260;
+            const bodyW = (pinCount / 2) * 36 + 8;
             const bodyH = 114;
             const halfW = bodyW / 2;
             const halfH = bodyH / 2;
@@ -2857,8 +3309,8 @@
                 const legY1 = loc.y;
 
                 // Metallic shoulder & leg
-                ctx.strokeStyle = val === 1 ? COLORS.cyan : (p === vccPin && powered) ? COLORS.vcc : '#8c9bb3';
-                ctx.lineWidth = 5;
+                ctx.strokeStyle = this.bw ? '#000000' : (val === 1 ? COLORS.cyan : (p === vccPin && powered) ? COLORS.vcc : '#8c9bb3');
+                ctx.lineWidth = this.bw ? 4.2 : 5;
                 ctx.beginPath();
                 ctx.moveTo(loc.x, legY0);
                 ctx.lineTo(loc.x, legY1);
@@ -2867,17 +3319,23 @@
                 // Auto-power mini rail badge on VCC & GND pins (high contrast in both Dark & Light themes)
                 if (autoPower && (p === vccPin || p === gndPin)) {
                     const light = isLightTheme();
-                    ctx.fillStyle = p === vccPin
+                    ctx.fillStyle = this.bw
+                        ? '#ffffff'
+                        : p === vccPin
                         ? (light ? 'rgba(220, 38, 38, 0.16)' : 'rgba(255, 107, 107, 0.22)')
                         : (light ? 'rgba(51, 65, 85, 0.15)' : 'rgba(125, 146, 176, 0.22)');
                     roundedRect(ctx, loc.x - 14, isTop ? legY1 - 19 : legY1 + 5, 28, 14, 2);
                     ctx.fill();
-                    ctx.strokeStyle = p === vccPin
+                    ctx.strokeStyle = this.bw
+                        ? '#000000'
+                        : p === vccPin
                         ? (light ? 'rgba(185, 28, 28, 0.45)' : 'rgba(255, 107, 107, 0.4)')
                         : (light ? 'rgba(51, 65, 85, 0.35)' : 'rgba(148, 163, 184, 0.3)');
-                    ctx.lineWidth = 0.8;
+                    ctx.lineWidth = this.bw ? 1.1 : 0.8;
                     ctx.stroke();
-                    ctx.fillStyle = p === vccPin
+                    ctx.fillStyle = this.bw
+                        ? '#000000'
+                        : p === vccPin
                         ? (light ? '#b91c1c' : '#ff8b8b')
                         : (light ? '#1e293b' : '#b8c6db');
                     ctx.font = '800 8.5px "JetBrains Mono", monospace';
@@ -2889,11 +3347,13 @@
 
             // 2. DIP Package Body — crisp engineering sharp corners (r = 2) + inner bevel rim
             roundedRect(ctx, -halfW, -halfH, bodyW, bodyH, 2);
-            ctx.fillStyle = this.xrayMode ? COLORS.icBodyXray : COLORS.icBodyOpaque;
+            ctx.fillStyle = this.bw ? '#ffffff' : (this.xrayMode ? COLORS.icBodyXray : COLORS.icBodyOpaque);
             ctx.fill();
 
-            ctx.lineWidth = isSelected ? 2.6 : 1.8;
-            ctx.strokeStyle = reversePower
+            ctx.lineWidth = this.bw ? 2.2 : (isSelected ? 2.6 : 1.8);
+            ctx.strokeStyle = this.bw
+                ? '#000000'
+                : reversePower
                 ? COLORS.icStrokeFault
                 : isSelected
                 ? COLORS.selected
@@ -2904,7 +3364,7 @@
 
             // Crisp machined inner bevel hairline
             ctx.save();
-            ctx.strokeStyle = 'rgba(255, 255, 255, 0.10)';
+            ctx.strokeStyle = this.bw ? 'rgba(0, 0, 0, 0.28)' : 'rgba(255, 255, 255, 0.10)';
             ctx.lineWidth = 1;
             ctx.strokeRect(-halfW + 3.5, -halfH + 3.5, bodyW - 7, bodyH - 7);
             ctx.restore();
@@ -2912,14 +3372,14 @@
             // Left orientation half-moon notch
             ctx.beginPath();
             ctx.arc(-halfW, 0, 11, -Math.PI / 2, Math.PI / 2, false);
-            ctx.fillStyle = COLORS.icNotchFill;
+            ctx.fillStyle = this.bw ? '#ffffff' : COLORS.icNotchFill;
             ctx.fill();
             ctx.stroke();
 
             // Pin 1 orientation dot
             ctx.beginPath();
             ctx.arc(-halfW + 16, halfH - 14, 3.2, 0, Math.PI * 2);
-            ctx.fillStyle = 'rgba(255, 255, 255, 0.45)';
+            ctx.fillStyle = this.bw ? '#000000' : 'rgba(255, 255, 255, 0.45)';
             ctx.fill();
 
             // 3. Pin Labels inside package rim (1..pinCount, VCC, GND, or MSI functional pin labels)
@@ -2931,16 +3391,16 @@
                 const labelY = isTop ? -halfH + 10 : halfH - 10;
                 const customLbl = spec.pinLabels && spec.pinLabels[p];
                 if (p === vccPin) {
-                    ctx.fillStyle = '#ff8080';
+                    ctx.fillStyle = this.bw ? '#000000' : '#ff8080';
                     ctx.fillText(`${p}·VCC`, loc.x, labelY);
                 } else if (p === gndPin) {
-                    ctx.fillStyle = '#9db2ce';
+                    ctx.fillStyle = this.bw ? '#000000' : '#9db2ce';
                     ctx.fillText(`${p}·GND`, loc.x, labelY);
                 } else if (customLbl && this.xrayMode) {
-                    ctx.fillStyle = 'rgba(230, 238, 248, 0.86)';
+                    ctx.fillStyle = this.bw ? '#000000' : 'rgba(230, 238, 248, 0.86)';
                     ctx.fillText(`${p}·${customLbl}`, loc.x, labelY);
                 } else {
-                    ctx.fillStyle = 'rgba(230, 238, 248, 0.78)';
+                    ctx.fillStyle = this.bw ? '#000000' : 'rgba(230, 238, 248, 0.78)';
                     ctx.fillText(String(p), loc.x, labelY);
                 }
             }
@@ -2949,13 +3409,13 @@
             if (this.xrayMode) {
                 if (spec.msi) {
                     // MSI / Sequential Functional Core Block Diagram inside X-Ray package (sharp textbook box)
-                    const coreW = bodyW - 68;
+                    const coreW = Math.max(96, bodyW - (pinCount <= 8 ? 34 : 68));
                     const coreH = 52;
                     roundedRect(ctx, -coreW / 2, -coreH / 2, coreW, coreH, 1.5);
-                    ctx.fillStyle = powered ? 'rgba(19, 31, 51, 0.90)' : 'rgba(15, 20, 32, 0.85)';
+                    ctx.fillStyle = this.bw ? '#ffffff' : (powered ? 'rgba(19, 31, 51, 0.90)' : 'rgba(15, 20, 32, 0.85)');
                     ctx.fill();
-                    ctx.lineWidth = 1.4;
-                    ctx.strokeStyle = powered ? 'rgba(61, 217, 255, 0.7)' : 'rgba(159, 176, 199, 0.45)';
+                    ctx.lineWidth = this.bw ? 1.5 : 1.4;
+                    ctx.strokeStyle = this.bw ? '#000000' : (powered ? 'rgba(61, 217, 255, 0.7)' : 'rgba(159, 176, 199, 0.45)');
                     ctx.stroke();
 
                     // Micro-traces from each signal pin to the MSI core
@@ -2971,43 +3431,53 @@
                         ctx.beginPath();
                         ctx.moveTo(loc.x, startY);
                         ctx.lineTo(loc.x, endY);
-                        ctx.strokeStyle = pinVal === 1
+                        ctx.strokeStyle = this.bw
+                            ? '#000000'
+                            : pinVal === 1
                             ? '#3dd9ff'
                             : pinVal === 0
                             ? 'rgba(143, 160, 181, 0.58)'
                             : 'rgba(255, 255, 255, 0.22)';
-                        ctx.lineWidth = isOut && pinVal === 1 ? 2.0 : 1.3;
+                        ctx.lineWidth = this.bw ? 1.2 : (isOut && pinVal === 1 ? 2.0 : 1.3);
                         ctx.stroke();
                     }
 
-                    // MSI Header & Live State Telemetry inside core
-                    ctx.fillStyle = powered ? '#3dd9ff' : '#c5d3e8';
+                    // MSI Header & Static/Live Telemetry (B&W prints pure datasheet title with NO live state values!)
+                    ctx.fillStyle = this.bw ? '#000000' : (powered ? '#3dd9ff' : '#c5d3e8');
                     ctx.font = '800 11px "JetBrains Mono", Consolas, monospace';
                     ctx.textAlign = 'center';
                     ctx.textBaseline = 'middle';
-                    ctx.fillText(`${spec.partNumber} · ${spec.gateType}`, 0, -11);
+                    ctx.fillText(`${spec.partNumber} · ${spec.gateType}`, 0, this.bw ? -6 : -11);
 
-                    ctx.fillStyle = powered ? '#37e0a1' : '#8fa0b5';
-                    ctx.font = '700 10.5px "JetBrains Mono", Consolas, monospace';
-                    const summaryText = powered
-                        ? (icState?.msiSummary || spec.gateType || spec.description)
-                        : `UNPOWERED (Wire Pin ${vccPin} & ${gndPin})`;
-                    ctx.fillText(summaryText, 0, 9);
+                    if (this.bw) {
+                        ctx.fillStyle = '#000000';
+                        ctx.font = '600 9.5px "Inter", sans-serif';
+                        ctx.fillText(`${pinCount}-Pin DIP`, 0, 11);
+                    } else {
+                        ctx.fillStyle = powered ? '#37e0a1' : '#8fa0b5';
+                        ctx.font = '700 10.5px "JetBrains Mono", Consolas, monospace';
+                        const summaryText = powered
+                            ? (icState?.msiSummary || spec.gateType || spec.description)
+                            : `UNPOWERED (Wire Pin ${vccPin} & ${gndPin})`;
+                        ctx.fillText(summaryText, 0, 9);
+                    }
                 } else {
                     // Subtle center watermark of IC model
-                    ctx.save();
-                    ctx.font = '800 22px "JetBrains Mono", Consolas, monospace';
-                    ctx.fillStyle = powered ? 'rgba(61, 217, 255, 0.11)' : 'rgba(255, 255, 255, 0.06)';
-                    ctx.textAlign = 'center';
-                    ctx.textBaseline = 'middle';
-                    ctx.fillText(comp.model, 0, 0);
-                    ctx.restore();
+                    if (!this.bw) {
+                        ctx.save();
+                        ctx.font = '800 22px "JetBrains Mono", Consolas, monospace';
+                        ctx.fillStyle = powered ? 'rgba(61, 217, 255, 0.11)' : 'rgba(255, 255, 255, 0.06)';
+                        ctx.textAlign = 'center';
+                        ctx.textBaseline = 'middle';
+                        ctx.fillText(comp.model, 0, 0);
+                        ctx.restore();
+                    }
 
                     for (const g of spec.gates) {
                         const gState = icState?.gates?.get(g.id);
                         const outVal = gState ? gState.outVal : null;
-                        const activeHigh = powered && outVal === 1;
-                        const activeLow = powered && outVal === 0;
+                        const activeHigh = !this.bw && powered && outVal === 1;
+                        const activeLow = !this.bw && powered && outVal === 0;
 
                         const dir = g.dir || 1;
                         const gx = g.gx;
@@ -3030,12 +3500,14 @@
                             ctx.lineTo(pLoc.x, midY);
                             ctx.lineTo(targetX, midY);
                             ctx.lineTo(targetX, targetY);
-                            ctx.strokeStyle = pinVal === 1
+                            ctx.strokeStyle = this.bw
+                                ? '#000000'
+                                : pinVal === 1
                                 ? 'rgba(61, 217, 255, 0.85)'
                                 : pinVal === 0
                                 ? 'rgba(130, 150, 180, 0.52)'
                                 : 'rgba(255, 255, 255, 0.22)';
-                            ctx.lineWidth = pinVal === 1 ? 1.5 : 1.15;
+                            ctx.lineWidth = this.bw ? 1.15 : (pinVal === 1 ? 1.5 : 1.15);
                             ctx.stroke();
                         });
 
@@ -3049,12 +3521,14 @@
                         ctx.moveTo(outTipX, gy);
                         ctx.lineTo(outLoc.x, gy);
                         ctx.lineTo(outLoc.x, outEndY);
-                        ctx.strokeStyle = activeHigh
+                        ctx.strokeStyle = this.bw
+                            ? '#000000'
+                            : activeHigh
                             ? '#3dd9ff'
                             : activeLow
                             ? 'rgba(143, 160, 181, 0.65)'
                             : 'rgba(255, 255, 255, 0.25)';
-                        ctx.lineWidth = activeHigh ? 1.8 : 1.25;
+                        ctx.lineWidth = this.bw ? 1.2 : (activeHigh ? 1.8 : 1.25);
                         ctx.stroke();
 
                         // Draw the miniature gate symbol itself
@@ -3063,10 +3537,10 @@
                         if (dir < 0) ctx.scale(-1, 1);
 
                         drawMiniGateShape(ctx, g.type, scale);
-                        ctx.fillStyle = activeHigh ? 'rgba(61, 217, 255, 0.20)' : 'rgba(17, 24, 39, 0.92)';
+                        ctx.fillStyle = this.bw ? '#ffffff' : (activeHigh ? 'rgba(61, 217, 255, 0.20)' : 'rgba(17, 24, 39, 0.92)');
                         ctx.fill();
                         ctx.lineWidth = 1.4;
-                        ctx.strokeStyle = activeHigh ? '#3dd9ff' : powered ? '#c5d3e8' : '#6e7d94';
+                        ctx.strokeStyle = this.bw ? '#000000' : (activeHigh ? '#3dd9ff' : powered ? '#c5d3e8' : '#6e7d94');
                         ctx.stroke();
 
                         if (g.type === 'XOR' || g.type === 'XNOR') {
@@ -3080,7 +3554,7 @@
                             const bx = (g.type === 'NOT' ? 11.8 : 13.8) * scale;
                             ctx.beginPath();
                             ctx.arc(bx, 0, 2.3 * scale, 0, Math.PI * 2);
-                            ctx.fillStyle = activeHigh ? '#3dd9ff' : '#10141f';
+                            ctx.fillStyle = this.bw ? '#ffffff' : (activeHigh ? '#3dd9ff' : '#10141f');
                             ctx.fill();
                             ctx.stroke();
                         }
@@ -3088,7 +3562,7 @@
                     }
 
                     // Model badge on left side near notch
-                    ctx.fillStyle = powered ? '#3dd9ff' : '#d5dfed';
+                    ctx.fillStyle = this.bw ? '#000000' : (powered ? '#3dd9ff' : '#d5dfed');
                     ctx.font = '700 11px "JetBrains Mono", Consolas, monospace';
                     ctx.textAlign = 'left';
                     ctx.textBaseline = 'middle';
@@ -3096,18 +3570,18 @@
                 }
             } else {
                 // Opaque Black-Box Mode (for testing datasheet knowledge!)
-                ctx.fillStyle = '#e8eef7';
+                ctx.fillStyle = this.bw ? '#000000' : '#e8eef7';
                 ctx.font = '700 18px "JetBrains Mono", Consolas, monospace';
                 ctx.textAlign = 'center';
                 ctx.textBaseline = 'middle';
                 ctx.fillText(spec.partNumber, 0, -6);
-                ctx.fillStyle = '#8fa0b5';
+                ctx.fillStyle = this.bw ? '#000000' : '#8fa0b5';
                 ctx.font = '600 11px "Inter", sans-serif';
                 ctx.fillText(`Model ${comp.model} · ${pinCount}-Pin DIP`, 0, 14);
             }
 
-            // Status / Fault pill on top border of IC
-            if (reversePower) {
+            // Status / Fault pill on top border of IC (hidden in B&W print)
+            if (!this.bw && reversePower) {
                 ctx.fillStyle = 'rgba(255, 90, 82, 0.92)';
                 roundedRect(ctx, -64, -8, 128, 16, 4);
                 ctx.fill();
@@ -3121,7 +3595,379 @@
             ctx.restore();
         }
 
+        drawBenchComponentBW(comp) {
+            const ctx = this.ctx;
+            ctx.save();
+            ctx.translate(comp.position.x, comp.position.y);
+            if (comp.rotation) {
+                ctx.rotate((comp.rotation * Math.PI) / 180);
+            }
+            ctx.lineJoin = 'miter';
+            ctx.miterLimit = 6;
+
+            if (comp.kind === 'battery') {
+                ctx.strokeStyle = '#000000';
+                ctx.lineWidth = 2.2;
+                ctx.beginPath();
+                ctx.moveTo(-36, 0); ctx.lineTo(-24, 0);
+                ctx.moveTo(24, 0); ctx.lineTo(36, 0);
+                ctx.stroke();
+
+                roundedRect(ctx, -24, -18, 48, 36, 4);
+                ctx.fillStyle = '#ffffff';
+                ctx.fill();
+                ctx.lineWidth = 1.9;
+                ctx.stroke();
+
+                roundedRect(ctx, 24, -7, 4, 14, 1);
+                ctx.fillStyle = '#000000';
+                ctx.fill();
+
+                ctx.fillStyle = '#000000';
+                ctx.font = '700 10.5px "JetBrains Mono", monospace';
+                ctx.textAlign = 'center';
+                ctx.textBaseline = 'middle';
+                ctx.fillText('−', -15, -7);
+                ctx.fillText('+', 15, -7);
+                ctx.font = '700 10px "Inter", sans-serif';
+                ctx.fillText('5V DC', -2, 8);
+            } else if (comp.kind === 'switch') {
+                roundedRect(ctx, -26, -18, 52, 36, 2);
+                ctx.fillStyle = '#ffffff';
+                ctx.fill();
+                ctx.lineWidth = 1.9;
+                ctx.strokeStyle = '#000000';
+                ctx.stroke();
+
+                ctx.beginPath();
+                ctx.moveTo(-36, 0); ctx.lineTo(-14, 0);
+                ctx.moveTo(14, 0); ctx.lineTo(36, 0);
+                ctx.lineWidth = 2.2;
+                ctx.stroke();
+
+                // Neutral open schematic switch blade (no live ON/OFF state)
+                ctx.beginPath();
+                ctx.moveTo(-14, 0);
+                ctx.lineTo(11, -11);
+                ctx.lineWidth = 2.4;
+                ctx.lineCap = 'round';
+                ctx.stroke();
+
+                ctx.fillStyle = '#000000';
+                ctx.beginPath();
+                ctx.arc(-14, 0, 2.8, 0, Math.PI * 2);
+                ctx.arc(14, 0, 2.8, 0, Math.PI * 2);
+                ctx.fill();
+
+                ctx.font = '700 9.5px "Inter", sans-serif';
+                ctx.textAlign = 'center';
+                ctx.textBaseline = 'middle';
+                ctx.fillText(comp.label || 'SW', 0, 28);
+            } else if (comp.kind === 'resistor') {
+                ctx.strokeStyle = '#000000';
+                ctx.lineWidth = 2.2;
+                ctx.beginPath();
+                ctx.moveTo(-36, 0); ctx.lineTo(-20, 0);
+                ctx.moveTo(20, 0); ctx.lineTo(36, 0);
+                ctx.stroke();
+
+                roundedRect(ctx, -20, -9, 40, 18, 3);
+                ctx.fillStyle = '#ffffff';
+                ctx.fill();
+                ctx.lineWidth = 1.8;
+                ctx.stroke();
+
+                ctx.fillStyle = '#000000';
+                ctx.font = '600 9.5px "JetBrains Mono", monospace';
+                ctx.textAlign = 'center';
+                ctx.textBaseline = 'middle';
+                ctx.fillText(comp.label || '220Ω', 0, 20);
+            } else if (comp.kind === 'lamp') {
+                ctx.strokeStyle = '#000000';
+                ctx.lineWidth = 2.2;
+                ctx.beginPath();
+                ctx.moveTo(-36, 0); ctx.lineTo(-18, 0);
+                ctx.moveTo(18, 0); ctx.lineTo(36, 0);
+                ctx.stroke();
+
+                ctx.beginPath();
+                ctx.arc(0, 0, 18, 0, Math.PI * 2);
+                ctx.fillStyle = '#ffffff';
+                ctx.fill();
+                ctx.lineWidth = 1.9;
+                ctx.stroke();
+
+                // Classic textbook indicator cross (×) inside circle (no live lit state)
+                const d = 12.2;
+                ctx.beginPath();
+                ctx.moveTo(-d, -d); ctx.lineTo(d, d);
+                ctx.moveTo(-d, d); ctx.lineTo(d, -d);
+                ctx.lineWidth = 1.5;
+                ctx.stroke();
+
+                ctx.fillStyle = '#000000';
+                ctx.font = '700 9px "JetBrains Mono", monospace';
+                ctx.textAlign = 'center';
+                ctx.textBaseline = 'middle';
+                ctx.fillText('+', -25, -8);
+                ctx.fillText('−', 25, -8);
+                ctx.font = '700 9.5px "Inter", sans-serif';
+                ctx.fillText(comp.label || 'LED', 0, 29);
+            } else if (comp.kind === 'gnd') {
+                ctx.strokeStyle = '#000000';
+                ctx.lineWidth = 2.1;
+                ctx.beginPath();
+                ctx.moveTo(0, -18); ctx.lineTo(0, 0);
+                ctx.moveTo(-14, 0); ctx.lineTo(14, 0);
+                ctx.moveTo(-9, 6); ctx.lineTo(9, 6);
+                ctx.moveTo(-4, 12); ctx.lineTo(4, 12);
+                ctx.stroke();
+
+                ctx.fillStyle = '#000000';
+                ctx.font = '700 9px "JetBrains Mono", monospace';
+                ctx.textAlign = 'center';
+                ctx.textBaseline = 'middle';
+                ctx.fillText('GND', 0, 23);
+            } else if (comp.kind === 'clock') {
+                roundedRect(ctx, -28, -18, 56, 36, 2);
+                ctx.fillStyle = '#ffffff';
+                ctx.fill();
+                ctx.lineWidth = 1.9;
+                ctx.strokeStyle = '#000000';
+                ctx.stroke();
+
+                ctx.beginPath();
+                ctx.moveTo(28, 0); ctx.lineTo(36, 0);
+                ctx.lineWidth = 2.2;
+                ctx.stroke();
+
+                ctx.beginPath();
+                ctx.moveTo(-18, 4); ctx.lineTo(-12, 4);
+                ctx.lineTo(-12, -6); ctx.lineTo(-2, -6);
+                ctx.lineTo(-2, 4); ctx.lineTo(8, 4);
+                ctx.lineTo(8, -6); ctx.lineTo(16, -6);
+                ctx.lineWidth = 1.8;
+                ctx.stroke();
+
+                ctx.fillStyle = '#000000';
+                ctx.font = '700 9px "JetBrains Mono", monospace';
+                ctx.textAlign = 'center';
+                ctx.textBaseline = 'middle';
+                ctx.fillText('CLK', 0, 12);
+            } else if (comp.kind === 'seg7') {
+                roundedRect(ctx, -26, -64, 64, 128, 2);
+                ctx.fillStyle = '#ffffff';
+                ctx.fill();
+                ctx.lineWidth = 1.9;
+                ctx.strokeStyle = '#000000';
+                ctx.stroke();
+
+                const labels = ['A', 'B', 'C', 'D'];
+                const ys = [-54, -18, 18, 54];
+                ctx.font = '700 9px "JetBrains Mono", monospace';
+                ctx.textAlign = 'left';
+                ctx.textBaseline = 'middle';
+                for (let i = 0; i < 4; i++) {
+                    ctx.beginPath();
+                    ctx.moveTo(-36, ys[i]); ctx.lineTo(-26, ys[i]);
+                    ctx.strokeStyle = '#000000';
+                    ctx.lineWidth = 2.1;
+                    ctx.stroke();
+                    ctx.fillStyle = '#000000';
+                    ctx.fillText(labels[i], -21, ys[i]);
+                }
+
+                // Unlit neutral 7-segment wireframe outline (no live hex value)
+                const segs = [
+                    { x1: -2, y1: -36, x2: 20, y2: -36 },
+                    { x1: 20, y1: -36, x2: 20, y2: 0 },
+                    { x1: 20, y1: 0, x2: 20, y2: 36 },
+                    { x1: -2, y1: 36, x2: 20, y2: 36 },
+                    { x1: -2, y1: 0, x2: -2, y2: 36 },
+                    { x1: -2, y1: -36, x2: -2, y2: 0 },
+                    { x1: -2, y1: 0, x2: 20, y2: 0 }
+                ];
+                ctx.lineCap = 'round';
+                ctx.strokeStyle = '#b8b8b8';
+                ctx.lineWidth = 2.6;
+                for (const s of segs) {
+                    ctx.beginPath();
+                    ctx.moveTo(s.x1, s.y1); ctx.lineTo(s.x2, s.y2);
+                    ctx.stroke();
+                }
+            } else if (comp.kind === 'dip4') {
+                roundedRect(ctx, -32, -64, 60, 128, 2);
+                ctx.fillStyle = '#ffffff';
+                ctx.fill();
+                ctx.lineWidth = 1.9;
+                ctx.strokeStyle = '#000000';
+                ctx.stroke();
+
+                const ys = [-54, -18, 18, 54];
+                for (let i = 0; i < 4; i++) {
+                    const y = ys[i];
+                    ctx.beginPath();
+                    ctx.moveTo(28, y); ctx.lineTo(36, y);
+                    ctx.strokeStyle = '#000000';
+                    ctx.lineWidth = 2.1;
+                    ctx.stroke();
+
+                    ctx.fillStyle = '#ffffff';
+                    ctx.strokeStyle = '#000000';
+                    ctx.lineWidth = 1.2;
+                    ctx.fillRect(-22, y - 8, 34, 16);
+                    ctx.strokeRect(-22, y - 8, 34, 16);
+
+                    ctx.fillStyle = '#000000';
+                    ctx.font = '700 8.5px "JetBrains Mono", monospace';
+                    ctx.textAlign = 'left';
+                    ctx.textBaseline = 'middle';
+                    ctx.fillText(`B${i}`, 15, y);
+                }
+
+                ctx.fillStyle = '#000000';
+                ctx.font = '700 9.5px "JetBrains Mono", monospace';
+                ctx.textAlign = 'center';
+                ctx.textBaseline = 'middle';
+                ctx.fillText(comp.label || 'DIP-4', -2, 76);
+            } else if (comp.kind === 'probe') {
+                ctx.beginPath();
+                ctx.moveTo(-36, 0); ctx.lineTo(-18, 0);
+                ctx.strokeStyle = '#000000';
+                ctx.lineWidth = 2.2;
+                ctx.stroke();
+
+                roundedRect(ctx, -18, -16, 52, 32, 3);
+                ctx.fillStyle = '#ffffff';
+                ctx.fill();
+                ctx.lineWidth = 1.9;
+                ctx.stroke();
+
+                ctx.fillStyle = '#000000';
+                ctx.font = '700 10px "JetBrains Mono", monospace';
+                ctx.textAlign = 'center';
+                ctx.textBaseline = 'middle';
+                ctx.fillText(comp.label || 'PROBE', 8, 0);
+            } else if (comp.kind === 'logic_state') {
+                ctx.beginPath();
+                ctx.moveTo(20, 0); ctx.lineTo(36, 0);
+                ctx.strokeStyle = '#000000';
+                ctx.lineWidth = 2.2;
+                ctx.stroke();
+
+                roundedRect(ctx, -26, -18, 46, 36, 1.5);
+                ctx.fillStyle = '#ffffff';
+                ctx.fill();
+                ctx.lineWidth = 1.9;
+                ctx.stroke();
+
+                // Pure symbol label centered inside box — NO 0 or 1 value in B&W print!
+                ctx.fillStyle = '#000000';
+                ctx.font = '700 11.5px "JetBrains Mono", Consolas, monospace';
+                ctx.textAlign = 'center';
+                ctx.textBaseline = 'middle';
+                ctx.fillText(comp.label || 'IN', -3, 0.5, 40);
+            } else if (comp.kind === 'pulser') {
+                ctx.beginPath();
+                ctx.moveTo(22, 0); ctx.lineTo(36, 0);
+                ctx.strokeStyle = '#000000';
+                ctx.lineWidth = 2.2;
+                ctx.stroke();
+
+                roundedRect(ctx, -28, -18, 50, 36, 1.5);
+                ctx.fillStyle = '#ffffff';
+                ctx.fill();
+                ctx.lineWidth = 1.9;
+                ctx.stroke();
+
+                ctx.beginPath();
+                ctx.moveTo(-15, 5); ctx.lineTo(-9, 5);
+                ctx.lineTo(-9, -5); ctx.lineTo(3, -5);
+                ctx.lineTo(3, 5); ctx.lineTo(9, 5);
+                ctx.lineWidth = 1.8;
+                ctx.stroke();
+
+                ctx.fillStyle = '#000000';
+                ctx.font = '700 9px "JetBrains Mono", monospace';
+                ctx.textAlign = 'center';
+                ctx.textBaseline = 'middle';
+                ctx.fillText(comp.label || 'PULSE', -3, 27);
+            } else if (comp.kind === 'hex_input') {
+                roundedRect(ctx, -32, -64, 60, 128, 1.5);
+                ctx.fillStyle = '#ffffff';
+                ctx.fill();
+                ctx.lineWidth = 1.9;
+                ctx.strokeStyle = '#000000';
+                ctx.stroke();
+
+                const ys = [-54, -18, 18, 54];
+                ctx.font = '700 8.5px "JetBrains Mono", monospace';
+                ctx.textAlign = 'right';
+                ctx.textBaseline = 'middle';
+                for (let i = 0; i < 4; i++) {
+                    ctx.beginPath();
+                    ctx.moveTo(28, ys[i]); ctx.lineTo(36, ys[i]);
+                    ctx.strokeStyle = '#000000';
+                    ctx.lineWidth = 2.1;
+                    ctx.stroke();
+                    ctx.fillStyle = '#000000';
+                    ctx.fillText(`B${i}`, 24, ys[i]);
+                }
+
+                ctx.fillStyle = '#000000';
+                ctx.font = '800 12px "JetBrains Mono", monospace';
+                ctx.textAlign = 'center';
+                ctx.fillText('HEX', -8, -4);
+                ctx.font = '700 8.5px "JetBrains Mono", monospace';
+                ctx.fillText('0–F', -8, 12);
+                ctx.font = '700 9px "JetBrains Mono", monospace';
+                ctx.fillText(comp.label || 'HEX', -2, 76);
+            } else if (comp.kind === 'logic_bar') {
+                roundedRect(ctx, -28, -82, 64, 164, 1.5);
+                ctx.fillStyle = '#ffffff';
+                ctx.fill();
+                ctx.lineWidth = 1.9;
+                ctx.strokeStyle = '#000000';
+                ctx.stroke();
+
+                const ys = [-72, -54, -36, -18, 0, 18, 36, 54];
+                for (let i = 0; i < 8; i++) {
+                    const py = ys[i];
+                    ctx.beginPath();
+                    ctx.moveTo(-36, py); ctx.lineTo(-28, py);
+                    ctx.strokeStyle = '#000000';
+                    ctx.lineWidth = 2.1;
+                    ctx.stroke();
+
+                    ctx.fillStyle = '#000000';
+                    ctx.font = '700 8px "JetBrains Mono", monospace';
+                    ctx.textAlign = 'left';
+                    ctx.textBaseline = 'middle';
+                    ctx.fillText(`D${i}`, -24, py);
+
+                    // Clean unlit LED bar cell (no live 0/1/Z value)
+                    ctx.fillStyle = '#ffffff';
+                    ctx.strokeStyle = '#000000';
+                    ctx.lineWidth = 1.1;
+                    ctx.fillRect(-8, py - 5.5, 38, 11);
+                    ctx.strokeRect(-8, py - 5.5, 38, 11);
+                }
+
+                ctx.fillStyle = '#000000';
+                ctx.font = '700 9px "JetBrains Mono", monospace';
+                ctx.textAlign = 'center';
+                ctx.textBaseline = 'middle';
+                ctx.fillText(comp.label || '8-BIT BUS', 4, 92);
+            }
+
+            ctx.restore();
+        }
+
         drawBenchComponent(comp, evalData, isSelected) {
+            if (this.bw) {
+                this.drawBenchComponentBW(comp);
+                return;
+            }
             const ctx = this.ctx;
             ctx.save();
             ctx.translate(comp.position.x, comp.position.y);
@@ -3755,6 +4601,17 @@
         drawPinPad(pin, val, isHovered, isWireStart) {
             const ctx = this.ctx;
             ctx.save();
+            if (this.bw) {
+                ctx.beginPath();
+                ctx.arc(pin.x, pin.y, 2.8, 0, Math.PI * 2);
+                ctx.fillStyle = '#ffffff';
+                ctx.fill();
+                ctx.lineWidth = 1.4;
+                ctx.strokeStyle = '#000000';
+                ctx.stroke();
+                ctx.restore();
+                return;
+            }
             ctx.beginPath();
             const r = isHovered || isWireStart ? 5.6 : 4.0;
             ctx.arc(pin.x, pin.y, r, 0, Math.PI * 2);
@@ -3779,14 +4636,17 @@
         }
 
         render(doc, evalData, uiState = {}) {
-            this.resize();
+            if (!this.offscreen) this.resize();
+            if (this.width <= 0 || this.height <= 0 || !this.canvas.width || !this.canvas.height) return;
             const ctx = this.ctx;
             ctx.save();
-            ctx.scale(this.dpr, this.dpr);
-            ctx.fillStyle = COLORS.bg;
+            ctx.setTransform(1, 0, 0, 1, 0, 0);
+            ctx.clearRect(0, 0, this.canvas.width, this.canvas.height);
+            ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
+            ctx.fillStyle = this.bw ? '#ffffff' : COLORS.bg;
             ctx.fillRect(0, 0, this.width, this.height);
 
-            this.drawGrid();
+            if (!this.bw) this.drawGrid();
 
             ctx.save();
             ctx.translate(this.width / 2 + this.view.panX, this.height / 2 + this.view.panY);
@@ -3799,7 +4659,7 @@
                 const crossings = wireGeom.crossingsByWire.get(w.id) || [];
                 const val = evalData.pinValues.get(w.from);
                 const conflict = evalData.pinConflicts.get(w.from);
-                const isSelected = uiState.selected && uiState.selected.kind === 'wire' && uiState.selected.id === w.id;
+                const isSelected = !this.bw && uiState.selected && uiState.selected.kind === 'wire' && uiState.selected.id === w.id;
                 this.drawWire(pts, { value: val, conflict, selected: isSelected, crossings });
             }
 
@@ -3808,18 +4668,18 @@
                 for (const j of wireGeom.junctions) {
                     ctx.save();
                     ctx.beginPath();
-                    ctx.arc(j.x, j.y, 4.0, 0, Math.PI * 2);
-                    ctx.fillStyle = COLORS.cyan;
+                    ctx.arc(j.x, j.y, this.bw ? 3.5 : 4.0, 0, Math.PI * 2);
+                    ctx.fillStyle = this.bw ? '#000000' : COLORS.cyan;
                     ctx.fill();
                     ctx.lineWidth = 1.2;
-                    ctx.strokeStyle = COLORS.bg;
+                    ctx.strokeStyle = this.bw ? '#ffffff' : COLORS.bg;
                     ctx.stroke();
                     ctx.restore();
                 }
             }
 
             // Active wire drag preview
-            if (uiState.wireStartPin && uiState.cursorWorld) {
+            if (!this.bw && uiState.wireStartPin && uiState.cursorWorld) {
                 const endTarget = (uiState.hoverPinKey && evalData.pins.get(uiState.hoverPinKey)) || uiState.cursorWorld;
                 const previewPts = routeICWire(uiState.wireStartPin, endTarget, [], doc);
                 this.drawWire(previewPts, { preview: true });
@@ -3827,7 +4687,7 @@
 
             // 2. Draw components
             for (const comp of doc.components) {
-                const isSelected = uiState.selected && uiState.selected.kind === 'comp' && uiState.selected.id === comp.id;
+                const isSelected = !this.bw && uiState.selected && uiState.selected.kind === 'comp' && uiState.selected.id === comp.id;
                 if (comp.kind === 'ic') {
                     this.drawICPackage(comp, evalData, isSelected, doc.autoPower);
                 } else {
@@ -3836,7 +4696,7 @@
             }
 
             // Ghost placement preview when a component/IC tool is selected
-            if (uiState.ghostComp) {
+            if (!this.bw && uiState.ghostComp) {
                 ctx.save();
                 ctx.globalAlpha = 0.55;
                 if (uiState.ghostComp.kind === 'ic') {
@@ -3850,13 +4710,13 @@
             // 3. Draw pin connection pads
             for (const [key, pin] of evalData.pins.entries()) {
                 const val = evalData.pinValues.get(key);
-                const isHovered = uiState.hoverPinKey === key;
-                const isStart = uiState.wireStartPin && uiState.wireStartPin.key === key;
+                const isHovered = !this.bw && uiState.hoverPinKey === key;
+                const isStart = !this.bw && uiState.wireStartPin && uiState.wireStartPin.key === key;
                 this.drawPinPad(pin, val, isHovered, isStart);
             }
 
             // 4. Hover pin tooltip on canvas
-            if (uiState.hoverPinKey && evalData.pins.has(uiState.hoverPinKey)) {
+            if (!this.bw && uiState.hoverPinKey && evalData.pins.has(uiState.hoverPinKey)) {
                 const hp = evalData.pins.get(uiState.hoverPinKey);
                 const v = evalData.pinValues.get(uiState.hoverPinKey);
                 const stateStr = v === 1 ? 'HIGH (+5V)' : v === 0 ? 'LOW (0V GND)' : 'OPEN (Floating)';
@@ -3879,6 +4739,58 @@
 
             ctx.restore();
             ctx.restore();
+        }
+
+        renderBWCanvas(doc, evalData) {
+            if (!doc || !doc.components || !doc.components.length) {
+                return null;
+            }
+            const ev = evalData || evaluateICBench(doc);
+            const wireGeom = computeICWireGeometry(doc, ev.pins, ev.pinToNet);
+            const xs = [];
+            const ys = [];
+            const pushPt = (x, y) => {
+                if (Number.isFinite(x) && Number.isFinite(y)) {
+                    xs.push(x);
+                    ys.push(y);
+                }
+            };
+            for (const c of doc.components) {
+                const b = getComponentBounds(c);
+                pushPt(b.x, b.y);
+                pushPt(b.x + b.w, b.y + b.h + 24);
+            }
+            for (const pin of ev.pins.values()) {
+                pushPt(pin.x, pin.y);
+            }
+            for (const pts of wireGeom.routes.values()) {
+                for (const pt of pts) pushPt(pt.x, pt.y);
+            }
+            if (!xs.length) return null;
+
+            const pad = 56;
+            const minX = Math.min(...xs) - pad;
+            const maxX = Math.max(...xs) + pad;
+            const minY = Math.min(...ys) - pad;
+            const maxY = Math.max(...ys) + pad;
+            const w = Math.max(520, Math.ceil(maxX - minX));
+            const h = Math.max(300, Math.ceil(maxY - minY));
+            const dpr = Math.max(1, Math.min(2.5, 3400 / Math.max(w, h)));
+
+            const off = document.createElement('canvas');
+            off.width = Math.round(w * dpr);
+            off.height = Math.round(h * dpr);
+            const bwRen = new ICRenderer(off, { offscreen: true, bw: true, xrayMode: this.xrayMode });
+            bwRen.width = w;
+            bwRen.height = h;
+            bwRen.dpr = dpr;
+            bwRen.view = {
+                zoom: 1,
+                panX: -((minX + maxX) / 2),
+                panY: -((minY + maxY) / 2)
+            };
+            bwRen.render(doc, ev, {});
+            return off;
         }
     }
 
@@ -4098,6 +5010,69 @@
             recompute();
             setHint('IC Bench cleared. Place a 74xx IC, 5V Battery, Switches, Resistor, and Lamp.');
         });
+
+        // Save / Open / B&W Schematic Image Export + Drag-and-Drop (matching Logic Lab & Circuits Lab)
+        const IO = root.ElectricsimIO;
+        function loadSavedICDoc(loadedDoc, meta) {
+            const clean = cloneICDoc(loadedDoc);
+            clean.autoPower = Boolean(clean.autoPower);
+            commitDoc(clean);
+            selected = null;
+            wireStartPin = null;
+            if (presetSelect) presetSelect.value = '';
+            const autoPowerEl = $('icAutoPowerToggle');
+            if (autoPowerEl) autoPowerEl.checked = Boolean(clean.autoPower);
+            renderer.fit(currentDoc);
+            recompute();
+            const label = (meta && (meta.sourceFilename || meta.name)) || 'saved Logic IC bench';
+            setHint(`Loaded "${label}"${meta && meta.sourceKind === 'png' ? ' (from B&W PNG)' : ''}.`);
+        }
+
+        function saveICFile() {
+            if (!IO) return;
+            const filename = IO.downloadSavedJson('logic-ic', cloneICDoc(currentDoc));
+            setHint(`Saved "${filename}" — drag & drop it back here anytime to restore.`);
+        }
+
+        async function exportICBWImage() {
+            if (!IO) return;
+            const bwCanvas = renderer.renderBWCanvas(currentDoc, evalData);
+            if (!bwCanvas) {
+                setHint('Place at least one 74xx IC or component before exporting a B&W schematic image.');
+                return;
+            }
+            try {
+                const filename = await IO.downloadBWImage(bwCanvas, 'logic-ic', cloneICDoc(currentDoc));
+                setHint(`Exported B&W schematic "${filename}" (drag & drop this PNG back anytime to reload).`);
+            } catch (err) {
+                setHint(`Could not export B&W schematic: ${err.message}`);
+            }
+        }
+
+        $('icSaveBtn')?.addEventListener('click', saveICFile);
+        $('icExportBwBtn')?.addEventListener('click', exportICBWImage);
+        if ($('icOpenBtn') && $('icOpenFileInput')) {
+            $('icOpenBtn').addEventListener('click', () => {
+                $('icOpenFileInput').value = '';
+                $('icOpenFileInput').click();
+            });
+            $('icOpenFileInput').addEventListener('change', async () => {
+                const file = $('icOpenFileInput').files && $('icOpenFileInput').files[0];
+                if (!file || !IO) return;
+                const res = await IO.readImportedFile(file, 'logic-ic', validateICDoc);
+                if (res.ok) loadSavedICDoc(res.doc, res.meta);
+                else setHint(`⚠ ${res.error}`);
+            });
+        }
+        if (IO) {
+            IO.attachDropZone({
+                expectedLab: 'logic-ic',
+                labTitle: 'Logic IC Lab',
+                validateFn: validateICDoc,
+                onLoad: loadSavedICDoc,
+                onError: err => setHint(`⚠ ${err}`)
+            });
+        }
 
         // Subbar toggles
         $('icXrayToggle')?.addEventListener('change', e => {
@@ -5043,6 +6018,11 @@
                 $('icRedoBtn')?.click();
                 return;
             }
+            if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') {
+                e.preventDefault();
+                saveICFile();
+                return;
+            }
             if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'd') {
                 if (selected && selected.kind === 'comp') {
                     e.preventDefault();
@@ -5132,9 +6112,21 @@
 
         function tickBenchClocks() {
             const clocks = currentDoc.components.filter(c => c.kind === 'clock' && c.running !== false);
-            if (!clocks.length) return;
+            const timers555 = currentDoc.components.filter(c => {
+                if (c.kind !== 'ic' || c.model !== 'NE555') return false;
+                const driven = currentDoc.wires.some(w =>
+                    w.from === `${c.id}:2` || w.to === `${c.id}:2` ||
+                    w.from === `${c.id}:6` || w.to === `${c.id}:6`
+                );
+                return !driven;
+            });
+            if (!clocks.length && !timers555.length) return;
             for (const clk of clocks) {
                 clk.value = clk.value ? 0 : 1;
+            }
+            for (const t of timers555) {
+                if (!t.state) t.state = {};
+                t.state.q555 = t.state.q555 ? 0 : 1;
             }
             recompute();
         }
@@ -5163,9 +6155,14 @@
         }
         $('icClkStepBtn')?.addEventListener('click', () => {
             const clocks = currentDoc.components.filter(c => c.kind === 'clock');
-            if (!clocks.length) return;
+            const timers555 = currentDoc.components.filter(c => c.kind === 'ic' && c.model === 'NE555');
+            if (!clocks.length && !timers555.length) return;
             for (const clk of clocks) {
                 clk.value = clk.value ? 0 : 1;
+            }
+            for (const t of timers555) {
+                if (!t.state) t.state = {};
+                t.state.q555 = t.state.q555 ? 0 : 1;
             }
             recompute();
         });
@@ -5236,13 +6233,15 @@
         IC_PRESETS,
         blankICDoc,
         cloneICDoc,
+        validateICDoc,
         createICComponent,
         getComponentPins,
         getComponentBounds,
         connectICWire,
         routeICWire,
         computeICWireGeometry,
-        evaluateICBench
+        evaluateICBench,
+        ICRenderer
     };
 
     if (root.LogicLab) {

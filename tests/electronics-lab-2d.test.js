@@ -1120,6 +1120,34 @@ check('1.30: Breadboard wire selection & visual-body component picking work clea
     assert.ok(pickBoard && pickBoard.kind === 'comp' && pickBoard.comp.id === 'bb1', 'Empty breadboard margin still selects breadboard');
 });
 
+check('1.31: All 8 new shift & sequential ICs (74595, 74194, 74165, 74195, 74173, 74193, 7490, 4017) snap & run in Electronics Lab', () => {
+    const html = fs.readFileSync(path.join(__dirname, '..', 'pages', 'electronics.html'), 'utf8');
+    const bbDoc = Lab.blankICDoc();
+    bbDoc.components.push(Lab.createICComponent('breadboard', 0, 0, { id: 'bb1', variant: 'half' }));
+    const newModels = ['74595', '74194', '74165', '74195', '74173', '74193', '7490', '4017'];
+
+    for (const model of newModels) {
+        assert.ok(Lab.IC_CATALOG[model], `Electronics Lab IC_CATALOG must include ${model}`);
+        assert.ok(html.includes(`data-ic-tool="${model}"`), `pages/electronics.html must expose ${model}`);
+        const ic = Lab.createICComponent(model, 0, 0, { id: `ic_${model}` });
+        const snap = Lab.snapCompToBreadboard(bbDoc, ic);
+        const pinCount = Lab.getComponentPins(ic).length;
+        assert.ok(snap && snap.matched === pinCount, `${model} must snap 100% of its ${pinCount} DIP pins onto breadboard`);
+    }
+
+    // Functional check: CD4017 powered at 4.5V (3xAA) outputs Q0=HIGH initially
+    const doc = Lab.blankICDoc();
+    const bat = Lab.createICComponent('battery', -216, 0, { id: 'bat1', cells: 3 });
+    const ic4017 = Lab.createICComponent('4017', 0, 0, { id: 'u4017' });
+    doc.components.push(bat, ic4017);
+    Lab.connectICWire(doc, 'bat1:pos', 'u4017:16');
+    Lab.connectICWire(doc, 'bat1:neg', 'u4017:8');
+    const res = Lab.evaluateICBench(doc);
+    assert.equal(res.icStates.get('u4017').powered, true, 'CD4017 powers cleanly at 4.5V');
+    assert.equal(res.pinValues.get('u4017:3'), 1, 'CD4017 Q0 (Pin 3) starts HIGH');
+    assert.equal(res.pinValues.get('u4017:2'), 0, 'CD4017 Q1 (Pin 2) starts LOW');
+});
+
 console.log('=================================================================');
 console.log(`   ALL ${passed} 2D ELECTRONICS LAB TESTS PASSED 100%!`);
 console.log('=================================================================');

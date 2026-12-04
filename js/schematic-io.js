@@ -6,6 +6,7 @@
     const LAB_NAMES = {
         'dc-circuit': 'Circuits Lab',
         logic: 'Logic Lab',
+        'logic-ic': 'Logic IC Lab',
         electronics: 'Electronics Lab'
     };
 
@@ -303,7 +304,7 @@
     }
 
     function downloadSavedJson(lab, doc, baseName) {
-        const prefix = lab === 'dc-circuit' ? 'circuit' : lab === 'electronics' ? 'electronics' : 'logic';
+        const prefix = lab === 'dc-circuit' ? 'circuit' : lab === 'electronics' ? 'electronics' : lab === 'logic-ic' ? 'logic-ic' : 'logic';
         const stem = baseName || `electricsim-${prefix}-${formatTimestamp()}`;
         const ext = `.${prefix}.json`;
         const filename = stem.endsWith('.json') ? stem : `${stem}${ext}`;
@@ -339,7 +340,7 @@
     }
 
     async function downloadBWImage(canvas, lab, doc, baseName) {
-        const prefix = lab === 'dc-circuit' ? 'circuit' : lab === 'electronics' ? 'electronics' : 'logic';
+        const prefix = lab === 'dc-circuit' ? 'circuit' : lab === 'electronics' ? 'electronics' : lab === 'logic-ic' ? 'logic-ic' : 'logic';
         const stem = baseName || `electricsim-${prefix}-bw-${formatTimestamp()}`;
         const filename = stem.endsWith('.png') ? stem : `${stem}.png`;
         const rawPng = await canvasToPngBytes(canvas);

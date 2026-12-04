@@ -10,6 +10,7 @@ require('../js/logic-model.js');
 require('../js/logic-evaluator.js');
 require('../js/logic-presets.js');
 const L = globalThis.LogicLab;
+const IC = require('../js/logic-ic-classic.js');
 
 let passed = 0;
 function check(name, fn) {
@@ -125,11 +126,37 @@ check('PNG iTXt embedding & extraction preserves full UTF-8 symbols (Ω, µ, →
     assert.equal(IO.extractJsonFromPng(MINIMAL_PNG), null);
 });
 
-check('Circuits Lab and Logic Lab HTML & renderers wire Save, Open, B&W Image and renderBWCanvas', () => {
+check('Logic IC Lab save, load, PNG iTXt round-trip & cross-lab drop protection', () => {
+    for (const [id, preset] of Object.entries(IC.IC_PRESETS)) {
+        const doc = preset.build();
+        const text = IO.serializeSavedFile('logic-ic', doc, `ic-${id}`);
+        const res = IO.parseSavedJson(text, 'logic-ic', IC.validateICDoc);
+        assert.equal(res.ok, true, `${id}: ${res.error}`);
+        assert.deepEqual(res.doc, doc);
+    }
+
+    // PNG iTXt round-trip for Logic IC Lab
+    const sample = IC.IC_PRESETS.ic_7476_jk_divider.build();
+    const jsonText = IO.serializeSavedFile('logic-ic', sample, 'jk-divider-bw');
+    const pngWithMeta = IO.embedJsonInPng(MINIMAL_PNG, jsonText);
+    const extracted = IO.extractJsonFromPng(pngWithMeta);
+    const parsed = IO.parseSavedJson(extracted, 'logic-ic', IC.validateICDoc);
+    assert.equal(parsed.ok, true);
+    assert.deepEqual(parsed.doc, sample);
+
+    // Cross-lab rejection
+    const wrongForLogic = IO.parseSavedJson(jsonText, 'logic', L.validateDocument);
+    assert.equal(wrongForLogic.ok, false);
+    assert.match(wrongForLogic.error, /Logic IC Lab/i);
+});
+
+check('Circuits Lab, Logic Lab & Logic IC Lab HTML & renderers wire Save, Open, B&W Image and renderBWCanvas', () => {
     const dcHtml = fs.readFileSync(path.join(__dirname, '../pages/dc-circuit.html'), 'utf8');
     const lgHtml = fs.readFileSync(path.join(__dirname, '../pages/logic.html'), 'utf8');
+    const icHtml = fs.readFileSync(path.join(__dirname, '../pages/logic-ic.html'), 'utf8');
     const dcRen = fs.readFileSync(path.join(__dirname, '../js/dc-circuit-renderer.js'), 'utf8');
     const lgRen = fs.readFileSync(path.join(__dirname, '../js/logic-renderer.js'), 'utf8');
+    const icRen = fs.readFileSync(path.join(__dirname, '../js/logic-ic-classic.js'), 'utf8');
 
     for (const [name, html] of [['dc-circuit.html', dcHtml], ['logic.html', lgHtml]]) {
         assert.ok(html.includes('id="saveBtn"'), `${name} missing saveBtn`);
@@ -138,8 +165,15 @@ check('Circuits Lab and Logic Lab HTML & renderers wire Save, Open, B&W Image an
         assert.ok(html.includes('id="openFileInput"'), `${name} missing openFileInput`);
         assert.ok(html.includes('../js/schematic-io.js'), `${name} missing schematic-io.js`);
     }
+    assert.ok(icHtml.includes('id="icSaveBtn"'), 'logic-ic.html missing icSaveBtn');
+    assert.ok(icHtml.includes('id="icOpenBtn"'), 'logic-ic.html missing icOpenBtn');
+    assert.ok(icHtml.includes('id="icExportBwBtn"'), 'logic-ic.html missing icExportBwBtn');
+    assert.ok(icHtml.includes('id="icOpenFileInput"'), 'logic-ic.html missing icOpenFileInput');
+    assert.ok(icHtml.includes('../js/schematic-io.js'), 'logic-ic.html missing schematic-io.js');
+
     assert.ok(dcRen.includes('renderBWCanvas('), 'dc-circuit-renderer.js missing renderBWCanvas');
     assert.ok(lgRen.includes('renderBWCanvas('), 'logic-renderer.js missing renderBWCanvas');
+    assert.ok(icRen.includes('renderBWCanvas('), 'logic-ic-classic.js missing renderBWCanvas');
 });
 
 console.log(`\nALL ${passed} schematic save/drop/B&W export checks passed!`);

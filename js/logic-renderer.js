@@ -920,7 +920,35 @@
                     ctx.textAlign = 'center';
                     ctx.fillText(`${hz}Hz · ${gate.running === false ? 'HOLD' : (isHi ? 'HI' : 'LO')}`, -4, bodyH - 8);
                 }
-            } else if (!this.bw && gate.type === 'CNT4' && st) {
+            } else if (gate.type === 'TIMER555') {
+                const isHi = this.bw ? false : Boolean(st?.q);
+                // Clean 555 square-wave timing diagram inside body (static in B&W, live in color)
+                ctx.beginPath();
+                const wx0 = -18, wx1 = 18;
+                const wyHi = -8, wyLo = 8;
+                const seg = (wx1 - wx0) / 4;
+                if (isHi) {
+                    ctx.moveTo(wx0, wyLo); ctx.lineTo(wx0 + seg, wyLo);
+                    ctx.lineTo(wx0 + seg, wyHi); ctx.lineTo(wx0 + seg * 2, wyHi);
+                    ctx.lineTo(wx0 + seg * 2, wyLo); ctx.lineTo(wx0 + seg * 3, wyLo);
+                    ctx.lineTo(wx0 + seg * 3, wyHi); ctx.lineTo(wx1, wyHi);
+                } else {
+                    ctx.moveTo(wx0, wyHi); ctx.lineTo(wx0 + seg, wyHi);
+                    ctx.lineTo(wx0 + seg, wyLo); ctx.lineTo(wx0 + seg * 2, wyLo);
+                    ctx.lineTo(wx0 + seg * 2, wyHi); ctx.lineTo(wx0 + seg * 3, wyHi);
+                    ctx.lineTo(wx0 + seg * 3, wyLo); ctx.lineTo(wx1, wyLo);
+                }
+                ctx.strokeStyle = this.bw ? '#000000' : (isHi ? COLORS.wire1 : COLORS.muted);
+                ctx.lineWidth = 1.8;
+                ctx.stroke();
+
+                if (!this.bw) {
+                    ctx.fillStyle = isHi ? COLORS.wire1 : COLORS.muted;
+                    ctx.font = '700 7.5px "JetBrains Mono", monospace';
+                    ctx.textAlign = 'center';
+                    ctx.fillText(st?.mode || 'ASTABLE', 0, bodyH - 12);
+                }
+            } else if (!this.bw && (gate.type === 'CNT4' || gate.type === 'BCD_CNT') && st) {
                 const cnt = (Number(st.count) || 0) & 0x0f;
                 const hex = cnt.toString(16).toUpperCase();
                 // Compact 4-cell sharp binary register strip [b3][b2][b1][b0] centered in vertical rectangle
@@ -941,8 +969,8 @@
                 ctx.fillStyle = COLORS.text;
                 ctx.font = '800 8.5px "JetBrains Mono", monospace';
                 ctx.textAlign = 'center';
-                ctx.fillText(`0x${hex}`, 0, 14);
-            } else if (!this.bw && (gate.type === 'REG4' || gate.type === 'SREG4') && st) {
+                ctx.fillText(gate.type === 'BCD_CNT' ? `BCD ${cnt}` : `0x${hex}`, 0, 14);
+            } else if (!this.bw && (gate.type === 'REG4' || gate.type === 'SREG4' || gate.type === 'SISO4' || gate.type === 'PISO4' || gate.type === 'USR4' || gate.type === 'RING4' || gate.type === 'JOHN4') && st) {
                 const bits = Array.isArray(st.bits) ? st.bits : [0, 0, 0, 0];
                 const cw = 10.5, ch = 15, startX = -21, cy = -12;
                 for (let i = 0; i < 4; i++) {
@@ -961,7 +989,14 @@
                 ctx.fillStyle = COLORS.muted;
                 ctx.font = '700 7px "JetBrains Mono", monospace';
                 ctx.textAlign = 'center';
-                ctx.fillText(gate.type === 'SREG4' ? 'SI→Q3' : (st.mode || 'HOLD'), 0, 14);
+                const modeLbl = gate.type === 'SREG4' ? 'SI→Q3'
+                    : gate.type === 'SISO4' ? 'SI→SO'
+                    : gate.type === 'PISO4' ? (st.mode || 'P→S')
+                    : gate.type === 'USR4' ? (st.mode || 'HOLD')
+                    : gate.type === 'RING4' ? 'RING'
+                    : gate.type === 'JOHN4' ? 'TWIST'
+                    : (st.mode || 'HOLD');
+                ctx.fillText(modeLbl, 0, 14);
             } else if (!this.bw && spec.stateful && st) {
                 const isInvalid = Boolean(st.invalid);
                 const qVal = st.q ? 1 : 0;

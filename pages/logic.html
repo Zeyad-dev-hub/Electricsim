@@ -152,9 +152,10 @@
           </div>
 
           <div class="palette-section">
-            <span class="palette-group-title">Clock &amp; Flip-Flops</span>
+            <span class="palette-group-title">Clocks, 555 &amp; Flip-Flops</span>
             <div class="palette-grid">
-              <button type="button" data-tool="CLOCK" class="palette-span-2" aria-pressed="false" title="Adjustable Square-Wave Clock Generator (0.5–4 Hz · Click to pulse)">⏱ Clock Signal (CLK)</button>
+              <button type="button" data-tool="CLOCK" aria-pressed="false" title="Adjustable Square-Wave Clock Generator (0.5–4 Hz · Click to pulse)">⏱ Clock</button>
+              <button type="button" data-tool="TIMER555" aria-pressed="false" title="NE555 Timer IC Block (TRIG', THRS, RST' → OUT, DIS · Astable or Monostable)">⏲ 555 Timer</button>
               <button type="button" data-tool="SR_LATCH" aria-pressed="false" title="Bistable NOR SR-Latch (S, R → Q, Q')">SR-Latch</button>
               <button type="button" data-tool="D_LATCH" aria-pressed="false" title="Transparent Gated D-Latch (D, EN → Q, Q')">D-Latch</button>
               <button type="button" data-tool="SR_FF" aria-pressed="false" title="Positive-Edge Clocked SR Flip-Flop (S, CLK, R → Q, Q')">SR Flip-Flop</button>
@@ -165,11 +166,23 @@
           </div>
 
           <div class="palette-section">
-            <span class="palette-group-title">Sequential Blocks</span>
+            <span class="palette-group-title">Shift &amp; Sequential Registers</span>
             <div class="palette-grid">
-              <button type="button" data-tool="CNT4" class="palette-span-2" aria-pressed="false" title="4-Bit Synchronous Up/Down Binary Counter (CLK, EN, UP, CLR' → Q0..Q3, RCO)">4-Bit Up/Dn Counter</button>
-              <button type="button" data-tool="REG4" aria-pressed="false" title="4-Bit Parallel-Load Register (D0..D3, CLK, LD, CLR' → Q0..Q3)">4-Bit Register</button>
-              <button type="button" data-tool="SREG4" aria-pressed="false" title="4-Bit Serial-In Parallel-Out Shift Register (SI, CLK, CLR' → Q0..Q3)">Shift Register</button>
+              <button type="button" data-tool="REG4" aria-pressed="false" title="4-Bit Parallel-In Parallel-Out Register (D0..D3, CLK, LD, CLR' → Q0..Q3)">PIPO Reg 4B</button>
+              <button type="button" data-tool="SREG4" aria-pressed="false" title="4-Bit Serial-In Parallel-Out Shift Register (SI, CLK, CLR' → Q0..Q3)">SIPO Shift</button>
+              <button type="button" data-tool="SISO4" aria-pressed="false" title="4-Bit Serial-In Serial-Out Shift Register (SI, CLK, CLR' → SO)">SISO Shift</button>
+              <button type="button" data-tool="PISO4" aria-pressed="false" title="4-Bit Parallel-In Serial-Out Shift Register (D0..D3, SH/LD', CLK → SO)">PISO Shift</button>
+              <button type="button" data-tool="USR4" class="palette-span-2" aria-pressed="false" title="4-Bit Universal Bidirectional Shift Register (Hold / Shift-R / Shift-L / Load)">⇄ Universal Shift (USR4)</button>
+            </div>
+          </div>
+
+          <div class="palette-section">
+            <span class="palette-group-title">Sequential Counters</span>
+            <div class="palette-grid">
+              <button type="button" data-tool="CNT4" aria-pressed="false" title="4-Bit Synchronous Up/Down Binary Counter (CLK, EN, UP, CLR' → Q0..Q3, RCO)">Up/Dn 4-Bit</button>
+              <button type="button" data-tool="BCD_CNT" aria-pressed="false" title="BCD Decade Counter 0–9 with Ripple Carry Out (CLK, EN, CLR' → Q0..Q3, RCO)">BCD 0–9</button>
+              <button type="button" data-tool="RING4" aria-pressed="false" title="4-Bit Ring Counter (1000 → 0100 → 0010 → 0001)">Ring Counter</button>
+              <button type="button" data-tool="JOHN4" aria-pressed="false" title="4-Bit Johnson Twisted-Ring Counter (8-state sequence)">Johnson Cnt</button>
             </div>
           </div>
         </nav>
@@ -210,8 +223,9 @@
                 <option value="DEC24">2:4 Decoder (DEC24)</option>
                 <option value="COMP2">1-Bit Comparator (COMP2)</option>
               </optgroup>
-              <optgroup label="Clock &amp; Flip-Flops">
+              <optgroup label="Clocks, 555 &amp; Flip-Flops">
                 <option value="CLOCK">Clock Generator (CLOCK)</option>
+                <option value="TIMER555">NE555 Timer IC (TIMER555)</option>
                 <option value="SR_LATCH">SR-Latch (SR_LATCH)</option>
                 <option value="D_LATCH">Gated D-Latch (D_LATCH)</option>
                 <option value="SR_FF">SR Flip-Flop (SR_FF)</option>
@@ -219,10 +233,16 @@
                 <option value="JK_FF">JK Flip-Flop (JK_FF)</option>
                 <option value="T_FF">T Flip-Flop (T_FF)</option>
               </optgroup>
-              <optgroup label="Sequential Blocks">
-                <option value="CNT4">4-Bit Up/Down Counter (CNT4)</option>
-                <option value="REG4">4-Bit Parallel Register (REG4)</option>
-                <option value="SREG4">4-Bit Shift Register (SREG4)</option>
+              <optgroup label="Shift Registers &amp; Sequential Counters">
+                <option value="REG4">4-Bit Parallel Register (PIPO)</option>
+                <option value="SREG4">4-Bit SIPO Shift Register</option>
+                <option value="SISO4">4-Bit SISO Shift Register</option>
+                <option value="PISO4">4-Bit PISO Shift Register</option>
+                <option value="USR4">4-Bit Universal Shift Register (USR4)</option>
+                <option value="CNT4">4-Bit Up/Down Binary Counter</option>
+                <option value="BCD_CNT">BCD Decade Counter (0–9)</option>
+                <option value="RING4">4-Bit Ring Counter</option>
+                <option value="JOHN4">4-Bit Johnson Counter</option>
               </optgroup>
             </select>
             <label for="inspectorFanIn" id="inspectorFanInLabel">Input Pins</label>
@@ -334,16 +354,16 @@
     </footer>
   </main>
 
-  <script src="../js/logic-model.js?v=12"></script>
-  <script src="../js/logic-evaluator.js?v=11"></script>
+  <script src="../js/logic-model.js?v=13"></script>
+  <script src="../js/logic-evaluator.js?v=12"></script>
   <script src="../js/logic-expression.js?v=10"></script>
   <script src="../js/logic-simplify.js?v=10"></script>
   <script src="../js/logic-synthesis.js?v=10"></script>
   <script src="../js/logic-editor.js?v=11"></script>
-  <script src="../js/logic-renderer.js?v=14"></script>
-  <script src="../js/logic-presets.js?v=11"></script>
-  <script src="../js/schematic-io.js?v=1"></script>
-  <script src="../js/logic.js?v=14"></script>
+  <script src="../js/logic-renderer.js?v=15"></script>
+  <script src="../js/logic-presets.js?v=12"></script>
+  <script src="../js/schematic-io.js?v=2"></script>
+  <script src="../js/logic.js?v=15"></script>
   <script src="../js/shared-bg.js"></script>
 </body>
 </html>

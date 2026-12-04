@@ -502,6 +502,53 @@
         return doc;
     }
 
+    function makeUniversalShiftReg() {
+        const doc = L.blank();
+        const sr = L.createInput(doc, -240, -24, 'A', 1);
+        const sl = L.createInput(doc, -240, 24, 'B', 0);
+        const clk = L.createGate('CLOCK', -240, 84);
+        const s1 = L.createInput(doc, -144, 168, 'C', 0);
+        const s0 = L.createInput(doc, -48, 168, 'D', 1);
+        const usr = L.createGate('USR4', 0, 0);
+        const o0 = L.createOutput(doc, 216, -72, 'F');
+        const o1 = L.createOutput(doc, 216, -24, 'G');
+        const o2 = L.createOutput(doc, 216, 24, 'H');
+        const o3 = L.createOutput(doc, 216, 72, 'Y');
+        doc.inputs.push(sr, sl, s1, s0);
+        doc.gates.push(clk, usr);
+        doc.outputs.push(o0, o1, o2, o3);
+
+        L.connectWire(doc, { nodeId: sr.id, pin: 'out' },   { nodeId: usr.id, pin: 'in4' });
+        L.connectWire(doc, { nodeId: sl.id, pin: 'out' },   { nodeId: usr.id, pin: 'in5' });
+        L.connectWire(doc, { nodeId: clk.id, pin: 'out' },  { nodeId: usr.id, pin: 'in6' });
+        L.connectWire(doc, { nodeId: s1.id, pin: 'out' },   { nodeId: usr.id, pin: 'in8' });
+        L.connectWire(doc, { nodeId: s0.id, pin: 'out' },   { nodeId: usr.id, pin: 'in9' });
+        L.connectWire(doc, { nodeId: usr.id, pin: 'out' },  { nodeId: o0.id, pin: 'in0' });
+        L.connectWire(doc, { nodeId: usr.id, pin: 'out1' }, { nodeId: o1.id, pin: 'in0' });
+        L.connectWire(doc, { nodeId: usr.id, pin: 'out2' }, { nodeId: o2.id, pin: 'in0' });
+        L.connectWire(doc, { nodeId: usr.id, pin: 'out3' }, { nodeId: o3.id, pin: 'in0' });
+        return doc;
+    }
+
+    function makeTimer555Johnson() {
+        const doc = L.blank();
+        const t555 = L.createGate('TIMER555', -192, -24);
+        const john = L.createGate('JOHN4', 24, 0);
+        const o0 = L.createOutput(doc, 240, -72, 'F');
+        const o1 = L.createOutput(doc, 240, -24, 'G');
+        const o2 = L.createOutput(doc, 240, 24, 'H');
+        const o3 = L.createOutput(doc, 240, 72, 'Y');
+        doc.gates.push(t555, john);
+        doc.outputs.push(o0, o1, o2, o3);
+
+        L.connectWire(doc, { nodeId: t555.id, pin: 'out' },  { nodeId: john.id, pin: 'in0' });
+        L.connectWire(doc, { nodeId: john.id, pin: 'out' },  { nodeId: o0.id, pin: 'in0' });
+        L.connectWire(doc, { nodeId: john.id, pin: 'out1' }, { nodeId: o1.id, pin: 'in0' });
+        L.connectWire(doc, { nodeId: john.id, pin: 'out2' }, { nodeId: o2.id, pin: 'in0' });
+        L.connectWire(doc, { nodeId: john.id, pin: 'out3' }, { nodeId: o3.id, pin: 'in0' });
+        return doc;
+    }
+
     const PRESETS = {
         basicAndOr: {
             name: 'Basic AND / OR circuit · F = A·B + C',
@@ -572,6 +619,16 @@
             name: 'Simplification demo · F = A·B + A·B\' + A·C',
             description: 'Redundant 5-gate circuit that simplifies directly to F = A. Click Apply Minimal to test.',
             make: makeSimplifyDemo
+        },
+        universalShiftReg: {
+            name: '4-Bit Universal Bidirectional Shift Register · USR4',
+            description: 'Shift Right (S1S0=01), Shift Left (10), Parallel Load (11), or Hold (00) with live 4-bit register display.',
+            make: makeUniversalShiftReg
+        },
+        timer555Johnson: {
+            name: 'NE555 Timer → 4-Bit Johnson Twisted-Ring Counter',
+            description: 'Astable 555 Timer clocks a 4-bit Johnson counter cycling through all 8 twisted-ring states.',
+            make: makeTimer555Johnson
         }
     };
 

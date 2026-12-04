@@ -24,6 +24,10 @@
       <select id="icExampleSelect" aria-label="Load an example 74xx IC bench circuit">
         <option value="">Choose an IC bench…</option>
       </select>
+      <button id="icSaveBtn" type="button" title="Save IC bench to file (.json) · Ctrl+S">💾 Save</button>
+      <button id="icOpenBtn" type="button" title="Open saved IC bench (.json) or B&amp;W schematic (.png)">📂 Open</button>
+      <button id="icExportBwBtn" type="button" title="Export crisp Black &amp; White schematic PNG (re-openable via drag &amp; drop)">🖨 B&amp;W Image</button>
+      <input id="icOpenFileInput" type="file" accept=".json,.png,application/json,image/png" hidden>
       <button id="icUndoBtn" type="button" title="Undo · Ctrl+Z" disabled>Undo</button>
       <button id="icRedoBtn" type="button" title="Redo · Ctrl+Y" disabled>Redo</button>
       <button id="icClearBtn" type="button">Clear</button>
@@ -112,22 +116,31 @@
           </div>
 
           <div class="palette-section">
-            <span class="palette-group-title">74xx Flip-Flops &amp; Latches</span>
+            <span class="palette-group-title">555 Timer, Flip-Flops &amp; Latches</span>
             <div class="palette-grid">
+              <button type="button" data-ic-tool="NE555" class="ic-chip-btn palette-span-2" aria-pressed="false" data-keywords="555 ne555 timer oscillator astable monostable dip8" title="NE555P Precision Timer IC (8-Pin DIP · Astable Clock &amp; Monostable Trigger)">NE555 <small>555 Timer · 8-Pin</small></button>
               <button type="button" data-ic-tool="7474" class="ic-chip-btn" aria-pressed="false" data-keywords="7474 dual d flip flop dff preset clear" title="SN74LS74AN Dual Positive-Edge D Flip-Flop (14-Pin)">7474 <small>D-FF</small></button>
               <button type="button" data-ic-tool="7476" class="ic-chip-btn" aria-pressed="false" data-keywords="7476 dual jk flip flop toggle divider" title="SN74LS76AN Dual Negative-Edge JK Flip-Flop (16-Pin)">7476 <small>JK-FF</small></button>
               <button type="button" data-ic-tool="7475" class="ic-chip-btn" aria-pressed="false" data-keywords="7475 4 bit transparent d latch" title="SN74LS75N 4-Bit Bistable D-Latch (16-Pin)">7475 <small>Latch</small></button>
               <button type="button" data-ic-tool="74279" class="ic-chip-btn" aria-pressed="false" data-keywords="74279 quad sr latch bistable" title="SN74LS279AN Quad S-R Bistable Latch (16-Pin)">74279 <small>SR</small></button>
-              <button type="button" data-ic-tool="74175" class="ic-chip-btn palette-span-2" aria-pressed="false" data-keywords="74175 quad d flip flop 4 bit register" title="SN74LS175N Quad D Flip-Flop / 4-Bit Register (16-Pin)">74175 <small>4-Bit Reg</small></button>
+              <button type="button" data-ic-tool="74175" class="ic-chip-btn" aria-pressed="false" data-keywords="74175 quad d flip flop 4 bit register" title="SN74LS175N Quad D Flip-Flop / 4-Bit Register (16-Pin)">74175 <small>4B-Reg</small></button>
+              <button type="button" data-ic-tool="74173" class="ic-chip-btn" aria-pressed="false" data-keywords="74173 4 bit d register clock enable tristate" title="SN74LS173AN 4-Bit D-Type Register w/ Enable &amp; Clear (16-Pin)">74173 <small>D-Reg</small></button>
             </div>
           </div>
 
           <div class="palette-section">
-            <span class="palette-group-title">74xx Counters &amp; Shift Regs</span>
+            <span class="palette-group-title">Shift Registers &amp; Counters</span>
             <div class="palette-grid">
+              <button type="button" data-ic-tool="74595" class="ic-chip-btn" aria-pressed="false" data-keywords="74595 8 bit shift register sipo latch serial" title="SN74HC595N 8-Bit Shift Register w/ Output Latch (16-Pin)">74595 <small>8B-Latch</small></button>
+              <button type="button" data-ic-tool="74164" class="ic-chip-btn" aria-pressed="false" data-keywords="74164 8 bit sipo shift register serial" title="SN74LS164N 8-Bit SIPO Shift Register (14-Pin)">74164 <small>8B-SIPO</small></button>
+              <button type="button" data-ic-tool="74165" class="ic-chip-btn" aria-pressed="false" data-keywords="74165 8 bit piso parallel in serial out shift register" title="SN74LS165N 8-Bit Parallel-In Serial-Out (PISO) Shift Register (16-Pin)">74165 <small>8B-PISO</small></button>
+              <button type="button" data-ic-tool="74194" class="ic-chip-btn" aria-pressed="false" data-keywords="74194 4 bit bidirectional universal shift register" title="SN74LS194AN 4-Bit Bidirectional Universal Shift Register (16-Pin)">74194 <small>Univ-SR</small></button>
+              <button type="button" data-ic-tool="74195" class="ic-chip-btn" aria-pressed="false" data-keywords="74195 4 bit parallel access shift register jk" title="SN74LS195AN 4-Bit Parallel-Access Shift Register (16-Pin)">74195 <small>4B-SR</small></button>
+              <button type="button" data-ic-tool="7490" class="ic-chip-btn" aria-pressed="false" data-keywords="7490 bcd decade counter divide by 2 5 10" title="SN74LS90N BCD Decade Counter ÷2 &amp; ÷5 (14-Pin)">7490 <small>BCD-10</small></button>
               <button type="button" data-ic-tool="7493" class="ic-chip-btn" aria-pressed="false" data-keywords="7493 4 bit ripple binary counter" title="SN74LS93N 4-Bit Binary Ripple Counter (14-Pin)">7493 <small>Ripple</small></button>
               <button type="button" data-ic-tool="74161" class="ic-chip-btn" aria-pressed="false" data-keywords="74161 synchronous 4 bit counter parallel load rco" title="SN74LS161AN Synchronous 4-Bit Binary Counter (16-Pin)">74161 <small>SyncCnt</small></button>
-              <button type="button" data-ic-tool="74164" class="ic-chip-btn palette-span-2" aria-pressed="false" data-keywords="74164 8 bit sipo shift register serial" title="SN74LS164N 8-Bit SIPO Shift Register (14-Pin)">74164 <small>8-Bit Shift</small></button>
+              <button type="button" data-ic-tool="74193" class="ic-chip-btn" aria-pressed="false" data-keywords="74193 synchronous 4 bit up down binary counter borrow carry" title="SN74LS193N 4-Bit Synchronous Up/Down Counter (16-Pin)">74193 <small>Up/Dn</small></button>
+              <button type="button" data-ic-tool="4017" class="ic-chip-btn" aria-pressed="false" data-keywords="4017 cd4017 johnson decade counter led chaser 10 stage" title="CD4017BE 10-Stage Johnson Decade Counter / LED Chaser (16-Pin)">4017 <small>Chaser</small></button>
             </div>
           </div>
 
@@ -219,7 +232,8 @@
     </footer>
   </main>
 
-  <script src="../js/logic-ic-classic.js?v=4"></script>
+  <script src="../js/schematic-io.js?v=2"></script>
+  <script src="../js/logic-ic-classic.js?v=6"></script>
   <script src="../js/shared-bg.js"></script>
 </body>
 </html>

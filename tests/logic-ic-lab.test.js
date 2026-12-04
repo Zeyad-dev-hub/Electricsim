@@ -357,7 +357,7 @@ check('3.1: All 9 Curated Bench Presets in Electronics/IC Lab are closed circuit
     }
 
     const classicIds = Object.keys(ClassicLab.IC_PRESETS);
-    assert.equal(classicIds.length, 13, 'Logic IC Lab should have 13 presets (9 classic + 4 Proteus sequential/MSI)');
+    assert.equal(classicIds.length, 15, 'Logic IC Lab should have 15 presets (9 classic + 6 Proteus/Sequential)');
     for (const id of classicIds) {
         const doc = ClassicLab.IC_PRESETS[id].build();
         const res = ClassicLab.evaluateICBench(doc);
@@ -1242,6 +1242,262 @@ check('6.8: B&W schematic print hides all 0/1 live values and flip-flop/latch/bl
     assert.equal(drawnTexts.some(t => /^[FG]\s*=/.test(t)), false, 'Output live "= 0 / = 1" values must NOT appear in B&W print');
     assert.equal(drawnTexts.some(t => /^Q=|^INV!/.test(t)), false, 'Flip-flop / latch Q=0/Q=1 stored value must NOT appear in B&W print');
     assert.equal(drawnTexts.some(t => /^0x|Σ=|Hz ·/.test(t)), false, 'Counter hex, Adder sum, and Clock HI/LO must NOT appear in B&W print');
+});
+
+check('6.9: Logic IC Lab B&W schematic print hides all live 0/1, probe, hex, bus & sequential IC state values', () => {
+    const doc = ClassicLab.blankICDoc();
+    doc.autoPower = true;
+    const ic76 = ClassicLab.createICComponent('7476', 0, -100, { id: 'ic76' });
+    const ic161 = ClassicLab.createICComponent('74161', 0, 120, { id: 'ic161' });
+    const ls1 = ClassicLab.createICComponent('logic_state', -280, -140, { id: 'ls1', value: 1, label: 'J_IN' });
+    const ls0 = ClassicLab.createICComponent('logic_state', -280, -60, { id: 'ls0', value: 0, label: 'K_IN' });
+    const sw = ClassicLab.createICComponent('switch', -280, 20, { id: 'sw1', closed: true, label: 'EN_SW' });
+    const clk = ClassicLab.createICComponent('clock', -280, 100, { id: 'clk1', value: 1 });
+    const hex = ClassicLab.createICComponent('hex_input', -280, 220, { id: 'hex1', value: 9, label: 'LOAD' });
+    const dip = ClassicLab.createICComponent('dip4', -160, 220, { id: 'dip1', bits: [1, 0, 1, 0], label: 'SW_B' });
+    const prb = ClassicLab.createICComponent('probe', 260, -100, { id: 'prb1', label: 'Q_OUT' });
+    const lmp = ClassicLab.createICComponent('lamp', 260, -20, { id: 'lmp1', label: 'IND' });
+    const bar = ClassicLab.createICComponent('logic_bar', 260, 140, { id: 'bar1', label: 'BUS8' });
+    doc.components.push(ic76, ic161, ls1, ls0, sw, clk, hex, dip, prb, lmp, bar);
+    ClassicLab.connectICWire(doc, 'ls1:out', 'ic76:4');
+    ClassicLab.connectICWire(doc, 'ic76:15', 'prb1:in');
+    ClassicLab.connectICWire(doc, 'ic161:14', 'bar1:D0');
+
+    const ev = ClassicLab.evaluateICBench(doc);
+    const drawnTexts = [];
+    const noop = () => {};
+    const mockCtx = {
+        save: noop, restore: noop, setTransform: noop, clearRect: noop,
+        fillRect: noop, strokeRect: noop, translate: noop, scale: noop, rotate: noop,
+        beginPath: noop, moveTo: noop, lineTo: noop, closePath: noop, arc: noop, arcTo: noop, ellipse: noop,
+        quadraticCurveTo: noop, bezierCurveTo: noop, rect: noop, stroke: noop, fill: noop,
+        setLineDash: noop,
+        measureText: t => ({ width: String(t).length * 7 }),
+        createLinearGradient: () => ({ addColorStop: noop }),
+        createRadialGradient: () => ({ addColorStop: noop }),
+        fillText: text => drawnTexts.push(String(text))
+    };
+    const mockCanvas = { width: 1400, height: 900, getContext: () => mockCtx };
+    const bwRen = new ClassicLab.ICRenderer(mockCanvas, { offscreen: true, bw: true, xrayMode: true });
+    bwRen.width = 1400;
+    bwRen.height = 900;
+    bwRen.dpr = 1;
+    bwRen.render(doc, ev, {});
+
+    assert.ok(drawnTexts.includes('J_IN') && drawnTexts.includes('K_IN'), 'LOGICSTATE labels must print in B&W');
+    assert.ok(drawnTexts.includes('EN_SW') && drawnTexts.includes('IND') && drawnTexts.includes('Q_OUT') && drawnTexts.includes('CLK'), 'Bench labels must print in B&W');
+    assert.ok(drawnTexts.includes('LOAD') && drawnTexts.includes('SW_B') && drawnTexts.includes('BUS8'), 'Bus/Hex/DIP labels must print in B&W');
+
+    assert.equal(drawnTexts.includes('0'), false, 'Live "0" must NOT print in Logic IC Lab B&W export');
+    assert.equal(drawnTexts.includes('1'), false, 'Live "1" must NOT print in Logic IC Lab B&W export');
+    assert.equal(drawnTexts.some(t => /ON \(1\)|OFF \(0\)|HI 5V|LO 0V|Hi-Z|SHORT|CLK:[01]|0x[0-9A-F]{1,2}|1001|Q1=|CNT=/.test(t)), false, `Live telemetry must NOT appear in B&W print (got: ${drawnTexts.join(', ')})`);
+});
+
+check('6.10: Logic Lab — 555 Timer, SISO4, PISO4, USR4 (Universal Shift), RING4, JOHN4 & BCD_CNT', () => {
+    const L = require('../js/logic-model.js');
+    require('../js/logic-evaluator.js');
+    const fs = require('node:fs');
+    const path = require('node:path');
+    const html = fs.readFileSync(path.join(__dirname, '..', 'pages', 'logic.html'), 'utf8');
+    for (const tool of ['TIMER555', 'SISO4', 'PISO4', 'USR4', 'RING4', 'JOHN4', 'BCD_CNT']) {
+        assert.ok(L.BLOCK_SPECS[tool], `Logic Lab BLOCK_SPECS must include ${tool}`);
+        assert.ok(html.includes(`data-tool="${tool}"`), `pages/logic.html must expose ${tool}`);
+    }
+
+    // TIMER555: TRIG'=0 sets OUT=1, THRS=1 resets OUT=0, RST'=0 resets OUT=0
+    {
+        const doc = L.blank();
+        const trig = L.createInput(doc, -200, -40); trig.value = 0; doc.inputs.push(trig);
+        const thrs = L.createInput(doc, -200, 0); thrs.value = 0; doc.inputs.push(thrs);
+        const rst = L.createInput(doc, -200, 40); rst.value = 1; doc.inputs.push(rst);
+        const t555 = L.createGate('TIMER555', 0, 0); doc.gates.push(t555);
+        L.connectWire(doc, { nodeId: trig.id, pin: 'out' }, { nodeId: t555.id, pin: 'in0' });
+        L.connectWire(doc, { nodeId: thrs.id, pin: 'out' }, { nodeId: t555.id, pin: 'in1' });
+        L.connectWire(doc, { nodeId: rst.id, pin: 'out' }, { nodeId: t555.id, pin: 'in2' });
+        assert.equal(L.evaluateCircuit(doc).nodes.get(t555.id).pinLives.out, 1, 'TIMER555 TRIG\'=0 sets OUT=1');
+        trig.value = 1;
+        assert.equal(L.evaluateCircuit(doc).nodes.get(t555.id).pinLives.out, 1, 'TIMER555 holds OUT=1 when TRIG\'=1, THRS=0');
+        thrs.value = 1;
+        assert.equal(L.evaluateCircuit(doc).nodes.get(t555.id).pinLives.out, 0, 'TIMER555 THRS=1 resets OUT=0');
+    }
+
+    // SISO4: 4 clock pulses propagate SI=1 to SO
+    {
+        const doc = L.blank();
+        const si = L.createInput(doc, -200, -40); si.value = 1; doc.inputs.push(si);
+        const clk = L.createInput(doc, -200, 40); clk.value = 0; doc.inputs.push(clk);
+        const siso = L.createGate('SISO4', 0, 0); doc.gates.push(siso);
+        L.connectWire(doc, { nodeId: si.id, pin: 'out' }, { nodeId: siso.id, pin: 'in0' });
+        L.connectWire(doc, { nodeId: clk.id, pin: 'out' }, { nodeId: siso.id, pin: 'in1' });
+        L.evaluateCircuit(doc);
+        for (let i = 0; i < 4; i++) {
+            si.value = i === 0 ? 1 : 0;
+            clk.value = 1; L.evaluateCircuit(doc);
+            clk.value = 0; L.evaluateCircuit(doc);
+        }
+        assert.equal(L.evaluateCircuit(doc).nodes.get(siso.id).pinLives.out, 1, 'SISO4 outputs bit on SO after 4 shifts');
+    }
+
+    // USR4: Parallel Load (11), Shift Right (01), Shift Left (10)
+    {
+        const doc = L.blank();
+        const d0 = L.createInput(doc, -240, -80); d0.value = 1; doc.inputs.push(d0);
+        const d1 = L.createInput(doc, -240, -40); d1.value = 0; doc.inputs.push(d1);
+        const d2 = L.createInput(doc, -240, 0); d2.value = 1; doc.inputs.push(d2);
+        const d3 = L.createInput(doc, -240, 40); d3.value = 0; doc.inputs.push(d3);
+        const clk = L.createInput(doc, -240, 80); clk.value = 0; doc.inputs.push(clk);
+        const s1 = L.createInput(doc, -120, 140); s1.value = 1; doc.inputs.push(s1);
+        const s0 = L.createInput(doc, -40, 140); s0.value = 1; doc.inputs.push(s0);
+        const usr = L.createGate('USR4', 0, 0); doc.gates.push(usr);
+        L.connectWire(doc, { nodeId: d0.id, pin: 'out' }, { nodeId: usr.id, pin: 'in0' });
+        L.connectWire(doc, { nodeId: d1.id, pin: 'out' }, { nodeId: usr.id, pin: 'in1' });
+        L.connectWire(doc, { nodeId: d2.id, pin: 'out' }, { nodeId: usr.id, pin: 'in2' });
+        L.connectWire(doc, { nodeId: d3.id, pin: 'out' }, { nodeId: usr.id, pin: 'in3' });
+        L.connectWire(doc, { nodeId: clk.id, pin: 'out' }, { nodeId: usr.id, pin: 'in6' });
+        L.connectWire(doc, { nodeId: s1.id, pin: 'out' }, { nodeId: usr.id, pin: 'in8' });
+        L.connectWire(doc, { nodeId: s0.id, pin: 'out' }, { nodeId: usr.id, pin: 'in9' });
+        L.evaluateCircuit(doc);
+        clk.value = 1; let ev = L.evaluateCircuit(doc);
+        let p = ev.nodes.get(usr.id).pinLives;
+        assert.deepEqual([p.out, p.out1, p.out2, p.out3], [1, 0, 1, 0], 'USR4 parallel loads [1,0,1,0] when S1S0=11');
+        clk.value = 0; L.evaluateCircuit(doc);
+        // Shift Right (01) with SR=0 -> [0,1,0,1]
+        s1.value = 0; s0.value = 1;
+        clk.value = 1; ev = L.evaluateCircuit(doc);
+        p = ev.nodes.get(usr.id).pinLives;
+        assert.deepEqual([p.out, p.out1, p.out2, p.out3], [0, 1, 0, 1], 'USR4 shifts right to [0,1,0,1] when S1S0=01');
+        clk.value = 0; L.evaluateCircuit(doc);
+        // Shift Left (10) with SL=0 -> [1,0,1,0]
+        s1.value = 1; s0.value = 0;
+        clk.value = 1; ev = L.evaluateCircuit(doc);
+        p = ev.nodes.get(usr.id).pinLives;
+        assert.deepEqual([p.out, p.out1, p.out2, p.out3], [1, 0, 1, 0], 'USR4 shifts left to [1,0,1,0] when S1S0=10');
+    }
+
+    // RING4, JOHN4 & BCD_CNT
+    {
+        const doc = L.blank();
+        const clk = L.createInput(doc, -200, 0); clk.value = 0; doc.inputs.push(clk);
+        const ring = L.createGate('RING4', 0, -140);
+        const john = L.createGate('JOHN4', 0, 40);
+        const bcd = L.createGate('BCD_CNT', 0, 240);
+        doc.gates.push(ring, john, bcd);
+        L.connectWire(doc, { nodeId: clk.id, pin: 'out' }, { nodeId: ring.id, pin: 'in0' });
+        L.connectWire(doc, { nodeId: clk.id, pin: 'out' }, { nodeId: john.id, pin: 'in0' });
+        L.connectWire(doc, { nodeId: clk.id, pin: 'out' }, { nodeId: bcd.id, pin: 'in0' });
+        L.evaluateCircuit(doc);
+        for (let step = 1; step <= 10; step++) {
+            clk.value = 1; const ev = L.evaluateCircuit(doc);
+            if (step === 1) {
+                const rp = ev.nodes.get(ring.id).pinLives;
+                assert.deepEqual([rp.out, rp.out1, rp.out2, rp.out3], [0, 1, 0, 0], 'RING4 rotates 1000 -> 0100');
+                const jp = ev.nodes.get(john.id).pinLives;
+                assert.deepEqual([jp.out, jp.out1, jp.out2, jp.out3], [1, 0, 0, 0], 'JOHN4 shifts ~Q3 into Q0 -> 1000');
+            }
+            if (step === 9) {
+                assert.equal(ev.nodes.get(bcd.id).pinLives.out4, 1, 'BCD_CNT asserts RCO=1 at count 9');
+            }
+            if (step === 10) {
+                assert.equal(bcd.state.count, 0, 'BCD_CNT wraps from 9 to 0 on 10th rising edge');
+            }
+            clk.value = 0; L.evaluateCircuit(doc);
+        }
+    }
+});
+
+check('6.11: Logic IC Lab — NE555 (8-pin) & all 8 new shift/sequential ICs (74595, 74194, 74165, 74195, 74173, 74193, 7490, 4017)', () => {
+    const fs = require('node:fs');
+    const path = require('node:path');
+    const icHtml = fs.readFileSync(path.join(__dirname, '..', 'pages', 'logic-ic.html'), 'utf8');
+    const newModels = ['NE555', '74595', '74194', '74165', '74195', '74173', '74193', '7490', '4017'];
+    for (const m of newModels) {
+        assert.ok(ClassicLab.IC_CATALOG[m], `Logic IC Lab IC_CATALOG must include ${m}`);
+        assert.ok(icHtml.includes(`data-ic-tool="${m}"`), `pages/logic-ic.html must expose button for ${m}`);
+    }
+
+    // 74595: shift bits in via SRCLK without changing QA..QH until RCLK latches them!
+    {
+        const doc = ClassicLab.blankICDoc(); doc.autoPower = true;
+        const ic = ClassicLab.createICComponent('74595', 0, 0, { id: 'u595' });
+        const ser = ClassicLab.createICComponent('logic_state', -240, -60, { id: 'ser', value: 1 });
+        const sclk = ClassicLab.createICComponent('logic_state', -240, 0, { id: 'sclk', value: 0 });
+        const rclk = ClassicLab.createICComponent('logic_state', -240, 60, { id: 'rclk', value: 0 });
+        doc.components.push(ic, ser, sclk, rclk);
+        ClassicLab.connectICWire(doc, 'ser:out', 'u595:14');
+        ClassicLab.connectICWire(doc, 'sclk:out', 'u595:11');
+        ClassicLab.connectICWire(doc, 'rclk:out', 'u595:12');
+        ClassicLab.evaluateICBench(doc);
+        // Shift 1, 0, 1
+        for (const b of [1, 0, 1]) {
+            ser.value = b;
+            sclk.value = 1; ClassicLab.evaluateICBench(doc);
+            sclk.value = 0; ClassicLab.evaluateICBench(doc);
+        }
+        assert.equal(ClassicLab.evaluateICBench(doc).pinValues.get('u595:15'), 0, '74595 QA stays 0 before RCLK latches');
+        rclk.value = 1;
+        const latched = ClassicLab.evaluateICBench(doc);
+        assert.equal(latched.pinValues.get('u595:15'), 1, '74595 QA=1 after RCLK latches');
+        assert.equal(latched.pinValues.get('u595:1'), 0, '74595 QB=0 after RCLK latches');
+        assert.equal(latched.pinValues.get('u595:2'), 1, '74595 QC=1 after RCLK latches');
+    }
+
+    // 74194 Universal Shift Register (Load 1010 -> Shift Left)
+    {
+        const doc = ClassicLab.blankICDoc(); doc.autoPower = true;
+        const ic = ClassicLab.createICComponent('74194', 0, 0, { id: 'u194' });
+        const s0 = ClassicLab.createICComponent('logic_state', -240, -80, { id: 's0', value: 1 });
+        const s1 = ClassicLab.createICComponent('logic_state', -240, -40, { id: 's1', value: 1 });
+        const a = ClassicLab.createICComponent('logic_state', -240, 0, { id: 'a', value: 1 });
+        const clk = ClassicLab.createICComponent('logic_state', -240, 40, { id: 'clk', value: 0 });
+        doc.components.push(ic, s0, s1, a, clk);
+        ClassicLab.connectICWire(doc, 's0:out', 'u194:9');
+        ClassicLab.connectICWire(doc, 's1:out', 'u194:10');
+        ClassicLab.connectICWire(doc, 'a:out', 'u194:3');
+        ClassicLab.connectICWire(doc, 'clk:out', 'u194:11');
+        ClassicLab.evaluateICBench(doc);
+        clk.value = 1; let ev = ClassicLab.evaluateICBench(doc);
+        assert.equal(ev.pinValues.get('u194:15'), 1, '74194 loads A=1 onto QA');
+        clk.value = 0; ClassicLab.evaluateICBench(doc);
+        s1.value = 0; s0.value = 1; // Shift Right (SR=0)
+        clk.value = 1; ev = ClassicLab.evaluateICBench(doc);
+        assert.equal(ev.pinValues.get('u194:15'), 0, '74194 Shift Right shifts SR=0 into QA');
+        assert.equal(ev.pinValues.get('u194:14'), 1, '74194 Shift Right moves QA=1 into QB');
+    }
+
+    // NE555 + CD4017 Preset chaser advances Q0 -> Q1 -> Q2
+    {
+        const doc = ClassicLab.IC_PRESETS.ic_4017_555_chaser.build();
+        const u555 = doc.components.find(c => c.id === 'ic555');
+        u555.state = { q555: 0 };
+        let ev = ClassicLab.evaluateICBench(doc);
+        assert.equal(ev.barStates.get('bar4017').byte, 0b00000001, 'CD4017 starts with Q0 HIGH');
+        u555.state.q555 = 1; ev = ClassicLab.evaluateICBench(doc);
+        assert.equal(ev.barStates.get('bar4017').byte, 0b00000010, 'NE555 rising edge steps CD4017 to Q1');
+        u555.state.q555 = 0; ClassicLab.evaluateICBench(doc);
+        u555.state.q555 = 1; ev = ClassicLab.evaluateICBench(doc);
+        assert.equal(ev.barStates.get('bar4017').byte, 0b00000100, 'Second NE555 rising edge steps CD4017 to Q2');
+    }
+
+    // 74193 Up/Down Counter & 7490 BCD Counter
+    {
+        const doc = ClassicLab.blankICDoc(); doc.autoPower = true;
+        const u193 = ClassicLab.createICComponent('74193', 0, 0, { id: 'u193' });
+        const up = ClassicLab.createICComponent('logic_state', -220, -40, { id: 'up', value: 0 });
+        const dn = ClassicLab.createICComponent('logic_state', -220, 40, { id: 'dn', value: 1 });
+        doc.components.push(u193, up, dn);
+        ClassicLab.connectICWire(doc, 'up:out', 'u193:5');
+        ClassicLab.connectICWire(doc, 'dn:out', 'u193:4');
+        ClassicLab.evaluateICBench(doc);
+        up.value = 1; ClassicLab.evaluateICBench(doc); // count = 1
+        up.value = 0; ClassicLab.evaluateICBench(doc);
+        up.value = 1; let ev = ClassicLab.evaluateICBench(doc); // count = 2 (QB=1, QA=0)
+        assert.equal(ev.pinValues.get('u193:3'), 0);
+        assert.equal(ev.pinValues.get('u193:2'), 1, '74193 counts up to 2');
+        dn.value = 0; ClassicLab.evaluateICBench(doc);
+        dn.value = 1; ev = ClassicLab.evaluateICBench(doc); // count = 1 (QA=1, QB=0)
+        assert.equal(ev.pinValues.get('u193:3'), 1, '74193 counts down 2 -> 1');
+        assert.equal(ev.pinValues.get('u193:2'), 0);
+    }
 });
 
 console.log(`\n=================================================================`);
