@@ -357,13 +357,13 @@ check('3.1: All 9 Curated Bench Presets in Electronics/IC Lab are closed circuit
     }
 
     const classicIds = Object.keys(ClassicLab.IC_PRESETS);
-    assert.equal(classicIds.length, 15, 'Logic IC Lab should have 15 presets (9 classic + 6 Proteus/Sequential)');
+    assert.equal(classicIds.length, 16, 'Logic IC Lab should have 16 presets (9 classic + 7 Proteus/Sequential)');
     for (const id of classicIds) {
         const doc = ClassicLab.IC_PRESETS[id].build();
         const res = ClassicLab.evaluateICBench(doc);
         assert.equal(res.anyShort, false, `Classic Preset ${id} short circuit!`);
         assert.equal(res.anyReverse, false, `Classic Preset ${id} reverse power!`);
-        const indicators = doc.components.filter(c => ['lamp', 'seg7', 'probe', 'logic_bar'].includes(c.kind));
+        const indicators = doc.components.filter(c => ['lamp', 'seg7', 'probe', 'logic_bar', 'traffic_led', 'buzzer'].includes(c.kind));
         assert.ok(indicators.length > 0, `Classic Preset ${id} must have output indicators`);
     }
 });
@@ -1497,6 +1497,303 @@ check('6.11: Logic IC Lab — NE555 (8-pin) & all 8 new shift/sequential ICs (74
         dn.value = 1; ev = ClassicLab.evaluateICBench(doc); // count = 1 (QA=1, QB=0)
         assert.equal(ev.pinValues.get('u193:3'), 1, '74193 counts down 2 -> 1');
         assert.equal(ev.pinValues.get('u193:2'), 0);
+    }
+});
+
+check('6.12: Proteus Logic IC Lab — Push Button, SPDT, +5V VCC, Piezo Buzzer, 3-LED Traffic Stack & value-free B&W', () => {
+    const fs = require('node:fs');
+    const path = require('node:path');
+    const icHtml = fs.readFileSync(path.join(__dirname, '..', 'pages', 'logic-ic.html'), 'utf8');
+    for (const kind of ['pushbutton', 'spdt', 'vcc', 'buzzer', 'traffic_led']) {
+        assert.ok(icHtml.includes(`data-ic-tool="${kind}"`), `pages/logic-ic.html must expose ${kind}`);
+    }
+
+    // Load Proteus showcase preset (SPDT starts on throwIndex=0 -> t1 = Manual Push Button!)
+    const doc = ClassicLab.IC_PRESETS.ic_proteus_button_traffic.build();
+    assert.deepEqual(ClassicLab.validateICDoc(doc), [], 'ic_proteus_button_traffic must pass validateICDoc');
+    const btn = doc.components.find(c => c.id === 'btnStep');
+
+    // Initial state: Q0=1 -> Red LED ON, Amber/Green OFF, Buzzer OFF
+    let ev = ClassicLab.evaluateICBench(doc);
+    assert.equal(ev.trafficStates.get('sig1').r, true, 'Starts on RED (Q0)');
+    assert.equal(ev.trafficStates.get('sig1').y, false);
+    assert.equal(ev.trafficStates.get('sig1').g, false);
+    assert.equal(ev.buzzerStates.get('buz1').active, false);
+
+    // Press & release Push Button -> Q1 (AMBER)
+    btn.pressed = true; ev = ClassicLab.evaluateICBench(doc);
+    assert.equal(ev.trafficStates.get('sig1').y, true, '1st button press steps to AMBER (Q1)');
+    btn.pressed = false; ClassicLab.evaluateICBench(doc);
+
+    // 2nd press -> Q2 (GREEN)
+    btn.pressed = true; ev = ClassicLab.evaluateICBench(doc);
+    assert.equal(ev.trafficStates.get('sig1').g, true, '2nd button press steps to GREEN (Q2)');
+    btn.pressed = false; ClassicLab.evaluateICBench(doc);
+
+    // 3rd press -> Q3 (PIEZO BUZZER SOUNDING!)
+    btn.pressed = true; ev = ClassicLab.evaluateICBench(doc);
+    assert.equal(ev.buzzerStates.get('buz1').active, true, '3rd button press triggers Piezo Buzzer (Q3)');
+    btn.pressed = false; ClassicLab.evaluateICBench(doc);
+
+    // Verify value-free B&W rendering of all 5 new components
+    const drawnTexts = [];
+    const noop = () => {};
+    const mockCtx = {
+        save: noop, restore: noop, setTransform: noop, clearRect: noop,
+        fillRect: noop, strokeRect: noop, translate: noop, scale: noop, rotate: noop,
+        beginPath: noop, moveTo: noop, lineTo: noop, closePath: noop, arc: noop, arcTo: noop, ellipse: noop,
+        quadraticCurveTo: noop, bezierCurveTo: noop, rect: noop, stroke: noop, fill: noop,
+        setLineDash: noop,
+        measureText: t => ({ width: String(t).length * 7 }),
+        createLinearGradient: () => ({ addColorStop: noop }),
+        createRadialGradient: () => ({ addColorStop: noop }),
+        fillText: text => drawnTexts.push(String(text))
+    };
+    const mockCanvas = { width: 1400, height: 900, getContext: () => mockCtx };
+    const bwRen = new ClassicLab.ICRenderer(mockCanvas, { offscreen: true, bw: true, xrayMode: true });
+    bwRen.width = 1400; bwRen.height = 900; bwRen.dpr = 1;
+    bwRen.render(doc, ev, {});
+    assert.ok(drawnTexts.includes('STEP') && drawnTexts.includes('AUTO/MAN') && drawnTexts.includes('ALERT') && drawnTexts.includes('TRAFFIC'), 'New Proteus component labels must print in B&W');
+    assert.equal(drawnTexts.some(t => /HELD|BEEP|NO GND|ACTIVE=/.test(t)), false, 'Live button/buzzer/4017 status must NOT print in B&W');
+});
+
+check('6.13: Complete 74xx IC Family Pack — All 77 74xx ICs (+ NE555, 4017) parity, pins, B&W & truth tables', () => {
+    const fs = require('node:fs');
+    const path = require('node:path');
+    const icHtml = fs.readFileSync(path.join(__dirname, '..', 'pages', 'logic-ic.html'), 'utf8');
+    const allModels = Object.keys(ClassicLab.IC_CATALOG);
+    const models74xx = allModels.filter(m => m.startsWith('74'));
+    assert.ok(models74xx.length >= 77, `Expected at least 77 authentic 74xx ICs, found ${models74xx.length}`);
+
+    // 1) 100% Catalog <-> HTML parity + pin geometry + validateICDoc + autoPower eval + B&W render
+    const noop = () => {};
+    const mockCtx = {
+        save: noop, restore: noop, setTransform: noop, clearRect: noop,
+        fillRect: noop, strokeRect: noop, translate: noop, scale: noop, rotate: noop,
+        beginPath: noop, moveTo: noop, lineTo: noop, closePath: noop, arc: noop, arcTo: noop, ellipse: noop,
+        quadraticCurveTo: noop, bezierCurveTo: noop, rect: noop, stroke: noop, fill: noop,
+        setLineDash: noop,
+        measureText: t => ({ width: String(t).length * 7 }),
+        createLinearGradient: () => ({ addColorStop: noop }),
+        createRadialGradient: () => ({ addColorStop: noop }),
+        fillText: noop
+    };
+    const mockCanvas = { width: 1400, height: 900, getContext: () => mockCtx };
+    const bwRen = new ClassicLab.ICRenderer(mockCanvas, { offscreen: true, bw: true, xrayMode: true });
+    bwRen.width = 1400; bwRen.height = 900; bwRen.dpr = 1;
+
+    for (const model of allModels) {
+        assert.ok(icHtml.includes(`data-ic-tool="${model}"`), `pages/logic-ic.html must include sidebar button for ${model}`);
+        const spec = ClassicLab.IC_CATALOG[model];
+        const doc = ClassicLab.blankICDoc();
+        doc.autoPower = true;
+        const ic = ClassicLab.createICComponent(model, 0, 0, { id: `u_${model}` });
+        doc.components.push(ic);
+        assert.deepEqual(ClassicLab.validateICDoc(doc), [], `${model} must pass validateICDoc`);
+        const pins = ClassicLab.getComponentPins(ic);
+        assert.equal(pins.length, spec.pinCount, `${model} pin count must equal ${spec.pinCount}`);
+        const ev = ClassicLab.evaluateICBench(doc);
+        assert.equal(ev.icStates.get(ic.id).powered, true, `${model} must power cleanly under autoPower`);
+        assert.equal(ev.anyShort, false, `${model} must have zero shorts in idle evaluation`);
+        assert.equal(ev.anyReverse, false, `${model} must have zero reverse-power faults in idle evaluation`);
+        bwRen.render(doc, ev, {});
+    }
+
+    // Helper: wire logic_state inputs to pins of an IC and evaluate
+    function evalICWithInputs(model, pinMap, preRun = null) {
+        const doc = ClassicLab.blankICDoc();
+        doc.autoPower = true;
+        const ic = ClassicLab.createICComponent(model, 0, 0, { id: 'u1' });
+        doc.components.push(ic);
+        const drivers = {};
+        let idx = 0;
+        for (const [pin, val] of Object.entries(pinMap)) {
+            const ls = ClassicLab.createICComponent('logic_state', -320, -180 + idx * 36, { id: `in_${pin}`, value: val });
+            doc.components.push(ls);
+            ClassicLab.connectICWire(doc, `${ls.id}:out`, `u1:${pin}`);
+            drivers[pin] = ls;
+            idx++;
+        }
+        if (preRun) preRun(doc, ic, drivers);
+        const ev = ClassicLab.evaluateICBench(doc);
+        return { doc, ic, drivers, ev };
+    }
+
+    // 2) Basic, Buffer, Schmitt & Multi-Input Gates: 7407, 7414, 7420, 7425, 7430
+    {
+        const r07 = evalICWithInputs('7407', { 1: 1, 3: 0 });
+        assert.equal(r07.ev.pinValues.get('u1:2'), 1, '7407 BUF: 1 -> 1');
+        assert.equal(r07.ev.pinValues.get('u1:4'), 0, '7407 BUF: 0 -> 0');
+
+        const r14 = evalICWithInputs('7414', { 1: 1, 3: 0 });
+        assert.equal(r14.ev.pinValues.get('u1:2'), 0, '7414 Schmitt NOT: 1 -> 0');
+        assert.equal(r14.ev.pinValues.get('u1:4'), 1, '7414 Schmitt NOT: 0 -> 1');
+
+        const r20 = evalICWithInputs('7420', { 1: 1, 2: 1, 4: 1, 5: 1 });
+        assert.equal(r20.ev.pinValues.get('u1:6'), 0, '7420 4-in NAND: all 1s -> 0');
+        r20.drivers[5].value = 0;
+        assert.equal(ClassicLab.evaluateICBench(r20.doc).pinValues.get('u1:6'), 1, '7420 4-in NAND: any 0 -> 1');
+
+        const r25 = evalICWithInputs('7425', { 1: 0, 2: 0, 3: 1, 4: 0, 5: 0 });
+        assert.equal(r25.ev.pinValues.get('u1:6'), 1, '7425 4-in NOR w/ Strobe=1 & all 0s -> 1');
+        r25.drivers[1].value = 1;
+        assert.equal(ClassicLab.evaluateICBench(r25.doc).pinValues.get('u1:6'), 0, '7425 4-in NOR w/ Strobe=1 & A=1 -> 0');
+
+        const r30 = evalICWithInputs('7430', { 1: 1, 2: 1, 3: 1, 4: 1, 5: 1, 6: 1, 11: 1, 12: 1 });
+        assert.equal(r30.ev.pinValues.get('u1:8'), 0, '7430 8-in NAND: all 8 inputs 1 -> 0');
+        r30.drivers[12].value = 0;
+        assert.equal(ClassicLab.evaluateICBench(r30.doc).pinValues.get('u1:8'), 1, '7430 8-in NAND: one input 0 -> 1');
+    }
+
+    // 3) 3-State Bus Buffers & Bidirectional Transceiver: 74125, 74126, 74244, 74245
+    {
+        const r125 = evalICWithInputs('74125', { 1: 0, 2: 1 });
+        assert.equal(r125.ev.pinValues.get('u1:3'), 1, '74125 OE\'=0 passes 1A=1 -> 1Y=1');
+        r125.drivers[1].value = 1;
+        assert.equal(ClassicLab.evaluateICBench(r125.doc).pinValues.get('u1:3'), null, '74125 OE\'=1 releases 1Y to Hi-Z');
+
+        const r126 = evalICWithInputs('74126', { 1: 1, 2: 1 });
+        assert.equal(r126.ev.pinValues.get('u1:3'), 1, '74126 OE=1 passes 1A=1 -> 1Y=1');
+        r126.drivers[1].value = 0;
+        assert.equal(ClassicLab.evaluateICBench(r126.doc).pinValues.get('u1:3'), null, '74126 OE=0 releases 1Y to Hi-Z');
+
+        const r244 = evalICWithInputs('74244', { 1: 0, 2: 1, 4: 0, 6: 1, 8: 0 });
+        assert.equal(r244.ev.pinValues.get('u1:18'), 1, '74244 1A1=1 -> 1Y1=1');
+        assert.equal(r244.ev.pinValues.get('u1:16'), 0, '74244 1A2=0 -> 1Y2=0');
+
+        // 74245 Bidirectional: DIR=1 (A -> B), then flip DIR=0 (B -> A)
+        const r245a = evalICWithInputs('74245', { 1: 1, 19: 0, 2: 1, 3: 0 });
+        assert.equal(r245a.ev.pinValues.get('u1:18'), 1, '74245 DIR=1 drives A1=1 -> B1=1');
+        assert.equal(r245a.ev.pinValues.get('u1:17'), 0, '74245 DIR=1 drives A2=0 -> B2=0');
+        const r245b = evalICWithInputs('74245', { 1: 0, 19: 0, 18: 1, 17: 0 });
+        assert.equal(r245b.ev.pinValues.get('u1:2'), 1, '74245 DIR=0 drives B1=1 -> A1=1');
+        assert.equal(r245b.ev.pinValues.get('u1:3'), 0, '74245 DIR=0 drives B2=0 -> A2=0');
+    }
+
+    // 4) Decoders, 7-Segment Drivers, Encoders & MUX: 7442, 7447, 7448, 74139, 74147, 74153, 74154, 74251
+    {
+        // 7442 BCD=5 (A=1, B=0, C=1, D=0 -> pins 15,14,13,12) -> Y5' (pin 6) = 0, others 1
+        const r42 = evalICWithInputs('7442', { 15: 1, 14: 0, 13: 1, 12: 0 });
+        assert.equal(r42.ev.pinValues.get('u1:6'), 0, '7442 BCD=5 pulls Y5\' LOW');
+        assert.equal(r42.ev.pinValues.get('u1:1'), 1, '7442 BCD=5 keeps Y0\' HIGH');
+
+        // 7447 (active-low) & 7448 (active-high) for digit 8 (A=0,B=0,C=0,D=1 -> 7,1,2,6)
+        const r47 = evalICWithInputs('7447', { 7: 0, 1: 0, 2: 0, 6: 1, 3: 1, 4: 1, 5: 1 });
+        for (const p of [13, 12, 11, 10, 9, 15, 14]) {
+            assert.equal(r47.ev.pinValues.get(`u1:${p}`), 0, `7447 digit 8 drives active-low seg pin ${p} LOW`);
+        }
+        const r48 = evalICWithInputs('7448', { 7: 0, 1: 0, 2: 0, 6: 1, 3: 1, 4: 1, 5: 1 });
+        for (const p of [13, 12, 11, 10, 9, 15, 14]) {
+            assert.equal(r48.ev.pinValues.get(`u1:${p}`), 1, `7448 digit 8 drives active-high seg pin ${p} HIGH`);
+        }
+
+        // 74139 Dual 2:4 Decoder (1G'=0, 1A=1, 1B=1 -> sel=3 -> 1Y3'=pin7 LOW)
+        const r139 = evalICWithInputs('74139', { 1: 0, 2: 1, 3: 1 });
+        assert.equal(r139.ev.pinValues.get('u1:7'), 0, '74139 sel=3 pulls 1Y3\' LOW');
+        assert.equal(r139.ev.pinValues.get('u1:4'), 1, '74139 sel=3 keeps 1Y0\' HIGH');
+
+        // 74147 10:4 Priority Encoder: key 7 active (pin 4 = 0) -> inverted BCD for 7 (0111 -> ~0111 = 1000: D=1,C=0,B=0,A=0)
+        const r147 = evalICWithInputs('74147', { 4: 0 });
+        assert.equal(r147.ev.pinValues.get('u1:9'), 0, '74147 key 7 -> A\'=0');
+        assert.equal(r147.ev.pinValues.get('u1:7'), 0, '74147 key 7 -> B\'=0');
+        assert.equal(r147.ev.pinValues.get('u1:6'), 0, '74147 key 7 -> C\'=0');
+        assert.equal(r147.ev.pinValues.get('u1:14'), 1, '74147 key 7 -> D\'=1');
+
+        // 74153 Dual 4:1 MUX (A=0, B=1 -> sel=2 -> selects 1C2=pin4)
+        const r153 = evalICWithInputs('74153', { 1: 0, 14: 0, 2: 1, 4: 1 });
+        assert.equal(r153.ev.pinValues.get('u1:7'), 1, '74153 selects 1C2=1 onto 1Y');
+
+        // 74154 24-Pin 4:16 Decoder (sel = 10 = 1010 -> A=0,B=1,C=0,D=1 -> pins 23,22,21,20 -> Y10' = pin 11 = 0)
+        const r154 = evalICWithInputs('74154', { 18: 0, 19: 0, 23: 0, 22: 1, 21: 0, 20: 1 });
+        assert.equal(r154.ev.pinValues.get('u1:11'), 0, '74154 24-pin sel=10 pulls Y10\' LOW');
+        assert.equal(r154.ev.pinValues.get('u1:1'), 1, '74154 24-pin sel=10 keeps Y0\' HIGH');
+
+        // 74251 3-State 8:1 MUX
+        const r251 = evalICWithInputs('74251', { 7: 0, 11: 1, 10: 0, 9: 0, 3: 1 });
+        assert.equal(r251.ev.pinValues.get('u1:5'), 1, '74251 selects D1=1 when G\'=0');
+        r251.drivers[7].value = 1;
+        assert.equal(ClassicLab.evaluateICBench(r251.doc).pinValues.get('u1:5'), null, '74251 G\'=1 releases Y to Hi-Z');
+    }
+
+    // 5) Flip-Flops & Octal Registers: 7473, 74107, 74109, 74112, 74174, 74273, 74373, 74374
+    {
+        // 7473 falling-edge JK toggle
+        const r73 = evalICWithInputs('7473', { 1: 1, 2: 1, 14: 1, 3: 1 });
+        r73.drivers[1].value = 0;
+        assert.equal(ClassicLab.evaluateICBench(r73.doc).pinValues.get('u1:12'), 1, '7473 toggles 1Q -> 1 on falling edge');
+
+        // 74109 positive-edge J-K' (J=1, K'=1 -> Set Q=1; J=1, K'=0 -> Toggle)
+        const r109 = evalICWithInputs('74109', { 1: 1, 5: 1, 4: 0, 2: 1, 3: 1 });
+        r109.drivers[4].value = 1;
+        assert.equal(ClassicLab.evaluateICBench(r109.doc).pinValues.get('u1:6'), 1, '74109 positive edge J=1,K\'=1 sets 1Q=1');
+
+        // 74273 20-Pin Octal Register: latch 0xA5 (D0=1,D2=1,D5=1,D7=1 -> pins 3,7,14,18)
+        const r273 = evalICWithInputs('74273', { 1: 1, 11: 0, 3: 1, 4: 0, 7: 1, 8: 0, 13: 0, 14: 1, 17: 0, 18: 1 });
+        r273.drivers[11].value = 1;
+        const ev273 = ClassicLab.evaluateICBench(r273.doc);
+        assert.equal(ev273.pinValues.get('u1:2'), 1, '74273 Q0=1');
+        assert.equal(ev273.pinValues.get('u1:6'), 1, '74273 Q2=1');
+        assert.equal(ev273.pinValues.get('u1:15'), 1, '74273 Q5=1');
+        assert.equal(ev273.pinValues.get('u1:19'), 1, '74273 Q7=1');
+
+        // 74373 20-Pin Octal Transparent Latch + 3-State OE'
+        const r373 = evalICWithInputs('74373', { 1: 0, 11: 1, 3: 1, 4: 0 });
+        assert.equal(r373.ev.pinValues.get('u1:2'), 1, '74373 transparent LE=1 passes D0=1');
+        r373.drivers[11].value = 0; r373.drivers[3].value = 0;
+        assert.equal(ClassicLab.evaluateICBench(r373.doc).pinValues.get('u1:2'), 1, '74373 LE=0 holds Q0=1');
+        r373.drivers[1].value = 1;
+        assert.equal(ClassicLab.evaluateICBench(r373.doc).pinValues.get('u1:2'), null, '74373 OE\'=1 releases Q0 to Hi-Z');
+    }
+
+    // 6) Counters, Shift Reg, 74181 24-Pin 4-Bit ALU, 74280 Parity, 74688 8-Bit Comparator & 74121 One-Shot
+    {
+        // 74160 Sync BCD Counter wraps 9 -> 0 with RCO=1 at 9
+        const r160 = evalICWithInputs('74160', { 1: 1, 2: 0, 7: 1, 10: 1, 9: 0, 3: 1, 4: 0, 5: 0, 6: 1 }); // load 9
+        r160.drivers[2].value = 1;
+        let ev160 = ClassicLab.evaluateICBench(r160.doc);
+        assert.equal(ev160.pinValues.get('u1:15'), 1, '74160 asserts RCO=1 at BCD 9');
+        r160.drivers[9].value = 1; // count mode
+        r160.drivers[2].value = 0; ClassicLab.evaluateICBench(r160.doc);
+        r160.drivers[2].value = 1; ev160 = ClassicLab.evaluateICBench(r160.doc);
+        assert.equal(ev160.pinValues.get('u1:14'), 0, '74160 wraps 9 -> 0 (QA=0)');
+        assert.equal(ev160.pinValues.get('u1:11'), 0, '74160 wraps 9 -> 0 (QD=0)');
+
+        // 74181 24-Pin 4-Bit ALU: A=5 (0101: A0=2,A1=23,A2=21,A3=19), B=3 (0011: B0=1,B1=22,B2=20,B3=18)
+        // Arithmetic ADD (M=0, Cn'=1 -> carryIn=0, S=1001: S0=6,S1=5,S2=4,S3=3 -> 5+3=8 = 1000: F0=9,F1=10,F2=11,F3=13)
+        const r181 = evalICWithInputs('74181', {
+            2: 1, 23: 0, 21: 1, 19: 0, // A = 5
+            1: 1, 22: 1, 20: 0, 18: 0, // B = 3
+            8: 0, 7: 1,                // M = 0 (Arithmetic), Cn' = 1 (no carry in)
+            6: 1, 5: 0, 4: 0, 3: 1     // S = 9 (A PLUS B)
+        });
+        const fAdd = (r181.ev.pinValues.get('u1:13') << 3) | (r181.ev.pinValues.get('u1:11') << 2)
+            | (r181.ev.pinValues.get('u1:10') << 1) | r181.ev.pinValues.get('u1:9');
+        assert.equal(fAdd, 8, '74181 24-Pin ALU: 5 + 3 = 8');
+
+        // Switch 74181 to Logic Mode M=1, S=6 (A XOR B): 5 ^ 3 = 6 (0110)
+        r181.drivers[8].value = 1;
+        r181.drivers[6].value = 0; r181.drivers[5].value = 1; r181.drivers[4].value = 1; r181.drivers[3].value = 0;
+        const evXor = ClassicLab.evaluateICBench(r181.doc);
+        const fXor = (evXor.pinValues.get('u1:13') << 3) | (evXor.pinValues.get('u1:11') << 2)
+            | (evXor.pinValues.get('u1:10') << 1) | evXor.pinValues.get('u1:9');
+        assert.equal(fXor, 6, '74181 24-Pin ALU: 5 XOR 3 = 6');
+
+        // 74280 9-Bit Parity Generator/Checker (3 ones -> odd parity HIGH, even parity LOW)
+        const r280 = evalICWithInputs('74280', { 8: 1, 9: 1, 10: 1 });
+        assert.equal(r280.ev.pinValues.get('u1:6'), 1, '74280 3 ones -> ODD=1');
+        assert.equal(r280.ev.pinValues.get('u1:5'), 0, '74280 3 ones -> EVEN=0');
+
+        // 74688 20-Pin 8-Bit Identity Comparator (P==Q -> P=Q' pin 19 LOW)
+        const r688 = evalICWithInputs('74688', { 1: 0, 2: 1, 3: 1, 4: 0, 5: 0 });
+        assert.equal(r688.ev.pinValues.get('u1:19'), 0, '74688 matching 8-bit words pull P=Q\' LOW');
+        r688.drivers[2].value = 0;
+        assert.equal(ClassicLab.evaluateICBench(r688.doc).pinValues.get('u1:19'), 1, '74688 mismatch pulls P=Q\' HIGH');
+
+        // 74121 Monostable One-Shot triggers on B rising edge (A1'=0, B: 0->1 -> Q pin 6 = 1)
+        const r121 = evalICWithInputs('74121', { 3: 0, 4: 1, 5: 0 });
+        assert.equal(r121.ev.pinValues.get('u1:6'), 0, '74121 starts idle Q=0');
+        r121.drivers[5].value = 1;
+        assert.equal(ClassicLab.evaluateICBench(r121.doc).pinValues.get('u1:6'), 1, '74121 triggers pulse Q=1 on B rising edge');
     }
 });
 

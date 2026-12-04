@@ -639,6 +639,13 @@
         }
     };
 
+    const extra74xxPack = (typeof module !== 'undefined' && module.exports && typeof require === 'function')
+        ? require('./logic-ic-74xx-pack.js')
+        : (root.LogicIC74xxPack || null);
+    if (extra74xxPack && extra74xxPack.EXTRA_74XX_CATALOG) {
+        Object.assign(IC_CATALOG, extra74xxPack.EXTRA_74XX_CATALOG);
+    }
+
     // =========================================================================
     // 2. DOCUMENT MODEL & COMPONENT HELPERS
     // =========================================================================
@@ -660,8 +667,9 @@
     }
 
     const VALID_BENCH_KINDS = new Set([
-        'ic', 'battery', 'switch', 'resistor', 'lamp', 'gnd', 'clock',
-        'seg7', 'dip4', 'probe', 'logic_state', 'pulser', 'hex_input', 'logic_bar'
+        'ic', 'battery', 'vcc', 'switch', 'pushbutton', 'spdt', 'resistor', 'lamp',
+        'buzzer', 'traffic_led', 'gnd', 'clock', 'seg7', 'dip4', 'probe',
+        'logic_state', 'pulser', 'hex_input', 'logic_bar'
     ]);
 
     function validateICDoc(doc) {
@@ -879,6 +887,53 @@
                 label: extra.label || '8-BIT BUS'
             };
         }
+        if (kind === 'pushbutton') {
+            return {
+                id: extra.id || uid('btn'),
+                kind: 'pushbutton',
+                position: pos,
+                rotation,
+                pressed: Boolean(extra.pressed),
+                label: extra.label || 'BTN'
+            };
+        }
+        if (kind === 'spdt') {
+            return {
+                id: extra.id || uid('spdt'),
+                kind: 'spdt',
+                position: pos,
+                rotation,
+                throwIndex: extra.throwIndex ? 1 : 0,
+                label: extra.label || 'SPDT'
+            };
+        }
+        if (kind === 'vcc') {
+            return {
+                id: extra.id || uid('vcc'),
+                kind: 'vcc',
+                position: pos,
+                rotation,
+                label: extra.label || '+5V'
+            };
+        }
+        if (kind === 'buzzer') {
+            return {
+                id: extra.id || uid('buz'),
+                kind: 'buzzer',
+                position: pos,
+                rotation,
+                label: extra.label || 'BUZZER'
+            };
+        }
+        if (kind === 'traffic_led') {
+            return {
+                id: extra.id || uid('tled'),
+                kind: 'traffic_led',
+                position: pos,
+                rotation,
+                label: extra.label || 'SIGNAL'
+            };
+        }
         throw new Error(`Unknown IC Lab component kind: ${kind}`);
     }
 
@@ -1021,6 +1076,38 @@
                 buildPin(comp, `D${idx}`, -36, py, -1, 0, 'in', `LED Bar Bit D${idx}`)
             );
         }
+        if (comp.kind === 'pushbutton') {
+            return [
+                buildPin(comp, 'in', -36, 0, -1, 0, 'in', 'Push Button Input Terminal'),
+                buildPin(comp, 'out', 36, 0, 1, 0, 'out', 'Push Button Output Terminal')
+            ];
+        }
+        if (comp.kind === 'spdt') {
+            return [
+                buildPin(comp, 'com', -36, 0, -1, 0, 'io', 'SPDT Common Terminal (COM)'),
+                buildPin(comp, 't1', 36, -18, 1, 0, 'io', 'SPDT Throw A (Top)'),
+                buildPin(comp, 't2', 36, 18, 1, 0, 'io', 'SPDT Throw B (Bottom)')
+            ];
+        }
+        if (comp.kind === 'vcc') {
+            return [
+                buildPin(comp, 'pin', 0, 18, 0, 1, 'vcc', '+5V VCC Power Rail')
+            ];
+        }
+        if (comp.kind === 'buzzer') {
+            return [
+                buildPin(comp, 'pos', -36, 0, -1, 0, 'in', 'Buzzer + Input (+5V)'),
+                buildPin(comp, 'neg', 36, 0, 1, 0, 'gnd', 'Buzzer − Return (GND)')
+            ];
+        }
+        if (comp.kind === 'traffic_led') {
+            return [
+                buildPin(comp, 'R', -36, -36, -1, 0, 'in', 'Red Signal LED Input'),
+                buildPin(comp, 'Y', -36, 0, -1, 0, 'in', 'Amber Signal LED Input'),
+                buildPin(comp, 'G', -36, 36, -1, 0, 'in', 'Green Signal LED Input'),
+                buildPin(comp, 'gnd', 0, 72, 0, 1, 'gnd', 'Common Cathode Return (GND)')
+            ];
+        }
         return [];
     }
 
@@ -1056,9 +1143,18 @@
         } else if (comp.kind === 'pulser') {
             w = 84;
             h = 46;
-        } else if (comp.kind === 'gnd') {
+        } else if (comp.kind === 'gnd' || comp.kind === 'vcc') {
             w = 48;
             h = 46;
+        } else if (comp.kind === 'traffic_led') {
+            w = 64;
+            h = 136;
+        } else if (comp.kind === 'spdt') {
+            w = 84;
+            h = 60;
+        } else if (comp.kind === 'pushbutton' || comp.kind === 'buzzer') {
+            w = 84;
+            h = 56;
         }
         const rw = swapped ? h : w;
         const rh = swapped ? w : h;
@@ -1147,12 +1243,15 @@
         for (const comp of doc.components) {
             if (comp.kind === 'resistor') {
                 addEdge(`${comp.id}:a`, `${comp.id}:b`);
-            } else if (comp.kind === 'switch' && comp.closed) {
+            } else if ((comp.kind === 'switch' && comp.closed) || (comp.kind === 'pushbutton' && comp.pressed)) {
                 const inKey = `${comp.id}:in`;
                 const outKey = `${comp.id}:out`;
                 if (wireConnectedPins.has(inKey) && wireConnectedPins.has(outKey)) {
                     addEdge(inKey, outKey);
                 }
+            } else if (comp.kind === 'spdt') {
+                const targetThrow = comp.throwIndex ? `${comp.id}:t2` : `${comp.id}:t1`;
+                addEdge(`${comp.id}:com`, targetThrow);
             }
         }
 
@@ -1191,6 +1290,8 @@
             if (comp.kind === 'battery') {
                 baseStrongDrivers.set(`${comp.id}:pos`, 1);
                 baseStrongDrivers.set(`${comp.id}:neg`, 0);
+            } else if (comp.kind === 'vcc') {
+                baseStrongDrivers.set(`${comp.id}:pin`, 1);
             } else if (comp.kind === 'gnd') {
                 baseStrongDrivers.set(`${comp.id}:pin`, 0);
             } else if (comp.kind === 'clock') {
@@ -1209,19 +1310,20 @@
                     if (bits[b]) baseStrongDrivers.set(key, 1);
                     else baseWeakDrivers.set(key, 0);
                 }
-            } else if (comp.kind === 'switch') {
+            } else if (comp.kind === 'switch' || comp.kind === 'pushbutton') {
+                const isClosed = comp.kind === 'switch' ? Boolean(comp.closed) : Boolean(comp.pressed);
                 const inKey = `${comp.id}:in`;
                 const outKey = `${comp.id}:out`;
                 const inWired = wireConnectedPins.has(inKey);
                 const outWired = wireConnectedPins.has(outKey);
                 if (inWired && outWired) {
-                    if (!comp.closed) {
+                    if (!isClosed) {
                         openSeriesSwitches.push({ inKey, outKey });
                     }
                 } else {
-                    // Standalone logic switch mode (works whether user wired 'out' or 'in'):
+                    // Standalone logic switch/button mode (works whether user wired 'out' or 'in'):
                     const activeKey = (inWired && !outWired) ? inKey : outKey;
-                    if (comp.closed) {
+                    if (isClosed) {
                         baseStrongDrivers.set(activeKey, 1);
                     } else {
                         baseWeakDrivers.set(activeKey, 0);
@@ -1742,6 +1844,9 @@
                 for (let i = 0; i < 10; i++) outPins.set(qPins[i], i === step ? 1 : 0);
                 outPins.set(12, step < 5 ? 1 : 0);
                 summary = `ACTIVE=Q${step}`;
+            } else if (extra74xxPack && typeof extra74xxPack.evalExtra74xxIC === 'function') {
+                const extraRes = extra74xxPack.evalExtra74xxIC(comp, spec, P, st, isCommit);
+                if (extraRes) return extraRes;
             }
 
             return { outPins, summary };
@@ -1860,6 +1965,15 @@
                         }
 
                         const { outPins, summary } = evalMsiIC(comp, spec, getPinValue, 'settle');
+                        for (const p of outList) {
+                            if (!outPins.has(p)) {
+                                const outKey = `${comp.id}:${p}`;
+                                if (icOutputDrivers.has(outKey)) {
+                                    icOutputDrivers.delete(outKey);
+                                    changed = true;
+                                }
+                            }
+                        }
                         for (const [p, outVal] of outPins.entries()) {
                             const outKey = `${comp.id}:${p}`;
                             const prev = icOutputDrivers.get(outKey) ?? null;
@@ -1950,6 +2064,16 @@
 
                 const { outPins, summary } = evalMsiIC(comp, spec, getPreEdgePinValue, 'commit');
                 st.msiSummary = summary;
+                const commitOutList = spec.outputs || [];
+                for (const p of commitOutList) {
+                    if (!outPins.has(p)) {
+                        const outKey = `${comp.id}:${p}`;
+                        if (icOutputDrivers.has(outKey)) {
+                            icOutputDrivers.delete(outKey);
+                            edgeChanged = true;
+                        }
+                    }
+                }
                 for (const [p, outVal] of outPins.entries()) {
                     const outKey = `${comp.id}:${p}`;
                     const prev = icOutputDrivers.get(outKey) ?? null;
@@ -1970,11 +2094,13 @@
             runCombinationalSettle(16);
         }
 
-        // Evaluate lamps, 7-seg displays, logic probes, and 8-bit LED bars
+        // Evaluate lamps, 7-seg displays, logic probes, 8-bit LED bars, buzzers, and traffic LED stacks
         const lampStates = new Map();
         const segStates = new Map();
         const probeStates = new Map();
         const barStates = new Map();
+        const buzzerStates = new Map();
+        const trafficStates = new Map();
 
         for (const comp of doc.components) {
             if (comp.kind === 'lamp') {
@@ -2046,6 +2172,28 @@
                     if (v === 1) byte |= (1 << i);
                 }
                 barStates.set(comp.id, { bits, byte, connected: anyConnected });
+            } else if (comp.kind === 'buzzer') {
+                const posKey = `${comp.id}:pos`;
+                const negKey = `${comp.id}:neg`;
+                const posVal = getPinValue(posKey);
+                const negVal = getPinValue(negKey);
+                const negWired = wireConnectedPins.has(negKey);
+                const negNet = nets[pinToNet.get(negKey)];
+                const negTrueGnd = Boolean(negWired && negVal === 0 && negNet && negNet.hasTrueGround);
+                const active = Boolean(posVal === 1 && negTrueGnd);
+                const reason = active ? 'sounding' : (posVal === 1 && !negTrueGnd ? 'open_neg' : 'silent');
+                buzzerStates.set(comp.id, { active, posVal, negVal, reason });
+            } else if (comp.kind === 'traffic_led') {
+                const gndKey = `${comp.id}:gnd`;
+                const gndVal = getPinValue(gndKey);
+                const gndWired = wireConnectedPins.has(gndKey);
+                const gndNet = nets[pinToNet.get(gndKey)];
+                const gndTrue = Boolean(gndWired && gndVal === 0 && gndNet && gndNet.hasTrueGround);
+                const gndOk = gndWired ? gndTrue : Boolean(doc.autoPower);
+                const r = Boolean(gndOk && getPinValue(`${comp.id}:R`) === 1);
+                const y = Boolean(gndOk && getPinValue(`${comp.id}:Y`) === 1);
+                const g = Boolean(gndOk && getPinValue(`${comp.id}:G`) === 1);
+                trafficStates.set(comp.id, { r, y, g, gndOk });
             }
         }
 
@@ -2086,6 +2234,11 @@
                     const litBits = bst.bits.filter(v => v === 1).length;
                     iccMa += litBits * 8.0;
                 }
+            } else if (comp.kind === 'buzzer') {
+                if (buzzerStates.get(comp.id)?.active) iccMa += 18.0;
+            } else if (comp.kind === 'traffic_led') {
+                const tst = trafficStates.get(comp.id);
+                if (tst) iccMa += ((tst.r ? 1 : 0) + (tst.y ? 1 : 0) + (tst.g ? 1 : 0)) * 12.0;
             }
         }
         if (anyShort) iccMa += 250.0;
@@ -2102,6 +2255,8 @@
             segStates,
             probeStates,
             barStates,
+            buzzerStates,
+            trafficStates,
             anyShort,
             anyReverse,
             telemetry: {
@@ -2133,7 +2288,9 @@
             const c = dedup[i + 1];
             const colX = Math.abs(a.x - b.x) < 1e-4 && Math.abs(b.x - c.x) < 1e-4;
             const colY = Math.abs(a.y - b.y) < 1e-4 && Math.abs(b.y - c.y) < 1e-4;
-            if (!colX && !colY) out.push(b);
+            const sameDirX = (b.x - a.x) * (c.x - b.x) >= -1e-4;
+            const sameDirY = (b.y - a.y) * (c.y - b.y) >= -1e-4;
+            if (!((colX && sameDirY) || (colY && sameDirX))) out.push(b);
         }
         out.push(dedup[dedup.length - 1]);
         return out;
@@ -2260,7 +2417,7 @@
             let hits = 0;
             for (let i = 1; i < full.length; i++) {
                 len += Math.hypot(full[i].x - full[i - 1].x, full[i].y - full[i - 1].y);
-                if (boxes.length && i > 1 && i < full.length - 1) {
+                if (boxes.length) {
                     hits += segmentHitsBoxes(full[i - 1], full[i], boxes);
                 }
             }
@@ -2893,6 +3050,41 @@
 
                 return doc;
             }
+        },
+        ic_proteus_button_traffic: {
+            title: 'Proteus Bench — Push Button + SPDT + NE555 + CD4017 + Traffic LEDs & Buzzer',
+            description: 'Flip the SPDT switch to pick Auto NE555 clock (Top) or Manual Momentary Push Button (Bottom), stepping a CD4017 across Red/Amber/Green Traffic LEDs and a Piezo Buzzer!',
+            build() {
+                const doc = blankICDoc();
+                doc.autoPower = true;
+                const vcc = createICComponent('vcc', -468, 36, { id: 'vcc1', label: '+5V' });
+                const btn = createICComponent('pushbutton', -378, 72, { id: 'btnStep', label: 'STEP' });
+                const ic555 = createICComponent('NE555', -378, -72, { id: 'u555' });
+                const spdt = createICComponent('spdt', -216, 0, { id: 'swMode', throwIndex: 0, label: 'AUTO/MAN', rotation: 180 });
+                const ic4017 = createICComponent('4017', 18, 0, { id: 'u4017' });
+                const tled = createICComponent('traffic_led', 270, -36, { id: 'sig1', label: 'TRAFFIC' });
+                const buz = createICComponent('buzzer', 270, 90, { id: 'buz1', label: 'ALERT' });
+                const gnd = createICComponent('gnd', 360, 126, { id: 'gnd1' });
+
+                doc.components.push(vcc, btn, ic555, spdt, ic4017, tled, buz, gnd);
+
+                // SPDT rotated 180 deg: t2 is top-left (-36,-18), t1 is bottom-left (-36,+18), com is right (+36,0)
+                connectICWire(doc, 'vcc1:pin', 'btnStep:in');
+                connectICWire(doc, 'u555:3', 'swMode:t2');
+                connectICWire(doc, 'btnStep:out', 'swMode:t1');
+                connectICWire(doc, 'swMode:com', 'u4017:14');
+
+                // Q0=Red, Q1=Amber, Q2=Green, Q3=Buzzer, Q4->Reset so it cycles cleanly R->Y->G->BEEP!
+                connectICWire(doc, 'u4017:3', 'sig1:R');
+                connectICWire(doc, 'u4017:2', 'sig1:Y');
+                connectICWire(doc, 'u4017:4', 'sig1:G');
+                connectICWire(doc, 'u4017:7', 'buz1:pos');
+                connectICWire(doc, 'u4017:10', 'u4017:15');
+                connectICWire(doc, 'sig1:gnd', 'gnd1:pin');
+                connectICWire(doc, 'buz1:neg', 'gnd1:pin');
+
+                return doc;
+            }
         }
     };
 
@@ -3489,7 +3681,7 @@
                         g.inputs.forEach((inPin, idx) => {
                             const pLoc = getDipPinLocal(inPin, pinCount);
                             const pinVal = evalData.pinValues.get(`${comp.id}:${inPin}`);
-                            const offsetSpan = numIn === 1 ? 0 : numIn === 2 ? 4.5 : 6.5;
+                            const offsetSpan = numIn === 1 ? 0 : numIn === 2 ? 4.5 : numIn <= 4 ? 6.8 : 8.5;
                             const targetY = gy + (numIn === 1 ? 0 : -offsetSpan + (idx / (numIn - 1)) * (offsetSpan * 2));
                             const targetX = gx - dir * 11 * scale;
                             const startY = pLoc.row === 'top' ? -halfH + 17 : halfH - 17;
@@ -3958,6 +4150,156 @@
                 ctx.textAlign = 'center';
                 ctx.textBaseline = 'middle';
                 ctx.fillText(comp.label || '8-BIT BUS', 4, 92);
+            } else if (comp.kind === 'pushbutton') {
+                ctx.strokeStyle = '#000000';
+                ctx.lineWidth = 2.1;
+                ctx.beginPath();
+                ctx.moveTo(-36, 0); ctx.lineTo(-14, 0);
+                ctx.moveTo(14, 0); ctx.lineTo(36, 0);
+                ctx.stroke();
+
+                roundedRect(ctx, -24, -18, 48, 36, 2);
+                ctx.fillStyle = '#ffffff';
+                ctx.fill();
+                ctx.lineWidth = 1.8;
+                ctx.stroke();
+
+                // Classic IEC normally-open momentary push button bridge symbol
+                ctx.beginPath();
+                ctx.moveTo(-14, -6); ctx.lineTo(14, -6);
+                ctx.moveTo(0, -6); ctx.lineTo(0, -14);
+                ctx.moveTo(-6, -14); ctx.lineTo(6, -14);
+                ctx.lineWidth = 2.0;
+                ctx.stroke();
+
+                ctx.fillStyle = '#000000';
+                ctx.beginPath();
+                ctx.arc(-14, 0, 2.6, 0, Math.PI * 2);
+                ctx.arc(14, 0, 2.6, 0, Math.PI * 2);
+                ctx.fill();
+
+                ctx.font = '700 9px "Inter", sans-serif';
+                ctx.textAlign = 'center';
+                ctx.textBaseline = 'middle';
+                ctx.fillText(comp.label || 'BTN', 0, 28);
+            } else if (comp.kind === 'spdt') {
+                roundedRect(ctx, -24, -24, 48, 48, 2);
+                ctx.fillStyle = '#ffffff';
+                ctx.fill();
+                ctx.lineWidth = 1.8;
+                ctx.strokeStyle = '#000000';
+                ctx.stroke();
+
+                ctx.beginPath();
+                ctx.moveTo(-36, 0); ctx.lineTo(-14, 0);
+                ctx.moveTo(14, -18); ctx.lineTo(36, -18);
+                ctx.moveTo(14, 18); ctx.lineTo(36, 18);
+                ctx.lineWidth = 2.1;
+                ctx.stroke();
+
+                // Neutral schematic SPDT blade
+                ctx.beginPath();
+                ctx.moveTo(-14, 0); ctx.lineTo(14, -15);
+                ctx.lineWidth = 2.3;
+                ctx.stroke();
+
+                ctx.fillStyle = '#000000';
+                for (const [cx, cy] of [[-14, 0], [14, -18], [14, 18]]) {
+                    ctx.beginPath();
+                    ctx.arc(cx, cy, 2.6, 0, Math.PI * 2);
+                    ctx.fill();
+                }
+
+                ctx.save();
+                ctx.translate(0, 34);
+                if (comp.rotation) ctx.rotate((-comp.rotation * Math.PI) / 180);
+                ctx.font = '700 9px "Inter", sans-serif';
+                ctx.textAlign = 'center';
+                ctx.textBaseline = 'middle';
+                ctx.fillText(comp.label || 'SPDT', 0, 0);
+                ctx.restore();
+            } else if (comp.kind === 'vcc') {
+                ctx.strokeStyle = '#000000';
+                ctx.lineWidth = 2.1;
+                ctx.beginPath();
+                ctx.moveTo(0, 18); ctx.lineTo(0, -4);
+                ctx.moveTo(-12, -4); ctx.lineTo(12, -4);
+                ctx.stroke();
+
+                ctx.fillStyle = '#000000';
+                ctx.font = '800 10px "JetBrains Mono", monospace';
+                ctx.textAlign = 'center';
+                ctx.textBaseline = 'middle';
+                ctx.fillText(comp.label || '+5V', 0, -14);
+            } else if (comp.kind === 'buzzer') {
+                ctx.strokeStyle = '#000000';
+                ctx.lineWidth = 2.1;
+                ctx.beginPath();
+                ctx.moveTo(-36, 0); ctx.lineTo(-18, 0);
+                ctx.moveTo(18, 0); ctx.lineTo(36, 0);
+                ctx.stroke();
+
+                ctx.beginPath();
+                ctx.arc(0, 0, 18, 0, Math.PI * 2);
+                ctx.fillStyle = '#ffffff';
+                ctx.fill();
+                ctx.lineWidth = 1.9;
+                ctx.stroke();
+
+                ctx.beginPath();
+                ctx.arc(0, 0, 9, 0, Math.PI * 2);
+                ctx.lineWidth = 1.2;
+                ctx.stroke();
+
+                ctx.fillStyle = '#000000';
+                ctx.font = '700 9px "JetBrains Mono", monospace';
+                ctx.textAlign = 'center';
+                ctx.textBaseline = 'middle';
+                ctx.fillText('+', -25, -8);
+                ctx.fillText('−', 25, -8);
+                ctx.font = '700 9px "Inter", sans-serif';
+                ctx.fillText(comp.label || 'BUZZER', 0, 29);
+            } else if (comp.kind === 'traffic_led') {
+                roundedRect(ctx, -22, -56, 44, 112, 3);
+                ctx.fillStyle = '#ffffff';
+                ctx.fill();
+                ctx.lineWidth = 1.9;
+                ctx.strokeStyle = '#000000';
+                ctx.stroke();
+
+                const lenses = [
+                    { y: -36, lbl: 'R' },
+                    { y: 0, lbl: 'Y' },
+                    { y: 36, lbl: 'G' }
+                ];
+                ctx.lineWidth = 2.0;
+                ctx.beginPath();
+                ctx.moveTo(0, 56); ctx.lineTo(0, 72);
+                ctx.stroke();
+
+                for (const l of lenses) {
+                    ctx.beginPath();
+                    ctx.moveTo(-36, l.y); ctx.lineTo(-22, l.y);
+                    ctx.stroke();
+
+                    ctx.beginPath();
+                    ctx.arc(2, l.y, 12, 0, Math.PI * 2);
+                    ctx.fillStyle = '#ffffff';
+                    ctx.fill();
+                    ctx.lineWidth = 1.5;
+                    ctx.stroke();
+
+                    ctx.fillStyle = '#000000';
+                    ctx.font = '700 8.5px "JetBrains Mono", monospace';
+                    ctx.textAlign = 'center';
+                    ctx.textBaseline = 'middle';
+                    ctx.fillText(l.lbl, 2, l.y + 0.5);
+                }
+
+                ctx.fillStyle = '#000000';
+                ctx.font = '700 8.5px "Inter", sans-serif';
+                ctx.textAlign = 'center';
+                ctx.fillText(comp.label || 'SIGNAL', 0, -66);
             }
 
             ctx.restore();
@@ -4593,12 +4935,302 @@
                 ctx.fillStyle = COLORS.muted;
                 ctx.font = '700 9px "JetBrains Mono", monospace';
                 ctx.fillText(comp.label || '8-BIT BUS', 4, 92);
+            } else if (comp.kind === 'pushbutton') {
+                // Realistic Tactile Momentary Push Button (NO · Hold to Close)
+                const pressed = Boolean(comp.pressed);
+                const outVal = evalData.pinValues.get(`${comp.id}:out`);
+                const light = isLightTheme();
+
+                // Metallic terminal leads
+                ctx.beginPath();
+                ctx.moveTo(-36, 0); ctx.lineTo(-22, 0);
+                ctx.moveTo(22, 0); ctx.lineTo(36, 0);
+                ctx.strokeStyle = pressed || outVal === 1 ? COLORS.cyan : COLORS.wire0;
+                ctx.lineWidth = 2.8;
+                ctx.stroke();
+
+                // Square machined tactile housing
+                roundedRect(ctx, -22, -20, 44, 40, 4);
+                ctx.fillStyle = light ? '#cbd5e1' : '#1e293b';
+                ctx.fill();
+                ctx.lineWidth = isSelected ? 2.5 : 1.8;
+                ctx.strokeStyle = isSelected ? COLORS.selected : pressed ? COLORS.cyan : COLORS.compStroke;
+                ctx.stroke();
+
+                // 4 corner metal mounting rivets
+                ctx.fillStyle = light ? '#64748b' : '#94a3b8';
+                for (const [rx, ry] of [[-16, -14], [16, -14], [-16, 14], [16, 14]]) {
+                    ctx.beginPath();
+                    ctx.arc(rx, ry, 2.2, 0, Math.PI * 2);
+                    ctx.fill();
+                }
+
+                // Recessed actuator collar
+                ctx.beginPath();
+                ctx.arc(0, 0, 13.5, 0, Math.PI * 2);
+                ctx.fillStyle = light ? '#94a3b8' : '#0f172a';
+                ctx.fill();
+
+                // Glossy tactile plunger dome (depresses & lights cyan/crimson when held)
+                const plungerR = pressed ? 9.6 : 11.2;
+                if (pressed) {
+                    ctx.save();
+                    ctx.beginPath();
+                    ctx.arc(0, 0, 17, 0, Math.PI * 2);
+                    ctx.fillStyle = 'rgba(61, 217, 255, 0.28)';
+                    ctx.fill();
+                    ctx.restore();
+                }
+                const btnGrad = ctx.createRadialGradient(-3, -3, 1.5, 0, 0, plungerR);
+                if (pressed) {
+                    btnGrad.addColorStop(0, '#7df0ff');
+                    btnGrad.addColorStop(1, '#0284c7');
+                } else {
+                    btnGrad.addColorStop(0, '#f87171');
+                    btnGrad.addColorStop(1, '#b91c1c');
+                }
+                ctx.beginPath();
+                ctx.arc(0, 0, plungerR, 0, Math.PI * 2);
+                ctx.fillStyle = btnGrad;
+                ctx.fill();
+                ctx.lineWidth = 1.3;
+                ctx.strokeStyle = pressed ? '#ffffff' : 'rgba(255,255,255,0.35)';
+                ctx.stroke();
+
+                // Label below
+                ctx.fillStyle = pressed ? COLORS.cyan : COLORS.muted;
+                ctx.font = '700 9px "Inter", sans-serif';
+                ctx.textAlign = 'center';
+                ctx.textBaseline = 'middle';
+                ctx.fillText(`${comp.label || 'BTN'}${pressed ? ' · HELD' : ''}`, 0, 29);
+            } else if (comp.kind === 'spdt') {
+                // Realistic Proteus SPDT Selector Switch (COM <-> T1 / T2)
+                const isB = Boolean(comp.throwIndex);
+                const comVal = evalData.pinValues.get(`${comp.id}:com`);
+                const t1Val = evalData.pinValues.get(`${comp.id}:t1`);
+                const t2Val = evalData.pinValues.get(`${comp.id}:t2`);
+
+                roundedRect(ctx, -24, -24, 48, 48, 3);
+                ctx.fillStyle = COLORS.compFill;
+                ctx.fill();
+                ctx.lineWidth = isSelected ? 2.4 : 1.7;
+                ctx.strokeStyle = isSelected ? COLORS.selected : COLORS.compStroke;
+                ctx.stroke();
+
+                // Terminal leads
+                ctx.lineWidth = 2.4;
+                ctx.beginPath();
+                ctx.moveTo(-36, 0); ctx.lineTo(-14, 0);
+                ctx.strokeStyle = comVal === 1 ? COLORS.cyan : COLORS.wire0;
+                ctx.stroke();
+
+                ctx.beginPath();
+                ctx.moveTo(14, -18); ctx.lineTo(36, -18);
+                ctx.strokeStyle = t1Val === 1 ? COLORS.cyan : COLORS.wire0;
+                ctx.stroke();
+
+                ctx.beginPath();
+                ctx.moveTo(14, 18); ctx.lineTo(36, 18);
+                ctx.strokeStyle = t2Val === 1 ? COLORS.cyan : COLORS.wire0;
+                ctx.stroke();
+
+                // Brass contact blade
+                ctx.beginPath();
+                ctx.moveTo(-14, 0);
+                ctx.lineTo(14, isB ? 18 : -18);
+                ctx.strokeStyle = comVal === 1 ? COLORS.cyan : COLORS.amber;
+                ctx.lineWidth = 3.2;
+                ctx.lineCap = 'round';
+                ctx.stroke();
+
+                // Contact rivets
+                ctx.fillStyle = COLORS.text;
+                for (const [cx, cy] of [[-14, 0], [14, -18], [14, 18]]) {
+                    ctx.beginPath();
+                    ctx.arc(cx, cy, 3.0, 0, Math.PI * 2);
+                    ctx.fill();
+                }
+
+                // Throw labels (keep upright when rotated)
+                ctx.font = '700 8px "JetBrains Mono", monospace';
+                ctx.textAlign = 'center';
+                ctx.textBaseline = 'middle';
+                for (const [lx, ly, txt, active] of [[2, -16, 'A', !isB], [2, 16, 'B', isB]]) {
+                    ctx.save();
+                    ctx.translate(lx, ly);
+                    if (comp.rotation) ctx.rotate((-comp.rotation * Math.PI) / 180);
+                    ctx.fillStyle = active ? COLORS.cyan : COLORS.muted;
+                    ctx.fillText(txt, 0, 0);
+                    ctx.restore();
+                }
+
+                ctx.save();
+                ctx.translate(0, 34);
+                if (comp.rotation) ctx.rotate((-comp.rotation * Math.PI) / 180);
+                ctx.fillStyle = COLORS.muted;
+                ctx.font = '700 9px "Inter", sans-serif';
+                ctx.fillText(`${comp.label || 'SPDT'}: ${isB ? 'B' : 'A'}`, 0, 0);
+                ctx.restore();
+            } else if (comp.kind === 'vcc') {
+                // Classic Proteus +5V VCC Rail Terminal
+                ctx.strokeStyle = isSelected ? COLORS.selected : COLORS.vcc;
+                ctx.lineWidth = 2.4;
+                ctx.beginPath();
+                ctx.moveTo(0, 18); ctx.lineTo(0, -4);
+                ctx.moveTo(-12, -4); ctx.lineTo(12, -4);
+                ctx.stroke();
+
+                ctx.fillStyle = COLORS.vcc;
+                ctx.beginPath();
+                ctx.moveTo(0, -11);
+                ctx.lineTo(-5, -4);
+                ctx.lineTo(5, -4);
+                ctx.closePath();
+                ctx.fill();
+
+                ctx.font = '800 9.5px "JetBrains Mono", monospace';
+                ctx.textAlign = 'center';
+                ctx.textBaseline = 'middle';
+                ctx.fillText(comp.label || '+5V', 0, -19);
+            } else if (comp.kind === 'buzzer') {
+                // Realistic Piezo Digital Buzzer / Sounder
+                const bst = evalData.buzzerStates ? evalData.buzzerStates.get(comp.id) : null;
+                const active = Boolean(bst && bst.active);
+
+                ctx.lineWidth = 2.4;
+                ctx.beginPath();
+                ctx.moveTo(-36, 0); ctx.lineTo(-19, 0);
+                ctx.strokeStyle = active ? COLORS.amber : bst?.posVal === 1 ? COLORS.cyan : COLORS.wire0;
+                ctx.stroke();
+
+                ctx.beginPath();
+                ctx.moveTo(19, 0); ctx.lineTo(36, 0);
+                ctx.strokeStyle = active ? COLORS.amber : bst?.negVal === 0 ? COLORS.wire0 : '#8fa0b5';
+                ctx.stroke();
+
+                // Animated acoustic wave arcs when sounding!
+                if (active) {
+                    ctx.save();
+                    ctx.strokeStyle = COLORS.amber;
+                    ctx.lineWidth = 1.8;
+                    for (const rad of [23, 28, 33]) {
+                        ctx.globalAlpha = rad === 23 ? 0.9 : rad === 28 ? 0.55 : 0.28;
+                        ctx.beginPath();
+                        ctx.arc(0, 0, rad, -0.75 * Math.PI, -0.25 * Math.PI);
+                        ctx.stroke();
+                    }
+                    ctx.restore();
+                }
+
+                // Matte piezo transducer housing
+                ctx.beginPath();
+                ctx.arc(0, 0, 19, 0, Math.PI * 2);
+                ctx.fillStyle = '#0f141e';
+                ctx.fill();
+                ctx.lineWidth = isSelected ? 2.5 : 1.9;
+                ctx.strokeStyle = isSelected ? COLORS.selected : active ? COLORS.amber : COLORS.compStroke;
+                ctx.stroke();
+
+                // Acoustic aperture & brass piezo element
+                ctx.beginPath();
+                ctx.arc(0, 0, 11, 0, Math.PI * 2);
+                ctx.strokeStyle = active ? 'rgba(246, 185, 68, 0.7)' : 'rgba(148, 163, 184, 0.35)';
+                ctx.lineWidth = 1.2;
+                ctx.stroke();
+
+                ctx.beginPath();
+                ctx.arc(0, 0, 4.5, 0, Math.PI * 2);
+                ctx.fillStyle = active ? COLORS.amber : '#b4904b';
+                ctx.fill();
+
+                ctx.font = '700 9px "JetBrains Mono", monospace';
+                ctx.textAlign = 'center';
+                ctx.textBaseline = 'middle';
+                ctx.fillStyle = '#ff9c95';
+                ctx.fillText('+', -26, -8);
+                ctx.fillStyle = '#9db2ce';
+                ctx.fillText('−', 26, -8);
+
+                ctx.fillStyle = active ? COLORS.amber : bst?.reason === 'open_neg' ? COLORS.amber : COLORS.muted;
+                ctx.font = '700 9px "Inter", sans-serif';
+                ctx.fillText(`${comp.label || 'BUZZER'}: ${active ? 'BEEP ♪' : bst?.reason === 'open_neg' ? 'NO GND' : 'OFF'}`, 0, 29);
+            } else if (comp.kind === 'traffic_led') {
+                // Realistic 3-LED Industrial Traffic / Status Signal Tower (R / Y / G)
+                const tst = evalData.trafficStates ? evalData.trafficStates.get(comp.id) : null;
+                const lenses = [
+                    { key: 'R', y: -36, on: Boolean(tst?.r), onCol: '#ff4d4f', dimCol: '#381316', lbl: 'R' },
+                    { key: 'Y', y: 0,   on: Boolean(tst?.y), onCol: '#fbbf24', dimCol: '#382b0c', lbl: 'Y' },
+                    { key: 'G', y: 36,  on: Boolean(tst?.g), onCol: '#22c55e', dimCol: '#0f2e1a', lbl: 'G' }
+                ];
+
+                // Bottom GND lead
+                ctx.beginPath();
+                ctx.moveTo(0, 56); ctx.lineTo(0, 72);
+                ctx.strokeStyle = tst?.gndOk ? COLORS.wire0 : '#8fa0b5';
+                ctx.lineWidth = 2.4;
+                ctx.stroke();
+
+                // Left input leads
+                for (const l of lenses) {
+                    const pinV = evalData.pinValues.get(`${comp.id}:${l.key}`);
+                    ctx.beginPath();
+                    ctx.moveTo(-36, l.y); ctx.lineTo(-22, l.y);
+                    ctx.strokeStyle = l.on ? l.onCol : pinV === 1 ? COLORS.cyan : COLORS.wire0;
+                    ctx.lineWidth = 2.4;
+                    ctx.stroke();
+                }
+
+                // Anodized dark signal tower body
+                roundedRect(ctx, -22, -56, 44, 112, 4);
+                ctx.fillStyle = '#0e131d';
+                ctx.fill();
+                ctx.lineWidth = isSelected ? 2.5 : 1.8;
+                ctx.strokeStyle = isSelected ? COLORS.selected : COLORS.compStroke;
+                ctx.stroke();
+
+                for (const l of lenses) {
+                    if (l.on) {
+                        const g = ctx.createRadialGradient(2, l.y, 2, 2, l.y, 24);
+                        g.addColorStop(0, l.onCol);
+                        g.addColorStop(0.5, l.onCol + '55');
+                        g.addColorStop(1, 'rgba(0,0,0,0)');
+                        ctx.fillStyle = g;
+                        ctx.beginPath();
+                        ctx.arc(2, l.y, 24, 0, Math.PI * 2);
+                        ctx.fill();
+                    }
+                    ctx.beginPath();
+                    ctx.arc(2, l.y, 12.5, 0, Math.PI * 2);
+                    ctx.fillStyle = l.on ? l.onCol : l.dimCol;
+                    ctx.fill();
+                    ctx.lineWidth = 1.4;
+                    ctx.strokeStyle = l.on ? '#ffffff' : '#475569';
+                    ctx.stroke();
+
+                    // Lens specular highlight
+                    ctx.beginPath();
+                    ctx.arc(-2, l.y - 4, 3.2, 0, Math.PI * 2);
+                    ctx.fillStyle = l.on ? 'rgba(255,255,255,0.68)' : 'rgba(255,255,255,0.12)';
+                    ctx.fill();
+
+                    ctx.fillStyle = l.on ? l.onCol : COLORS.muted;
+                    ctx.font = '700 7.5px "JetBrains Mono", monospace';
+                    ctx.textAlign = 'left';
+                    ctx.textBaseline = 'middle';
+                    ctx.fillText(l.lbl, -19, l.y);
+                }
+
+                ctx.fillStyle = COLORS.muted;
+                ctx.font = '700 8.5px "JetBrains Mono", monospace';
+                ctx.textAlign = 'center';
+                ctx.textBaseline = 'middle';
+                ctx.fillText(comp.label || 'SIGNAL', 0, -66);
             }
 
             ctx.restore();
         }
 
-        drawPinPad(pin, val, isHovered, isWireStart) {
+        drawPinPad(pin, val, isHovered, isWireStart, conflict = false) {
             const ctx = this.ctx;
             ctx.save();
             if (this.bw) {
@@ -4612,26 +5244,29 @@
                 ctx.restore();
                 return;
             }
-            ctx.beginPath();
-            const r = isHovered || isWireStart ? 5.6 : 4.0;
-            ctx.arc(pin.x, pin.y, r, 0, Math.PI * 2);
+            // Proteus-style crisp square logic state pin pad (HIGH = bright cyan, LOW = Proteus blue, Conflict = red, Open = slate)
+            const half = isHovered || isWireStart ? 5.2 : 3.8;
             ctx.fillStyle = isHovered || isWireStart
                 ? '#f6b944'
+                : conflict
+                ? '#ff5a52'
                 : val === 1
                 ? '#3dd9ff'
                 : val === 0
-                ? '#243247'
-                : '#141824';
-            ctx.fill();
-            ctx.lineWidth = 1.6;
+                ? '#2563eb'
+                : '#1e293b';
             ctx.strokeStyle = isHovered || isWireStart
                 ? '#ffffff'
+                : conflict
+                ? '#fecaca'
                 : val === 1
-                ? '#9beeff'
+                ? '#e0faff'
                 : val === 0
-                ? '#657e9f'
-                : '#424f63';
-            ctx.stroke();
+                ? '#93c5fd'
+                : '#64748b';
+            ctx.lineWidth = isHovered || isWireStart ? 1.8 : 1.3;
+            ctx.fillRect(pin.x - half, pin.y - half, half * 2, half * 2);
+            ctx.strokeRect(pin.x - half, pin.y - half, half * 2, half * 2);
             ctx.restore();
         }
 
@@ -4678,11 +5313,51 @@
                 }
             }
 
-            // Active wire drag preview
+            // Selected wire draggable joint handles
+            if (!this.bw && uiState.selected && uiState.selected.kind === 'wire') {
+                const selWire = doc.wires.find(w => w.id === uiState.selected.id);
+                if (selWire && selWire.waypoints && selWire.waypoints.length) {
+                    ctx.save();
+                    for (const pt of selWire.waypoints) {
+                        ctx.beginPath();
+                        ctx.arc(pt.x, pt.y, 7.5, 0, Math.PI * 2);
+                        ctx.fillStyle = 'rgba(246, 185, 68, 0.24)';
+                        ctx.fill();
+                        ctx.beginPath();
+                        ctx.arc(pt.x, pt.y, 4.2, 0, Math.PI * 2);
+                        ctx.fillStyle = '#ffffff';
+                        ctx.strokeStyle = COLORS.selected;
+                        ctx.lineWidth = 2;
+                        ctx.fill();
+                        ctx.stroke();
+                    }
+                    ctx.restore();
+                }
+            }
+
+            // Active wire drag preview (supports multi-bend click-on-space draft joints!)
             if (!this.bw && uiState.wireStartPin && uiState.cursorWorld) {
                 const endTarget = (uiState.hoverPinKey && evalData.pins.get(uiState.hoverPinKey)) || uiState.cursorWorld;
-                const previewPts = routeICWire(uiState.wireStartPin, endTarget, [], doc);
+                const draftJoints = uiState.wireDraftJoints || [];
+                const previewPts = routeICWire(uiState.wireStartPin, endTarget, draftJoints, doc);
                 this.drawWire(previewPts, { preview: true });
+                if (draftJoints.length) {
+                    ctx.save();
+                    for (const pt of draftJoints) {
+                        ctx.beginPath();
+                        ctx.arc(pt.x, pt.y, 7.2, 0, Math.PI * 2);
+                        ctx.fillStyle = 'rgba(61, 217, 255, 0.24)';
+                        ctx.fill();
+                        ctx.beginPath();
+                        ctx.arc(pt.x, pt.y, 3.8, 0, Math.PI * 2);
+                        ctx.fillStyle = '#ffffff';
+                        ctx.strokeStyle = COLORS.cyan;
+                        ctx.lineWidth = 2;
+                        ctx.fill();
+                        ctx.stroke();
+                    }
+                    ctx.restore();
+                }
             }
 
             // 2. Draw components
@@ -4710,9 +5385,10 @@
             // 3. Draw pin connection pads
             for (const [key, pin] of evalData.pins.entries()) {
                 const val = evalData.pinValues.get(key);
+                const conflict = evalData.pinConflicts.get(key);
                 const isHovered = !this.bw && uiState.hoverPinKey === key;
                 const isStart = !this.bw && uiState.wireStartPin && uiState.wireStartPin.key === key;
-                this.drawPinPad(pin, val, isHovered, isStart);
+                this.drawPinPad(pin, val, isHovered, isStart, conflict);
             }
 
             // 4. Hover pin tooltip on canvas
@@ -4820,6 +5496,7 @@
         let placementRotation = 0;
         let selected = null; // { kind: 'comp' | 'wire', id }
         let wireStartPin = null;
+        let wireDraftJoints = [];
         let hoverPinKey = null;
         let cursorWorld = null;
         let dragState = null;
@@ -4827,6 +5504,11 @@
         const activePointers = new Map();
         let evalData = evaluateICBench(currentDoc);
         let frameScheduled = false;
+
+        function clearWireDraft() {
+            wireStartPin = null;
+            wireDraftJoints = [];
+        }
 
         function scheduleRender() {
             if (frameScheduled) return;
@@ -4845,6 +5527,7 @@
                 renderer.render(currentDoc, evalData, {
                     selected,
                     wireStartPin,
+                    wireDraftJoints,
                     hoverPinKey,
                     cursorWorld,
                     ghostComp
@@ -4897,7 +5580,7 @@
 
         function setTool(nextTool) {
             tool = nextTool;
-            wireStartPin = null;
+            clearWireDraft();
             document.querySelectorAll('#icToolsNav button[data-ic-tool]').forEach(btn => {
                 btn.setAttribute('aria-pressed', String(btn.dataset.icTool === tool));
             });
@@ -4908,6 +5591,12 @@
                 setHint(`Click on the bench to place IC ${tool} (${sp.partNumber} · ${sp.pinCount || 14}-Pin DIP · Pin ${sp.vccPin || 14} = VCC, Pin ${sp.gndPin || 7} = GND).`);
             } else if (tool === 'battery') {
                 setHint('Click on the bench to place a 5V DC Battery (+5V and GND terminals · Press R to rotate).');
+            } else if (tool === 'vcc') {
+                setHint('Click on the bench to place a +5V VCC Power Rail terminal.');
+            } else if (tool === 'pushbutton') {
+                setHint('Click on the bench to place a Momentary Push Button (NO). Hold it down on the bench to close the contact!');
+            } else if (tool === 'spdt') {
+                setHint('Click on the bench to place an SPDT Selector Switch (COM ↔ Throw A / B · Press R to rotate).');
             } else if (tool === 'switch') {
                 setHint('Click on the bench to place a Toggle Switch (Press R to rotate). Click any placed switch to flip it ON/OFF.');
             } else if (tool === 'dip4') {
@@ -4922,14 +5611,18 @@
                 setHint('Click on the bench to place a 4-Bit Hex Keypad (0–F). Click + / − on the keypad to step B0–B3.');
             } else if (tool === 'logic_bar') {
                 setHint('Click on the bench to place an 8-Bit LED Bus Bar (D0–D7) with live hexadecimal readout.');
+            } else if (tool === 'buzzer') {
+                setHint('Click on the bench to place a Piezo Digital Buzzer (+5V → GND emits acoustic beep waves).');
+            } else if (tool === 'traffic_led') {
+                setHint('Click on the bench to place a 3-LED Traffic / Status Signal Stack (Red, Amber, Green + GND).');
             } else if (tool === 'resistor') {
                 setHint('Click on the bench to place a 220 Ω series resistor (Press R to rotate).');
             } else if (tool === 'lamp') {
                 setHint('Click on the bench to place an Indicator Lamp / LED (Press R to rotate).');
             } else if (tool === 'wire') {
-                setHint('Drag from any pin pad to another pin pad (or existing wire) to connect. Drag wire segments to adjust routing.');
+                setHint('Click any pin to start wiring, click empty space to add bend joints, click a target pin to connect (Backspace undoes bend, Esc cancels).');
             } else {
-                setHint('Click any Switch or DIP rocker to toggle, drag from any pin to wire, drag wire segments to reroute, or press R to rotate.');
+                setHint('Hold Push Buttons, click Switches/LOGICSTATE tiles, click pins + empty space to route bent wires, or press R to rotate.');
             }
             scheduleRender();
         }
@@ -5200,12 +5893,46 @@
             }, 180);
         }
 
+        function pulsePushButton(comp) {
+            if (!comp || comp.kind !== 'pushbutton') return;
+            if (comp._pressTimer) {
+                clearTimeout(comp._pressTimer);
+                comp._pressTimer = null;
+            }
+            comp.pressed = true;
+            recompute();
+            comp._pressTimer = setTimeout(() => {
+                comp._pressTimer = null;
+                const live = currentDoc.components.find(c => c.id === comp.id);
+                if (live && live.kind === 'pushbutton') {
+                    live.pressed = false;
+                    recompute();
+                }
+            }, 220);
+        }
+
         $('icToggleSelectedBtn')?.addEventListener('click', () => {
-            if (!selected || selected.kind !== 'comp') return;
+            if (!selected) return;
+            if (selected.kind === 'wire') {
+                const next = cloneICDoc(currentDoc);
+                const w = next.wires.find(x => x.id === selected.id);
+                if (w && w.waypoints && w.waypoints.length) {
+                    w.waypoints = [];
+                    commitDoc(next);
+                    setHint('Wire bends reset to obstacle-avoiding auto-route.');
+                }
+                return;
+            }
+            if (selected.kind !== 'comp') return;
             const comp = currentDoc.components.find(c => c.id === selected.id);
             if (!comp) return;
             if (comp.kind === 'switch') {
                 comp.closed = !comp.closed;
+                recompute();
+            } else if (comp.kind === 'pushbutton') {
+                pulsePushButton(comp);
+            } else if (comp.kind === 'spdt') {
+                comp.throwIndex = comp.throwIndex ? 0 : 1;
                 recompute();
             } else if (comp.kind === 'clock' || comp.kind === 'logic_state') {
                 comp.value = comp.value ? 0 : 1;
@@ -5278,11 +6005,17 @@
                     return;
                 }
                 card.hidden = false;
-                $('icInspectorTitle').textContent = 'Selected Bench Wire';
+                const bendCount = w.waypoints ? w.waypoints.length : 0;
+                $('icInspectorTitle').textContent = bendCount ? `Selected Bench Wire (${bendCount} joint${bendCount === 1 ? '' : 's'})` : 'Selected Bench Wire';
                 const v = evalData.pinValues.get(w.from);
-                $('icInspectorMeta').textContent = `Connects ${w.from} ↔ ${w.to} · Signal: ${v === 1 ? 'HIGH (+5V)' : v === 0 ? 'LOW (0V)' : 'OPEN'}. Drag any wire segment to reroute, or double-click the wire to reset routing.`;
+                $('icInspectorMeta').textContent = `Connects ${w.from} ↔ ${w.to} · Signal: ${v === 1 ? 'HIGH (+5V)' : v === 0 ? 'LOW (0V)' : 'OPEN'}. Drag any joint handle or wire segment to reroute.`;
                 $('icLampColorWrap').hidden = true;
-                $('icToggleSelectedBtn').hidden = true;
+                if (bendCount > 0) {
+                    $('icToggleSelectedBtn').hidden = false;
+                    $('icToggleSelectedBtn').textContent = '↺ Reset Wire Bends (Auto-Route)';
+                } else {
+                    $('icToggleSelectedBtn').hidden = true;
+                }
                 $('icPinTableWrap').hidden = true;
                 $('icDuplicateBtn').hidden = true;
                 if ($('icRotateBtn')) $('icRotateBtn').hidden = true;
@@ -5300,7 +6033,7 @@
             $('icDuplicateBtn').hidden = false;
             if ($('icRotateBtn')) $('icRotateBtn').hidden = false;
             $('icLampColorWrap').hidden = comp.kind !== 'lamp';
-            $('icToggleSelectedBtn').hidden = !['switch', 'clock', 'dip4', 'logic_state', 'pulser', 'hex_input'].includes(comp.kind);
+            $('icToggleSelectedBtn').hidden = !['switch', 'pushbutton', 'spdt', 'clock', 'dip4', 'logic_state', 'pulser', 'hex_input'].includes(comp.kind);
             $('icPinTableWrap').hidden = comp.kind !== 'ic';
 
             if (comp.kind === 'ic') {
@@ -5428,6 +6161,27 @@
                 const hexStr = bst?.connected ? `0x${bst.byte.toString(16).toUpperCase().padStart(2, '0')} (${bst.byte})` : 'Unconnected';
                 $('icInspectorTitle').textContent = `8-Bit LED Bus Bar (${hexStr})`;
                 $('icInspectorMeta').textContent = 'Monitors up to 8 digital lines D0–D7 simultaneously with individual LED bars and live hexadecimal bus value.';
+            } else if (comp.kind === 'pushbutton') {
+                $('icInspectorTitle').textContent = `Momentary Push Button (${comp.pressed ? 'PRESSED' : 'OPEN'})`;
+                $('icInspectorMeta').textContent = 'Normally-open tactile push button. Press and hold directly on the bench to close the contact, or press Space to pulse.';
+                $('icToggleSelectedBtn').textContent = 'Press & Pulse Button (NO)';
+            } else if (comp.kind === 'spdt') {
+                const isB = Boolean(comp.throwIndex);
+                $('icInspectorTitle').textContent = `SPDT Selector Switch (Throw ${isB ? 'B' : 'A'})`;
+                $('icInspectorMeta').textContent = 'Single-Pole Double-Throw selector switch. Connects Common (COM) to either Throw A (top) or Throw B (bottom).';
+                $('icToggleSelectedBtn').textContent = isB ? 'Flip Selector → Throw A' : 'Flip Selector → Throw B';
+            } else if (comp.kind === 'vcc') {
+                $('icInspectorTitle').textContent = '+5V VCC Power Rail Terminal';
+                $('icInspectorMeta').textContent = 'Supplies a strong regulated +5V (Logic 1) rail for IC VCC pins, switches, push buttons, and active-low tie-ups.';
+            } else if (comp.kind === 'buzzer') {
+                const bst = evalData.buzzerStates?.get(comp.id);
+                $('icInspectorTitle').textContent = `Piezo Digital Buzzer (${bst?.active ? 'SOUNDING ♪' : bst?.reason === 'open_neg' ? 'OFF · NO GND' : 'SILENT'})`;
+                $('icInspectorMeta').textContent = 'Activates with visual acoustic rings when (+) is driven HIGH (+5V) and (−) returns to 0V GND.';
+            } else if (comp.kind === 'traffic_led') {
+                const tst = evalData.trafficStates?.get(comp.id);
+                const activeList = [tst?.r ? 'RED' : null, tst?.y ? 'AMBER' : null, tst?.g ? 'GREEN' : null].filter(Boolean);
+                $('icInspectorTitle').textContent = `3-LED Signal Tower (${activeList.length ? activeList.join(' + ') : 'ALL OFF'})`;
+                $('icInspectorMeta').textContent = 'Three independent status LEDs (Red R, Amber Y, Green G) sharing a common cathode GND pin at the base.';
             }
         }
 
@@ -5511,8 +6265,12 @@
         function syncFooter() {
             const ics = currentDoc.components.filter(c => c.kind === 'ic');
             const poweredCount = ics.filter(c => evalData.icStates.get(c.id)?.powered).length;
-            const switches = currentDoc.components.filter(c => ['switch', 'dip4', 'logic_state', 'pulser', 'hex_input'].includes(c.kind));
-            const lampsLit = currentDoc.components.filter(c => c.kind === 'lamp' && evalData.lampStates.get(c.id)?.lit).length;
+            const switches = currentDoc.components.filter(c => ['switch', 'pushbutton', 'spdt', 'dip4', 'logic_state', 'pulser', 'hex_input'].includes(c.kind));
+            const lampsLit = currentDoc.components.filter(c => c.kind === 'lamp' && evalData.lampStates.get(c.id)?.lit).length
+                + currentDoc.components.filter(c => c.kind === 'traffic_led').reduce((acc, c) => {
+                    const t = evalData.trafficStates?.get(c.id);
+                    return acc + (t ? (t.r ? 1 : 0) + (t.y ? 1 : 0) + (t.g ? 1 : 0) : 0);
+                }, 0);
 
             $('icStatChips').textContent = String(ics.length);
             $('icStatPowered').textContent = `${poweredCount}/${ics.length}`;
@@ -5600,13 +6358,16 @@
             return null;
         }
 
-        const isPlacementTool = t => Boolean(IC_CATALOG[t] || ['battery', 'switch', 'dip4', 'probe', 'resistor', 'lamp', 'gnd', 'clock', 'seg7', 'logic_state', 'pulser', 'hex_input', 'logic_bar'].includes(t));
+        const isPlacementTool = t => Boolean(IC_CATALOG[t] || [
+            'battery', 'vcc', 'switch', 'pushbutton', 'spdt', 'dip4', 'probe', 'resistor', 'lamp',
+            'buzzer', 'traffic_led', 'gnd', 'clock', 'seg7', 'logic_state', 'pulser', 'hex_input', 'logic_bar'
+        ].includes(t));
 
         // Canvas Pointer Interactions
         canvas.addEventListener('pointerdown', e => {
             if (e.button !== 0 && e.pointerType === 'mouse') {
                 if (e.button === 2) {
-                    wireStartPin = null;
+                    clearWireDraft();
                     if (tool !== 'select') setTool('select');
                     scheduleRender();
                 }
@@ -5627,7 +6388,7 @@
                     panY: renderer.view.panY
                 };
                 dragState = null;
-                wireStartPin = null;
+                clearWireDraft();
                 scheduleRender();
                 return;
             }
@@ -5662,6 +6423,36 @@
                 return;
             }
 
+            // Check draggable joint handle on currently selected wire first (when not mid-wiring)
+            if (!wireStartPin && selected && selected.kind === 'wire') {
+                const selWire = currentDoc.wires.find(w => w.id === selected.id);
+                if (selWire && selWire.waypoints && selWire.waypoints.length) {
+                    const handleTol = (e.pointerType === 'touch' ? 18 : 11) / renderer.view.zoom;
+                    let hitIdx = -1;
+                    let bestD = handleTol;
+                    selWire.waypoints.forEach((pt, idx) => {
+                        const d = Math.hypot(worldPt.x - pt.x, worldPt.y - pt.y);
+                        if (d <= bestD) {
+                            bestD = d;
+                            hitIdx = idx;
+                        }
+                    });
+                    if (hitIdx !== -1) {
+                        dragState = {
+                            type: 'moveWireJoint',
+                            id: selWire.id,
+                            jointIndex: hitIdx,
+                            startClientX: e.clientX,
+                            startClientY: e.clientY,
+                            baseDoc: cloneICDoc(currentDoc),
+                            moved: false
+                        };
+                        scheduleRender();
+                        return;
+                    }
+                }
+            }
+
             // Check pin hit first (for wiring in both 'select' and 'wire' tools)
             const pinRadius = ((tool === 'wire' || wireStartPin)
                 ? (e.pointerType === 'touch' ? 24 : 16)
@@ -5671,57 +6462,87 @@
             if (hitPin) {
                 if (wireStartPin && wireStartPin.key !== hitPin.key) {
                     const next = cloneICDoc(currentDoc);
-                    if (connectICWire(next, wireStartPin.key, hitPin.key)) {
+                    if (connectICWire(next, wireStartPin.key, hitPin.key, [...wireDraftJoints])) {
                         commitDoc(next);
                     }
-                    wireStartPin = null;
+                    clearWireDraft();
                     recompute();
                     return;
                 }
                 wireStartPin = hitPin;
+                wireDraftJoints = [];
                 dragState = {
                     type: 'wireDrag',
                     startPin: hitPin,
                     startClientX: e.clientX,
                     startClientY: e.clientY
                 };
+                setHint('Click empty space to place bend joints, or click a target pin/wire to connect (Backspace undoes bend, Esc cancels).');
                 scheduleRender();
                 return;
             }
 
-            // If we already have a wireStartPin and clicked on an existing wire, branch from that wire (T-junction)!
             const hitW = findHitWire(worldPt, wireRadius);
-            if (wireStartPin && hitW) {
-                const targetKey = hitW.wire.from !== wireStartPin.key ? hitW.wire.from : hitW.wire.to;
-                if (targetKey && targetKey !== wireStartPin.key) {
-                    const next = cloneICDoc(currentDoc);
-                    const jPt = hitW.verticalSegment
-                        ? { x: hitW.segA.x, y: Math.round(worldPt.y / GRID) * GRID }
-                        : { x: Math.round(worldPt.x / GRID) * GRID, y: hitW.segA.y };
-                    if (connectICWire(next, wireStartPin.key, targetKey, [jPt])) {
-                        commitDoc(next);
+            const hitComp = findHitComponent(worldPt);
+
+            // If actively wiring: clicking an existing wire (with 0 joints) branches via T-junction; clicking empty space adds a bend joint!
+            if (wireStartPin) {
+                if (hitW && wireDraftJoints.length === 0) {
+                    const targetKey = hitW.wire.from !== wireStartPin.key ? hitW.wire.from : hitW.wire.to;
+                    if (targetKey && targetKey !== wireStartPin.key) {
+                        const next = cloneICDoc(currentDoc);
+                        const jPt = hitW.verticalSegment
+                            ? { x: hitW.segA.x, y: Math.round(worldPt.y / GRID) * GRID }
+                            : { x: Math.round(worldPt.x / GRID) * GRID, y: hitW.segA.y };
+                        if (connectICWire(next, wireStartPin.key, targetKey, [jPt])) {
+                            commitDoc(next);
+                        }
+                        clearWireDraft();
+                        recompute();
+                        return;
                     }
-                    wireStartPin = null;
-                    recompute();
+                }
+                if (!hitComp) {
+                    const snap = $('icSnapToggle')?.checked && !e.shiftKey;
+                    const joint = snapICPoint(worldPt, snap);
+                    const last = wireDraftJoints[wireDraftJoints.length - 1];
+                    if (!last || Math.hypot(joint.x - last.x, joint.y - last.y) >= 2) {
+                        wireDraftJoints.push({ x: joint.x, y: joint.y });
+                    }
+                    setHint(`Joint #${wireDraftJoints.length} placed · Click space to bend again, click a pin to connect, Backspace to undo bend, Esc/Right-click to cancel.`);
+                    scheduleRender();
                     return;
                 }
+                if (tool === 'wire' || wireDraftJoints.length > 0) {
+                    setHint('Click a pin pad to finish wiring, click empty space to bend around the component, or Esc/Right-click to cancel.');
+                    scheduleRender();
+                    return;
+                }
+                clearWireDraft();
             }
 
-            wireStartPin = null;
-
-            // Check component hit
-            const hitComp = findHitComponent(worldPt);
+            // Check component hit (with instant press-and-hold on Momentary Push Buttons!)
             if (hitComp) {
                 selected = { kind: 'comp', id: hitComp.id };
+                const heldButton = hitComp.kind === 'pushbutton';
+                if (heldButton) {
+                    hitComp.pressed = true;
+                    evalData = evaluateICBench(currentDoc);
+                }
                 dragState = {
                     type: 'moveComp',
                     id: hitComp.id,
+                    heldButton,
                     startClientX: e.clientX,
                     startClientY: e.clientY,
                     origPos: { ...hitComp.position },
                     baseDoc: cloneICDoc(currentDoc),
                     moved: false
                 };
+                if (heldButton) {
+                    const baseBtn = dragState.baseDoc.components.find(c => c.id === hitComp.id);
+                    if (baseBtn) baseBtn.pressed = false;
+                }
                 syncInspector();
                 scheduleRender();
                 return;
@@ -5817,7 +6638,7 @@
 
             if (dragState.type === 'moveComp') {
                 const distPx = Math.hypot(e.clientX - dragState.startClientX, e.clientY - dragState.startClientY);
-                if (distPx > 4) dragState.moved = true;
+                if (distPx > 6) dragState.moved = true;
                 if (!dragState.moved) return;
 
                 const dx = (e.clientX - dragState.startClientX) / renderer.view.zoom;
@@ -5826,8 +6647,24 @@
                 const nextPos = snapICPoint({ x: dragState.origPos.x + dx, y: dragState.origPos.y + dy }, snap);
                 const comp = currentDoc.components.find(c => c.id === dragState.id);
                 if (comp) {
+                    if (dragState.heldButton && comp.pressed) comp.pressed = false;
                     comp.position = nextPos;
                     evalData = evaluateICBench(currentDoc);
+                    scheduleRender();
+                }
+                return;
+            }
+
+            if (dragState.type === 'moveWireJoint') {
+                const distPx = Math.hypot(e.clientX - dragState.startClientX, e.clientY - dragState.startClientY);
+                if (distPx > 3) dragState.moved = true;
+                if (!dragState.moved) return;
+
+                const snap = $('icSnapToggle')?.checked && !e.shiftKey;
+                const snapped = snapICPoint(worldPt, snap);
+                const w = currentDoc.wires.find(x => x.id === dragState.id);
+                if (w && w.waypoints && dragState.jointIndex < w.waypoints.length) {
+                    w.waypoints[dragState.jointIndex] = { x: snapped.x, y: snapped.y };
                     scheduleRender();
                 }
                 return;
@@ -5871,9 +6708,9 @@
                 const endPin = findNearestPin(worldPt, pinRadius);
                 if (endPin && endPin.key !== action.startPin.key) {
                     const next = cloneICDoc(currentDoc);
-                    if (connectICWire(next, action.startPin.key, endPin.key)) {
+                    if (connectICWire(next, action.startPin.key, endPin.key, [...wireDraftJoints])) {
                         commitDoc(next);
-                        wireStartPin = null;
+                        clearWireDraft();
                         recompute();
                         return;
                     }
@@ -5887,17 +6724,26 @@
                         const jPt = hitW.verticalSegment
                             ? { x: hitW.segA.x, y: Math.round(worldPt.y / GRID) * GRID }
                             : { x: Math.round(worldPt.x / GRID) * GRID, y: hitW.segA.y };
-                        if (connectICWire(next, action.startPin.key, targetKey, [jPt])) {
+                        if (connectICWire(next, action.startPin.key, targetKey, [...wireDraftJoints, jPt])) {
                             commitDoc(next);
-                            wireStartPin = null;
+                            clearWireDraft();
                             recompute();
                             return;
                         }
                     }
                 }
+                // Dragging from a pin onto empty space drops Joint #1 so user can keep bending!
                 const distPx = Math.hypot(e.clientX - action.startClientX, e.clientY - action.startClientY);
-                if (distPx > 10) {
-                    wireStartPin = null;
+                if (distPx > 14) {
+                    const hitC = findHitComponent(worldPt);
+                    if (!hitC) {
+                        const snap = $('icSnapToggle')?.checked && !e.shiftKey;
+                        const joint = snapICPoint(worldPt, snap);
+                        wireDraftJoints.push({ x: joint.x, y: joint.y });
+                        setHint(`Joint #${wireDraftJoints.length} placed · Click space to bend again, click a pin to connect, Backspace to undo bend, Esc/Right-click to cancel.`);
+                    } else {
+                        clearWireDraft();
+                    }
                 }
                 scheduleRender();
                 return;
@@ -5905,13 +6751,21 @@
 
             if (action.type === 'moveComp') {
                 if (action.moved) {
+                    const comp = currentDoc.components.find(c => c.id === action.id);
+                    if (comp && comp.kind === 'pushbutton') comp.pressed = false;
                     autoConnectDroppedComponent(currentDoc, action.id);
                     const movedDoc = cloneICDoc(currentDoc);
                     currentDoc = action.baseDoc;
                     commitDoc(movedDoc);
                 } else {
                     const comp = currentDoc.components.find(c => c.id === action.id);
-                    if (comp && comp.kind === 'switch') {
+                    if (comp && comp.kind === 'pushbutton') {
+                        comp.pressed = false;
+                        recompute();
+                    } else if (comp && comp.kind === 'spdt') {
+                        comp.throwIndex = comp.throwIndex ? 0 : 1;
+                        recompute();
+                    } else if (comp && comp.kind === 'switch') {
                         comp.closed = !comp.closed;
                         recompute();
                     } else if (comp && comp.kind === 'clock') {
@@ -5946,7 +6800,7 @@
                 return;
             }
 
-            if (action.type === 'moveWire') {
+            if (action.type === 'moveWire' || action.type === 'moveWireJoint') {
                 if (action.moved) {
                     const movedDoc = cloneICDoc(currentDoc);
                     currentDoc = action.baseDoc;
@@ -6086,6 +6940,19 @@
                 recompute();
                 return;
             }
+            if (e.key === 'Backspace' && wireStartPin) {
+                e.preventDefault();
+                if (wireDraftJoints.length > 0) {
+                    wireDraftJoints.pop();
+                    setHint(wireDraftJoints.length
+                        ? `Undid bend (${wireDraftJoints.length} joint${wireDraftJoints.length === 1 ? '' : 's'} left) · Click space to bend or click a pin to connect.`
+                        : 'All bend joints cleared · Click space to bend or click a pin to connect (Esc cancels).');
+                } else {
+                    clearWireDraft();
+                }
+                scheduleRender();
+                return;
+            }
             if (e.key === 'Delete' || e.key === 'Backspace') {
                 if (selected) {
                     e.preventDefault();
@@ -6094,7 +6961,7 @@
                 return;
             }
             if (e.key === 'Escape') {
-                wireStartPin = null;
+                clearWireDraft();
                 if (tool !== 'select') setTool('select');
                 scheduleRender();
                 return;
@@ -6189,6 +7056,9 @@
                         if (show) anyVisible = true;
                     });
                     sec.style.display = anyVisible ? '' : 'none';
+                    if (sec.tagName === 'DETAILS' && q && anyVisible) {
+                        sec.open = true;
+                    }
                 });
             });
         }
