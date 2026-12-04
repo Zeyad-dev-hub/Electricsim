@@ -28,15 +28,15 @@
             subLabel: 'Half Adder',
             category: 'arithmetic',
             accent: '#38bdf8',
-            w: 108,
-            h: 80,
+            w: 88,
+            h: 124,
             inputs: [
-                { pin: 'in0', label: 'A', y: -18 },
-                { pin: 'in1', label: 'B', y: 18 }
+                { pin: 'in0', label: 'A', y: -24 },
+                { pin: 'in1', label: 'B', y: 24 }
             ],
             outputs: [
-                { pin: 'out', label: 'S', y: -18 },
-                { pin: 'out1', label: 'C', y: 18 }
+                { pin: 'out', label: 'S', y: -24 },
+                { pin: 'out1', label: 'C', y: 24 }
             ]
         },
         FA: {
@@ -45,16 +45,16 @@
             subLabel: 'Full Adder',
             category: 'arithmetic',
             accent: '#0ea5e9',
-            w: 112,
-            h: 96,
+            w: 92,
+            h: 144,
             inputs: [
-                { pin: 'in0', label: 'A', y: -24 },
+                { pin: 'in0', label: 'A', y: -36 },
                 { pin: 'in1', label: 'B', y: 0 },
-                { pin: 'in2', label: 'Cin', y: 24 }
+                { pin: 'in2', label: 'Cin', y: 36 }
             ],
             outputs: [
-                { pin: 'out', label: 'S', y: -18 },
-                { pin: 'out1', label: 'Cout', y: 18 }
+                { pin: 'out', label: 'S', y: -24 },
+                { pin: 'out1', label: 'Cout', y: 24 }
             ]
         },
         MUX2: {
@@ -64,11 +64,11 @@
             category: 'plexer',
             shape: 'mux',
             accent: '#a855f7',
-            w: 112,
-            h: 100,
+            w: 72,
+            h: 124,
             inputs: [
-                { pin: 'in0', label: 'D0', y: -20 },
-                { pin: 'in1', label: 'D1', y: 20 },
+                { pin: 'in0', label: 'D0', y: -28 },
+                { pin: 'in1', label: 'D1', y: 28 },
                 { pin: 'in2', label: 'S', side: 'bottom', x: 0 }
             ],
             outputs: [
@@ -82,15 +82,15 @@
             category: 'plexer',
             shape: 'mux',
             accent: '#9333ea',
-            w: 124,
-            h: 148,
+            w: 84,
+            h: 180,
             inputs: [
-                { pin: 'in0', label: 'D0', y: -42 },
-                { pin: 'in1', label: 'D1', y: -14 },
-                { pin: 'in2', label: 'D2', y: 14 },
-                { pin: 'in3', label: 'D3', y: 42 },
-                { pin: 'in4', label: 'S1', side: 'bottom', x: -16 },
-                { pin: 'in5', label: 'S0', side: 'bottom', x: 16 }
+                { pin: 'in0', label: 'D0', y: -54 },
+                { pin: 'in1', label: 'D1', y: -18 },
+                { pin: 'in2', label: 'D2', y: 18 },
+                { pin: 'in3', label: 'D3', y: 54 },
+                { pin: 'in4', label: 'S1', side: 'bottom', x: -12 },
+                { pin: 'in5', label: 'S0', side: 'bottom', x: 12 }
             ],
             outputs: [
                 { pin: 'out', label: 'Y', y: 0 }
@@ -103,18 +103,18 @@
             category: 'plexer',
             shape: 'demux',
             accent: '#c026d3',
-            w: 124,
-            h: 148,
+            w: 84,
+            h: 180,
             inputs: [
                 { pin: 'in0', label: 'D', y: 0 },
-                { pin: 'in1', label: 'S1', side: 'bottom', x: -16 },
-                { pin: 'in2', label: 'S0', side: 'bottom', x: 16 }
+                { pin: 'in1', label: 'S1', side: 'bottom', x: -12 },
+                { pin: 'in2', label: 'S0', side: 'bottom', x: 12 }
             ],
             outputs: [
-                { pin: 'out',  label: 'Y0', y: -42 },
-                { pin: 'out1', label: 'Y1', y: -14 },
-                { pin: 'out2', label: 'Y2', y: 14 },
-                { pin: 'out3', label: 'Y3', y: 42 }
+                { pin: 'out',  label: 'Y0', y: -54 },
+                { pin: 'out1', label: 'Y1', y: -18 },
+                { pin: 'out2', label: 'Y2', y: 18 },
+                { pin: 'out3', label: 'Y3', y: 54 }
             ]
         },
         ENC42: {
@@ -123,18 +123,18 @@
             subLabel: 'Priority Enc',
             category: 'plexer',
             accent: '#ec4899',
-            w: 118,
-            h: 116,
+            w: 92,
+            h: 164,
             inputs: [
-                { pin: 'in0', label: 'D0', y: -36 },
-                { pin: 'in1', label: 'D1', y: -12 },
-                { pin: 'in2', label: 'D2', y: 12 },
-                { pin: 'in3', label: 'D3', y: 36 }
+                { pin: 'in0', label: 'D0', y: -48 },
+                { pin: 'in1', label: 'D1', y: -16 },
+                { pin: 'in2', label: 'D2', y: 16 },
+                { pin: 'in3', label: 'D3', y: 48 }
             ],
             outputs: [
-                { pin: 'out', label: 'Y1', y: -24 },
+                { pin: 'out', label: 'Y1', y: -32 },
                 { pin: 'out1', label: 'Y0', y: 0 },
-                { pin: 'out2', label: 'V', y: 24 }
+                { pin: 'out2', label: 'V', y: 32 }
             ]
         },
         DEC24: {
@@ -143,17 +143,17 @@
             subLabel: '2:4 Decoder',
             category: 'plexer',
             accent: '#6366f1',
-            w: 118,
-            h: 116,
+            w: 92,
+            h: 164,
             inputs: [
-                { pin: 'in0', label: 'A1', y: -18 },
-                { pin: 'in1', label: 'A0', y: 18 }
+                { pin: 'in0', label: 'A1', y: -24 },
+                { pin: 'in1', label: 'A0', y: 24 }
             ],
             outputs: [
-                { pin: 'out', label: 'Y0', y: -36 },
-                { pin: 'out1', label: 'Y1', y: -12 },
-                { pin: 'out2', label: 'Y2', y: 12 },
-                { pin: 'out3', label: 'Y3', y: 36 }
+                { pin: 'out', label: 'Y0', y: -48 },
+                { pin: 'out1', label: 'Y1', y: -16 },
+                { pin: 'out2', label: 'Y2', y: 16 },
+                { pin: 'out3', label: 'Y3', y: 48 }
             ]
         },
         COMP2: {
@@ -162,52 +162,52 @@
             subLabel: 'Magnitude',
             category: 'arithmetic',
             accent: '#14b8a6',
-            w: 114,
-            h: 96,
+            w: 96,
+            h: 148,
             inputs: [
-                { pin: 'in0', label: 'A', y: -18 },
-                { pin: 'in1', label: 'B', y: 18 }
+                { pin: 'in0', label: 'A', y: -24 },
+                { pin: 'in1', label: 'B', y: 24 }
             ],
             outputs: [
-                { pin: 'out', label: 'A>B', y: -24 },
+                { pin: 'out', label: 'A>B', y: -32 },
                 { pin: 'out1', label: 'A=B', y: 0 },
-                { pin: 'out2', label: 'A<B', y: 24 }
+                { pin: 'out2', label: 'A<B', y: 32 }
             ]
         },
         SR_LATCH: {
             type: 'SR_LATCH',
-            label: 'SR Latch',
-            subLabel: 'Bistable NOR',
+            label: 'SR',
+            subLabel: 'SR Latch',
             category: 'sequential',
             accent: '#f59e0b',
-            w: 114,
-            h: 88,
+            w: 84,
+            h: 124,
             stateful: true,
             inputs: [
-                { pin: 'in0', label: 'S', y: -18 },
-                { pin: 'in1', label: 'R', y: 18 }
+                { pin: 'in0', label: 'S', y: -24 },
+                { pin: 'in1', label: 'R', y: 24 }
             ],
             outputs: [
-                { pin: 'out', label: 'Q', y: -18 },
-                { pin: 'out1', label: "Q'", y: 18 }
+                { pin: 'out', label: 'Q', y: -24 },
+                { pin: 'out1', label: "Q'", y: 24 }
             ]
         },
         D_LATCH: {
             type: 'D_LATCH',
-            label: 'D Latch',
+            label: 'D-LATCH',
             subLabel: 'Gated Memory',
             category: 'sequential',
             accent: '#10b981',
-            w: 114,
-            h: 88,
+            w: 84,
+            h: 124,
             stateful: true,
             inputs: [
-                { pin: 'in0', label: 'D', y: -18 },
-                { pin: 'in1', label: 'EN', y: 18 }
+                { pin: 'in0', label: 'D', y: -24 },
+                { pin: 'in1', label: 'EN', y: 24 }
             ],
             outputs: [
-                { pin: 'out', label: 'Q', y: -18 },
-                { pin: 'out1', label: "Q'", y: 18, activeLow: true }
+                { pin: 'out', label: 'Q', y: -24 },
+                { pin: 'out1', label: "Q'", y: 24, activeLow: true }
             ]
         },
         CLOCK: {
@@ -216,7 +216,7 @@
             subLabel: 'Clock Gen',
             category: 'sequential',
             accent: '#38bdf8',
-            w: 104,
+            w: 92,
             h: 72,
             stateful: true,
             sourceBlock: true,
@@ -231,18 +231,18 @@
             subLabel: 'Edge SR',
             category: 'sequential',
             accent: '#f59e0b',
-            w: 116,
-            h: 108,
+            w: 88,
+            h: 136,
             stateful: true,
             clocked: true,
             inputs: [
-                { pin: 'in0', label: 'S', y: -26 },
+                { pin: 'in0', label: 'S', y: -32 },
                 { pin: 'in1', label: 'CLK', y: 0, clock: true },
-                { pin: 'in2', label: 'R', y: 26 }
+                { pin: 'in2', label: 'R', y: 32 }
             ],
             outputs: [
-                { pin: 'out', label: 'Q', y: -22 },
-                { pin: 'out1', label: "Q'", y: 22, activeLow: true }
+                { pin: 'out', label: 'Q', y: -28 },
+                { pin: 'out1', label: "Q'", y: 28, activeLow: true }
             ]
         },
         D_FF: {
@@ -251,18 +251,18 @@
             subLabel: 'Pos-Edge D',
             category: 'sequential',
             accent: '#10b981',
-            w: 116,
-            h: 108,
+            w: 88,
+            h: 136,
             stateful: true,
             clocked: true,
             inputs: [
-                { pin: 'in0', label: 'D', y: -22 },
-                { pin: 'in1', label: 'CLK', y: 22, clock: true },
+                { pin: 'in0', label: 'D', y: -28 },
+                { pin: 'in1', label: 'CLK', y: 28, clock: true },
                 { pin: 'in2', label: "CLR'", side: 'bottom', x: 0, activeLow: true, optional: true, defaultVal: 1 }
             ],
             outputs: [
-                { pin: 'out', label: 'Q', y: -22 },
-                { pin: 'out1', label: "Q'", y: 22, activeLow: true }
+                { pin: 'out', label: 'Q', y: -28 },
+                { pin: 'out1', label: "Q'", y: 28, activeLow: true }
             ]
         },
         JK_FF: {
@@ -271,19 +271,19 @@
             subLabel: 'Pos-Edge JK',
             category: 'sequential',
             accent: '#06b6d4',
-            w: 118,
-            h: 116,
+            w: 88,
+            h: 144,
             stateful: true,
             clocked: true,
             inputs: [
-                { pin: 'in0', label: 'J', y: -28 },
+                { pin: 'in0', label: 'J', y: -36 },
                 { pin: 'in1', label: 'CLK', y: 0, clock: true },
-                { pin: 'in2', label: 'K', y: 28 },
+                { pin: 'in2', label: 'K', y: 36 },
                 { pin: 'in3', label: "CLR'", side: 'bottom', x: 0, activeLow: true, optional: true, defaultVal: 1 }
             ],
             outputs: [
-                { pin: 'out', label: 'Q', y: -22 },
-                { pin: 'out1', label: "Q'", y: 22, activeLow: true }
+                { pin: 'out', label: 'Q', y: -28 },
+                { pin: 'out1', label: "Q'", y: 28, activeLow: true }
             ]
         },
         T_FF: {
@@ -292,90 +292,90 @@
             subLabel: 'Toggle FF',
             category: 'sequential',
             accent: '#8b5cf6',
-            w: 116,
-            h: 108,
+            w: 88,
+            h: 136,
             stateful: true,
             clocked: true,
             inputs: [
-                { pin: 'in0', label: 'T', y: -22 },
-                { pin: 'in1', label: 'CLK', y: 22, clock: true },
+                { pin: 'in0', label: 'T', y: -28 },
+                { pin: 'in1', label: 'CLK', y: 28, clock: true },
                 { pin: 'in2', label: "CLR'", side: 'bottom', x: 0, activeLow: true, optional: true, defaultVal: 1 }
             ],
             outputs: [
-                { pin: 'out', label: 'Q', y: -22 },
-                { pin: 'out1', label: "Q'", y: 22, activeLow: true }
+                { pin: 'out', label: 'Q', y: -28 },
+                { pin: 'out1', label: "Q'", y: 28, activeLow: true }
             ]
         },
         CNT4: {
             type: 'CNT4',
-            label: 'CNT 4-BIT',
+            label: 'CNT 4B',
             subLabel: 'Up/Dn Counter',
             category: 'sequential',
             accent: '#3b82f6',
-            w: 136,
-            h: 152,
+            w: 108,
+            h: 184,
             stateful: true,
             clocked: true,
             inputs: [
-                { pin: 'in0', label: 'CLK', y: -36, clock: true },
-                { pin: 'in1', label: 'EN',  y: -12, optional: true, defaultVal: 1 },
-                { pin: 'in2', label: 'UP',  y: 12,  optional: true, defaultVal: 1 },
-                { pin: 'in3', label: "CLR'", y: 36, activeLow: true, optional: true, defaultVal: 1 }
+                { pin: 'in0', label: 'CLK', y: -48, clock: true },
+                { pin: 'in1', label: 'EN',  y: -16, optional: true, defaultVal: 1 },
+                { pin: 'in2', label: 'UP',  y: 16,  optional: true, defaultVal: 1 },
+                { pin: 'in3', label: "CLR'", y: 48, activeLow: true, optional: true, defaultVal: 1 }
             ],
             outputs: [
-                { pin: 'out',  label: 'Q0',  y: -44 },
-                { pin: 'out1', label: 'Q1',  y: -22 },
+                { pin: 'out',  label: 'Q0',  y: -56 },
+                { pin: 'out1', label: 'Q1',  y: -28 },
                 { pin: 'out2', label: 'Q2',  y: 0 },
-                { pin: 'out3', label: 'Q3',  y: 22 },
-                { pin: 'out4', label: 'RCO', y: 44 }
+                { pin: 'out3', label: 'Q3',  y: 28 },
+                { pin: 'out4', label: 'RCO', y: 56 }
             ]
         },
         REG4: {
             type: 'REG4',
-            label: 'REG 4-BIT',
+            label: 'REG 4B',
             subLabel: 'Parallel Reg',
             category: 'sequential',
             accent: '#0ea5e9',
-            w: 136,
-            h: 156,
+            w: 108,
+            h: 188,
             stateful: true,
             clocked: true,
             inputs: [
-                { pin: 'in0', label: 'D0', y: -44 },
-                { pin: 'in1', label: 'D1', y: -22 },
+                { pin: 'in0', label: 'D0', y: -56 },
+                { pin: 'in1', label: 'D1', y: -28 },
                 { pin: 'in2', label: 'D2', y: 0 },
-                { pin: 'in3', label: 'D3', y: 22 },
-                { pin: 'in4', label: 'CLK', y: 44, clock: true },
-                { pin: 'in5', label: 'LD', side: 'bottom', x: -18, optional: true, defaultVal: 1 },
-                { pin: 'in6', label: "CLR'", side: 'bottom', x: 18, activeLow: true, optional: true, defaultVal: 1 }
+                { pin: 'in3', label: 'D3', y: 28 },
+                { pin: 'in4', label: 'CLK', y: 56, clock: true },
+                { pin: 'in5', label: 'LD', side: 'bottom', x: -16, optional: true, defaultVal: 1 },
+                { pin: 'in6', label: "CLR'", side: 'bottom', x: 16, activeLow: true, optional: true, defaultVal: 1 }
             ],
             outputs: [
-                { pin: 'out',  label: 'Q0', y: -36 },
-                { pin: 'out1', label: 'Q1', y: -12 },
-                { pin: 'out2', label: 'Q2', y: 12 },
-                { pin: 'out3', label: 'Q3', y: 36 }
+                { pin: 'out',  label: 'Q0', y: -48 },
+                { pin: 'out1', label: 'Q1', y: -16 },
+                { pin: 'out2', label: 'Q2', y: 16 },
+                { pin: 'out3', label: 'Q3', y: 48 }
             ]
         },
         SREG4: {
             type: 'SREG4',
-            label: 'SIPO 4-BIT',
+            label: 'SIPO 4B',
             subLabel: 'Shift Reg',
             category: 'sequential',
             accent: '#ec4899',
-            w: 136,
-            h: 140,
+            w: 108,
+            h: 168,
             stateful: true,
             clocked: true,
             inputs: [
-                { pin: 'in0', label: 'SI',  y: -26 },
+                { pin: 'in0', label: 'SI',  y: -36 },
                 { pin: 'in1', label: 'CLK', y: 0, clock: true },
-                { pin: 'in2', label: "CLR'", y: 26, activeLow: true, optional: true, defaultVal: 1 }
+                { pin: 'in2', label: "CLR'", y: 36, activeLow: true, optional: true, defaultVal: 1 }
             ],
             outputs: [
-                { pin: 'out',  label: 'Q0', y: -36 },
-                { pin: 'out1', label: 'Q1', y: -12 },
-                { pin: 'out2', label: 'Q2', y: 12 },
-                { pin: 'out3', label: 'Q3', y: 36 }
+                { pin: 'out',  label: 'Q0', y: -48 },
+                { pin: 'out1', label: 'Q1', y: -16 },
+                { pin: 'out2', label: 'Q2', y: 16 },
+                { pin: 'out3', label: 'Q3', y: 48 }
             ]
         }
     };

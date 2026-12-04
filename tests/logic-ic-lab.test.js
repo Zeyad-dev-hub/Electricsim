@@ -1069,6 +1069,181 @@ check('6.4: Dark/Light theme toggle & Proteus/Sequential controls exist in logic
     }
 });
 
+check('6.5: Logic Lab wire router — ZERO wire-through-component intersections across ALL presets', () => {
+    const L = require('../js/logic-model.js');
+    require('../js/logic-editor.js');
+    require('../js/logic-presets.js');
+    const presetIds = Object.keys(L.PRESETS);
+    assert.ok(presetIds.length >= 10, 'Logic Lab should have presets');
+    for (const id of presetIds) {
+        const doc = L.makePreset(id);
+        const pins = L.allPins(doc);
+        const geom = L.computeAllWireGeometry(doc, pins);
+        const boxes = L.collectBoxes(doc, new Set(), 0);
+        for (const w of doc.wires) {
+            const route = geom.routes.get(w.id);
+            assert.ok(route && route.length >= 2, `Preset ${id} wire ${w.id} must have a valid route`);
+            const hits = L.pathHitsBoxes(route, boxes);
+            assert.equal(hits, 0, `Preset ${id} wire ${w.id} (${w.from.nodeId}:${w.from.pin} -> ${w.to.nodeId}:${w.to.pin}) must NOT pass through any component (hits=${hits})`);
+        }
+    }
+});
+
+check('6.6: Logic Lab wire router — obstacle-avoidance stress tests & multi-bend custom joints', () => {
+    const L = require('../js/logic-model.js');
+    require('../js/logic-editor.js');
+
+    // A) Direct obstacle placed straight between Input A and Output F
+    {
+        const doc = L.blank();
+        const a = L.createInput(doc, -240, 0); a.value = 1;
+        const blocker1 = L.createGate('AND', -40, 0, 2);
+        const blocker2 = L.createGate('DEC24', 100, 0, 2);
+        const f = L.createOutput(doc, 280, 0);
+        doc.inputs.push(a);
+        doc.gates.push(blocker1, blocker2);
+        doc.outputs.push(f);
+        L.connectWire(doc, { nodeId: a.id, pin: 'out' }, { nodeId: f.id, pin: 'in0' });
+
+        const pins = L.allPins(doc);
+        const geom = L.computeAllWireGeometry(doc, pins);
+        const route = geom.routes.get(doc.wires[0].id);
+        const boxes = L.collectBoxes(doc, new Set(), 0);
+        assert.equal(L.pathHitsBoxes(route, boxes), 0, 'Wire must route cleanly around multiple inline blocking components');
+    }
+
+    // B) Backward feedback loop around intermediate gates
+    {
+        const doc = L.blank();
+        const g1 = L.createGate('XOR', -160, 0, 2);
+        const g2 = L.createGate('AND', 0, 0, 2);
+        const g3 = L.createGate('OR', 160, 0, 2);
+        doc.gates.push(g1, g2, g3);
+        L.connectWire(doc, { nodeId: g1.id, pin: 'out' }, { nodeId: g2.id, pin: 'in0' });
+        L.connectWire(doc, { nodeId: g2.id, pin: 'out' }, { nodeId: g3.id, pin: 'in0' });
+        L.connectWire(doc, { nodeId: g3.id, pin: 'out' }, { nodeId: g1.id, pin: 'in1' });
+
+        const pins = L.allPins(doc);
+        const geom = L.computeAllWireGeometry(doc, pins);
+        const boxes = L.collectBoxes(doc, new Set(), 0);
+        for (const w of doc.wires) {
+            assert.equal(L.pathHitsBoxes(geom.routes.get(w.id), boxes), 0, 'Feedback wire must loop around all gates with 0 collisions');
+        }
+    }
+
+    // C) MUX4 bottom selector pins routed around obstacle underneath
+    {
+        const doc = L.blank();
+        const s1 = L.createInput(doc, -240, 120);
+        const blocker = L.createGate('NOT', -100, 120, 1);
+        const mux = L.createGate('MUX4', 40, 0, 6);
+        doc.inputs.push(s1);
+        doc.gates.push(blocker, mux);
+        L.connectWire(doc, { nodeId: s1.id, pin: 'out' }, { nodeId: mux.id, pin: 'in4' });
+
+        const pins = L.allPins(doc);
+        const geom = L.computeAllWireGeometry(doc, pins);
+        const boxes = L.collectBoxes(doc, new Set(), 0);
+        assert.equal(L.pathHitsBoxes(geom.routes.get(doc.wires[0].id), boxes), 0, 'Bottom MUX selector wire must avoid obstacle and MUX body');
+    }
+
+    // D) Custom multi-bend waypoints (click-on-space joints) preserved cleanly in wireRoute & previewWireRoute
+    {
+        const doc = L.blank();
+        const a = L.createInput(doc, -200, 0);
+        const f = L.createOutput(doc, 200, 0);
+        doc.inputs.push(a);
+        doc.outputs.push(f);
+        const joints = [
+            { x: -100, y: -80 },
+            { x: 0, y: -80 },
+            { x: 0, y: 96 },
+            { x: 100, y: 96 }
+        ];
+        L.connectWire(doc, { nodeId: a.id, pin: 'out' }, { nodeId: f.id, pin: 'in0' }, joints);
+        const pins = L.allPins(doc);
+        const startPin = pins.get(L.pinKey(a.id, 'out'));
+        const endPin = pins.get(L.pinKey(f.id, 'in0'));
+        const route = L.wireRoute(doc, doc.wires[0], pins);
+        const preview = L.previewWireRoute(doc, startPin, endPin, joints);
+        assert.ok(route.length >= 6, 'Multi-joint wire must keep all user bends');
+        assert.ok(preview.length >= 6, 'Preview wire with draft joints must show all placed bends');
+        for (const j of joints) {
+            const passedThrough = route.some((pt, i) => i > 0 && L.distanceToSegment(j, route[i - 1], pt) < 0.5);
+            assert.ok(passedThrough, `Custom wire route must pass through joint (${j.x}, ${j.y})`);
+        }
+    }
+});
+
+check('6.7: Logic Lab MSI/Sequential blocks are sharp tall vertical rectangles & slim MUX trapezoids without colored top bar', () => {
+    const L = require('../js/logic-model.js');
+    const fs = require('node:fs');
+    const path = require('node:path');
+    for (const [type, spec] of Object.entries(L.BLOCK_SPECS)) {
+        if (type === 'CLOCK') continue;
+        assert.ok(spec.h > spec.w, `Block ${type} must be a vertical rectangle/trapezoid (h=${spec.h} > w=${spec.w})`);
+        if (type === 'MUX2' || type === 'MUX4' || type === 'DEMUX4') {
+            assert.ok(spec.h / spec.w >= 1.6, `${type} must be tall and narrow (h/w=${(spec.h / spec.w).toFixed(2)} >= 1.6)`);
+        }
+    }
+    const rendererSrc = fs.readFileSync(path.join(__dirname, '..', 'js', 'logic-renderer.js'), 'utf8');
+    assert.ok(!rendererSrc.includes('headerH = 17'), 'Colored top header bar must be removed from drawBlockNode');
+});
+
+check('6.8: B&W schematic print hides all 0/1 live values and flip-flop/latch/block stored values', () => {
+    const L = require('../js/logic-model.js');
+    require('../js/logic-evaluator.js');
+    require('../js/logic-editor.js');
+    require('../js/logic-renderer.js');
+
+    const doc = L.blank();
+    const a = L.createInput(doc, -260, -100); a.value = 0; doc.inputs.push(a);
+    const b = L.createInput(doc, -260, 0); b.value = 1; doc.inputs.push(b);
+    const sr = L.createGate('SR_LATCH', -80, -80, 2); sr.state = { q: 1, qBar: 0, prevClk: 0, invalid: false, mode: 'SET' };
+    const jk = L.createGate('JK_FF', 80, -80, 3); jk.state = { q: 0, qBar: 1, prevClk: 0, invalid: false, mode: 'HOLD' };
+    const cnt = L.createGate('CNT4', -80, 120, 4); cnt.state = { count: 7, prevClk: 0, mode: 'UP' };
+    const ha = L.createGate('HA', 80, 120, 2);
+    const clk = L.createGate('CLOCK', -260, 120, 0); clk.state = { q: 1, ticks: 5 };
+    const f = L.createOutput(doc, 260, -80); doc.outputs.push(f);
+    const g = L.createOutput(doc, 260, 120); doc.outputs.push(g);
+    doc.gates.push(sr, jk, cnt, ha, clk);
+    L.connectWire(doc, { nodeId: a.id, pin: 'out' }, { nodeId: sr.id, pin: 'in0' });
+    L.connectWire(doc, { nodeId: b.id, pin: 'out' }, { nodeId: ha.id, pin: 'in0' });
+    L.connectWire(doc, { nodeId: a.id, pin: 'out' }, { nodeId: ha.id, pin: 'in1' });
+    L.connectWire(doc, { nodeId: sr.id, pin: 'out' }, { nodeId: f.id, pin: 'in0' });
+    L.connectWire(doc, { nodeId: ha.id, pin: 'out' }, { nodeId: g.id, pin: 'in0' });
+
+    const ev = L.evaluateCircuit(doc);
+    const drawnTexts = [];
+    const noop = () => {};
+    const mockCtx = {
+        save: noop, restore: noop, setTransform: noop, clearRect: noop,
+        fillRect: noop, strokeRect: noop, translate: noop, scale: noop, rotate: noop,
+        beginPath: noop, moveTo: noop, lineTo: noop, closePath: noop, arc: noop, arcTo: noop, ellipse: noop,
+        quadraticCurveTo: noop, bezierCurveTo: noop, rect: noop, stroke: noop, fill: noop,
+        setLineDash: noop,
+        createLinearGradient: () => ({ addColorStop: noop }),
+        createRadialGradient: () => ({ addColorStop: noop }),
+        fillText: text => drawnTexts.push(String(text))
+    };
+    const mockCanvas = { width: 1200, height: 800, getContext: () => mockCtx };
+    const bwRen = new L.Renderer(mockCanvas, { offscreen: true, bw: true });
+    bwRen.width = 1200;
+    bwRen.height = 800;
+    bwRen.dpr = 1;
+    bwRen.render(doc, ev, {});
+
+    assert.ok(drawnTexts.includes('A') && drawnTexts.includes('B'), 'Variable input names must print in B&W');
+    assert.ok(drawnTexts.includes('F') && drawnTexts.includes('G'), 'Output names must print in B&W');
+    assert.ok(drawnTexts.includes('SR') && drawnTexts.includes('JK FF') && drawnTexts.includes('CNT 4B') && drawnTexts.includes('HA'), 'Block titles must print in B&W');
+
+    assert.equal(drawnTexts.includes('0'), false, 'Live value "0" must NOT appear in B&W print');
+    assert.equal(drawnTexts.includes('1'), false, 'Live value "1" must NOT appear in B&W print');
+    assert.equal(drawnTexts.some(t => /^[FG]\s*=/.test(t)), false, 'Output live "= 0 / = 1" values must NOT appear in B&W print');
+    assert.equal(drawnTexts.some(t => /^Q=|^INV!/.test(t)), false, 'Flip-flop / latch Q=0/Q=1 stored value must NOT appear in B&W print');
+    assert.equal(drawnTexts.some(t => /^0x|Σ=|Hz ·/.test(t)), false, 'Counter hex, Adder sum, and Clock HI/LO must NOT appear in B&W print');
+});
+
 console.log(`\n=================================================================`);
 console.log(`   ALL ${checks} SCANS & TESTS COMPLETED WITH 100% SUCCESS!   `);
 console.log(`=================================================================`);

@@ -584,6 +584,17 @@
             ctx.fill();
             ctx.stroke();
 
+            // In B&W schematic print mode, hide live 0/1 toggle values on variable inputs so only the pure symbol (A, B, C...) prints
+            if (this.bw && kind === 'input') {
+                ctx.fillStyle = '#000000';
+                ctx.font = '700 14px Inter, system-ui, sans-serif';
+                ctx.textAlign = 'center';
+                ctx.textBaseline = 'middle';
+                ctx.fillText(label, -5, 0.5, 48);
+                ctx.restore();
+                return;
+            }
+
             // Variable or Constant label fitted cleanly inside left compartment (-34..+1)
             ctx.fillStyle = this.bw ? '#000000' : COLORS.text;
             ctx.font = kind === 'const'
@@ -680,10 +691,10 @@
 
             const valStr = loop ? '↻' : valid ? String(live) : '?';
             ctx.fillStyle = this.bw ? '#000000' : (loop ? COLORS.wireLoop : live === 1 ? COLORS.wire1 : valid ? COLORS.text : COLORS.amber);
-            ctx.font = '700 13px Inter, system-ui, sans-serif';
+            ctx.font = this.bw ? '700 14px Inter, system-ui, sans-serif' : '700 13px Inter, system-ui, sans-serif';
             ctx.textAlign = 'center';
             ctx.textBaseline = 'middle';
-            ctx.fillText(this.bw ? (valid ? `${node.name} = ${valStr}` : node.name) : `${node.name} = ${valStr}`, 5, 0.5);
+            ctx.fillText(this.bw ? node.name : `${node.name} = ${valStr}`, 5, 0.5);
 
             ctx.restore();
         }
@@ -708,8 +719,8 @@
 
             const isMux = spec.shape === 'mux' || gate.type === 'MUX2' || gate.type === 'MUX4';
             const isDemux = spec.shape === 'demux' || gate.type === 'DEMUX4';
-            const halfHLeft = isDemux ? Math.round(bodyH * 0.56) : bodyH;
-            const halfHRight = isMux ? Math.round(bodyH * 0.56) : bodyH;
+            const halfHLeft = isDemux ? Math.round(bodyH * 0.58) : bodyH;
+            const halfHRight = isMux ? Math.round(bodyH * 0.58) : bodyH;
 
             // Exact y-coordinate of the bottom wall (horizontal for boxes, exact sloped hypotenuse for MUX/DEMUX!)
             const bottomWallYAt = lx => {
@@ -717,7 +728,9 @@
                 return halfHLeft + t * (halfHRight - halfHLeft);
             };
 
-            // Sharp engineering textbook polygon (0px crisp vertices!)
+            // Razor-sharp mitered engineering textbook polygon (0px vertices, no rounding!)
+            ctx.lineJoin = 'miter';
+            ctx.miterLimit = 6;
             const traceBody = (pad = 0) => {
                 if (isMux || isDemux) {
                     sharpTrapezoid(ctx, -bodyW - pad, bodyW + pad, halfHLeft + pad, halfHRight + pad);
@@ -805,25 +818,7 @@
             ctx.fill();
             ctx.stroke();
 
-            // Crisp architectural inner technical frame + header bar clipped strictly to sharp shape
-            ctx.save();
-            traceBody(0);
-            ctx.clip();
-            const headerH = (isMux || isDemux) ? 22 : 18;
-            ctx.fillStyle = this.bw ? '#efefef' : (spec.accent || '#38bdf8');
-            ctx.globalAlpha = this.bw ? alpha : alpha * (light ? 0.14 : 0.20);
-            ctx.fillRect(-bodyW, -bodyH, bodyW * 2, headerH);
-            ctx.globalAlpha = alpha;
-            if (!isMux && !isDemux) {
-                // Crisp textbook horizontal header rule
-                ctx.beginPath();
-                ctx.moveTo(-bodyW, -bodyH + headerH);
-                ctx.lineTo(bodyW, -bodyH + headerH);
-                ctx.strokeStyle = this.bw ? '#000000' : COLORS.innerRule;
-                ctx.lineWidth = 1.0;
-                ctx.stroke();
-            }
-            ctx.restore();
+            // Clean textbook-only geometry — NO colored header bar!
 
             // Active-low negation bubbles (○) on CLR' / Q' right on the sharp wall!
             const drawBubble = (bx, by, strokeCol) => {
@@ -876,28 +871,33 @@
                 ctx.fillText(outp.label, bodyW - 5, outp.y + 0.5);
             }
 
-            // Block Title
+            // Clean Textbook Block Title (no colored bar, cleanly fitted inside slim vertical body)
             ctx.fillStyle = this.bw ? '#000000' : COLORS.titleText;
             ctx.font = '800 9.5px "JetBrains Mono", Inter, sans-serif';
             ctx.textAlign = 'center';
             ctx.textBaseline = 'middle';
             if (isMux) {
-                ctx.fillText(spec.label, -4, -halfHRight + 4);
+                ctx.fillText('MUX', 2, -halfHRight + 10);
+                ctx.font = '700 8px "JetBrains Mono", monospace';
+                ctx.fillStyle = this.bw ? '#000000' : COLORS.muted;
+                ctx.fillText(gate.type === 'MUX2' ? '2:1' : '4:1', 2, -halfHRight + 21);
             } else if (isDemux) {
-                ctx.fillText(spec.label, 4, -halfHLeft + 4);
+                ctx.fillText('DEMUX', -2, -halfHLeft + 10);
+                ctx.font = '700 8px "JetBrains Mono", monospace';
+                ctx.fillStyle = this.bw ? '#000000' : COLORS.muted;
+                ctx.fillText('1:4', -2, -halfHLeft + 21);
             } else {
-                ctx.fillText(spec.label, 0, -bodyH + 9.5);
+                ctx.fillText(spec.label, 0, -bodyH + 11);
             }
 
-            // Creative Live Textbook Interior Diagrams & Readouts!
+            // Creative Live Textbook Interior Diagrams & Readouts (omitted in B&W print export so no live simulation values appear!)
             const st = evalNode?.state || gate.state;
             if (gate.type === 'CLOCK') {
-                const isHi = Boolean(st?.q);
+                const isHi = this.bw ? false : Boolean(st?.q);
                 const hz = Number(gate.hz) || 1;
-                // Crisp square-wave timing diagram right inside the sharp CLOCK block!
                 ctx.beginPath();
-                const wx0 = -bodyW + 10, wx1 = bodyW - 24;
-                const wyHi = -8, wyLo = 8;
+                const wx0 = -bodyW + 8, wx1 = bodyW - 22;
+                const wyHi = -6, wyLo = 8;
                 const seg = (wx1 - wx0) / 4;
                 if (isHi) {
                     ctx.moveTo(wx0, wyLo); ctx.lineTo(wx0 + seg, wyLo);
@@ -914,101 +914,94 @@
                 ctx.lineWidth = 2.0;
                 ctx.stroke();
 
-                ctx.fillStyle = this.bw ? '#000000' : (isHi ? COLORS.wire1 : COLORS.muted);
-                ctx.font = '700 8px "JetBrains Mono", monospace';
-                ctx.textAlign = 'center';
-                ctx.fillText(`${hz}Hz · ${gate.running === false ? 'HOLD' : (isHi ? 'HI' : 'LO')}`, -6, bodyH - 8);
-            } else if (gate.type === 'CNT4' && st) {
+                if (!this.bw) {
+                    ctx.fillStyle = isHi ? COLORS.wire1 : COLORS.muted;
+                    ctx.font = '700 7.5px "JetBrains Mono", monospace';
+                    ctx.textAlign = 'center';
+                    ctx.fillText(`${hz}Hz · ${gate.running === false ? 'HOLD' : (isHi ? 'HI' : 'LO')}`, -4, bodyH - 8);
+                }
+            } else if (!this.bw && gate.type === 'CNT4' && st) {
                 const cnt = (Number(st.count) || 0) & 0x0f;
                 const hex = cnt.toString(16).toUpperCase();
-                // 4-cell sharp binary register strip [b3][b2][b1][b0]
-                const cw = 13, ch = 16, startX = -26, cy = -4;
+                // Compact 4-cell sharp binary register strip [b3][b2][b1][b0] centered in vertical rectangle
+                const cw = 10.5, ch = 15, startX = -21, cy = -12;
                 for (let b = 3; b >= 0; b--) {
                     const bit = (cnt >> b) & 1;
                     const cx = startX + (3 - b) * cw;
-                    ctx.fillStyle = this.bw ? '#ffffff' : (bit ? (light ? 'rgba(2,132,199,0.2)' : 'rgba(61,217,255,0.24)') : COLORS.badgeBg);
-                    ctx.strokeStyle = this.bw ? '#000000' : (bit ? COLORS.wire1 : COLORS.badgeBorder);
+                    ctx.fillStyle = bit ? (light ? 'rgba(2,132,199,0.2)' : 'rgba(61,217,255,0.24)') : COLORS.badgeBg;
+                    ctx.strokeStyle = bit ? COLORS.wire1 : COLORS.badgeBorder;
                     ctx.lineWidth = 1;
                     ctx.fillRect(cx, cy, cw, ch);
                     ctx.strokeRect(cx, cy, cw, ch);
-                    ctx.fillStyle = this.bw ? '#000000' : (bit ? COLORS.wire1 : COLORS.muted);
-                    ctx.font = '700 8.5px "JetBrains Mono", monospace';
+                    ctx.fillStyle = bit ? COLORS.wire1 : COLORS.muted;
+                    ctx.font = '700 8px "JetBrains Mono", monospace';
                     ctx.textAlign = 'center';
                     ctx.fillText(String(bit), cx + cw / 2, cy + ch / 2 + 0.5);
                 }
-                ctx.fillStyle = this.bw ? '#000000' : COLORS.text;
-                ctx.font = '800 9px "JetBrains Mono", monospace';
+                ctx.fillStyle = COLORS.text;
+                ctx.font = '800 8.5px "JetBrains Mono", monospace';
                 ctx.textAlign = 'center';
-                ctx.fillText(`0x${hex} (${cnt})`, 0, 24);
-            } else if ((gate.type === 'REG4' || gate.type === 'SREG4') && st) {
+                ctx.fillText(`0x${hex}`, 0, 14);
+            } else if (!this.bw && (gate.type === 'REG4' || gate.type === 'SREG4') && st) {
                 const bits = Array.isArray(st.bits) ? st.bits : [0, 0, 0, 0];
-                const cw = 13, ch = 16, startX = -26, cy = -6;
+                const cw = 10.5, ch = 15, startX = -21, cy = -12;
                 for (let i = 0; i < 4; i++) {
                     const bit = bits[3 - i] ? 1 : 0;
                     const cx = startX + i * cw;
-                    ctx.fillStyle = this.bw ? '#ffffff' : (bit ? (light ? 'rgba(2,132,199,0.2)' : 'rgba(61,217,255,0.24)') : COLORS.badgeBg);
-                    ctx.strokeStyle = this.bw ? '#000000' : (bit ? COLORS.wire1 : COLORS.badgeBorder);
+                    ctx.fillStyle = bit ? (light ? 'rgba(2,132,199,0.2)' : 'rgba(61,217,255,0.24)') : COLORS.badgeBg;
+                    ctx.strokeStyle = bit ? COLORS.wire1 : COLORS.badgeBorder;
                     ctx.lineWidth = 1;
                     ctx.fillRect(cx, cy, cw, ch);
                     ctx.strokeRect(cx, cy, cw, ch);
-                    ctx.fillStyle = this.bw ? '#000000' : (bit ? COLORS.wire1 : COLORS.muted);
-                    ctx.font = '700 8.5px "JetBrains Mono", monospace';
+                    ctx.fillStyle = bit ? COLORS.wire1 : COLORS.muted;
+                    ctx.font = '700 8px "JetBrains Mono", monospace';
                     ctx.textAlign = 'center';
                     ctx.fillText(String(bit), cx + cw / 2, cy + ch / 2 + 0.5);
                 }
-                ctx.fillStyle = this.bw ? '#000000' : COLORS.muted;
-                ctx.font = '700 7.5px "JetBrains Mono", monospace';
+                ctx.fillStyle = COLORS.muted;
+                ctx.font = '700 7px "JetBrains Mono", monospace';
                 ctx.textAlign = 'center';
-                ctx.fillText(gate.type === 'SREG4' ? 'SI → Q0→Q3' : (st.mode || 'HOLD'), 0, 20);
-            } else if (spec.stateful && st) {
+                ctx.fillText(gate.type === 'SREG4' ? 'SI→Q3' : (st.mode || 'HOLD'), 0, 14);
+            } else if (!this.bw && spec.stateful && st) {
                 const isInvalid = Boolean(st.invalid);
                 const qVal = st.q ? 1 : 0;
                 const badgeText = isInvalid ? 'INV!' : `Q=${qVal}`;
-                ctx.fillStyle = this.bw
-                    ? '#ffffff'
-                    : isInvalid
+                ctx.fillStyle = isInvalid
                     ? 'rgba(239, 68, 68, 0.22)'
                     : qVal === 1
                     ? (light ? 'rgba(5, 150, 105, 0.16)' : 'rgba(16, 185, 129, 0.22)')
                     : COLORS.badgeBg;
-                ctx.strokeStyle = this.bw
-                    ? '#000000'
-                    : isInvalid
+                ctx.strokeStyle = isInvalid
                     ? '#ef4444'
                     : qVal === 1
                     ? COLORS.emerald
                     : COLORS.badgeBorder;
                 ctx.lineWidth = 1.1;
-                ctx.fillRect(-19, -4, 38, 17);
-                ctx.strokeRect(-19, -4, 38, 17);
+                ctx.fillRect(-16, -24, 32, 16);
+                ctx.strokeRect(-16, -24, 32, 16);
 
-                ctx.fillStyle = this.bw ? '#000000' : (isInvalid ? '#ef4444' : (qVal === 1 ? COLORS.emerald : COLORS.muted));
-                ctx.font = '800 8.5px "JetBrains Mono", monospace';
+                ctx.fillStyle = isInvalid ? '#ef4444' : (qVal === 1 ? COLORS.emerald : COLORS.muted);
+                ctx.font = '800 8px "JetBrains Mono", monospace';
                 ctx.textAlign = 'center';
-                ctx.fillText(badgeText, 0, 5);
-                if (st.mode && st.mode !== 'HOLD') {
-                    ctx.fillStyle = this.bw ? '#000000' : COLORS.muted;
-                    ctx.font = '700 7px "JetBrains Mono", monospace';
-                    ctx.fillText(st.mode, 0, 22);
-                }
-            } else if ((gate.type === 'HA' || gate.type === 'FA') && valid) {
+                ctx.fillText(badgeText, 0, -15.5);
+            } else if (!this.bw && (gate.type === 'HA' || gate.type === 'FA') && valid) {
                 const sumVal = (pinLives.out ? 1 : 0) + ((pinLives.out1 ? 1 : 0) * 2);
-                ctx.fillStyle = this.bw ? '#ffffff' : (light ? 'rgba(2, 132, 199, 0.12)' : 'rgba(56, 189, 248, 0.14)');
-                ctx.strokeStyle = this.bw ? '#000000' : COLORS.wire1;
+                ctx.fillStyle = light ? 'rgba(2, 132, 199, 0.12)' : 'rgba(56, 189, 248, 0.14)';
+                ctx.strokeStyle = COLORS.wire1;
                 ctx.lineWidth = 1;
-                ctx.fillRect(-16, -2, 32, 16);
-                ctx.strokeRect(-16, -2, 32, 16);
-                ctx.fillStyle = this.bw ? '#000000' : COLORS.wire1;
-                ctx.font = '800 8.5px "JetBrains Mono", monospace';
+                ctx.fillRect(-14, bodyH - 26, 28, 16);
+                ctx.strokeRect(-14, bodyH - 26, 28, 16);
+                ctx.fillStyle = COLORS.wire1;
+                ctx.font = '800 8px "JetBrains Mono", monospace';
                 ctx.textAlign = 'center';
-                ctx.fillText(`Σ=${sumVal}`, 0, 6.5);
-            } else if (gate.type === 'COMP2' && valid) {
+                ctx.fillText(`Σ=${sumVal}`, 0, bodyH - 17.5);
+            } else if (!this.bw && gate.type === 'COMP2' && valid) {
                 const sym = pinLives.out === 1 ? '>' : (pinLives.out1 === 1 ? '=' : '<');
-                ctx.fillStyle = this.bw ? '#000000' : COLORS.wire1;
+                ctx.fillStyle = COLORS.wire1;
                 ctx.font = '900 16px "JetBrains Mono", monospace';
                 ctx.textAlign = 'center';
-                ctx.fillText(sym, -6, 6);
-            } else if (isMux && valid && evalNode?.inputValues) {
+                ctx.fillText(sym, -6, 2);
+            } else if (!this.bw && isMux && valid && evalNode?.inputValues) {
                 const iv = evalNode.inputValues;
                 const selIdx = gate.type === 'MUX2'
                     ? (iv[2] === 1 ? 1 : 0)
@@ -1017,49 +1010,39 @@
                 if (selPin) {
                     const outHigh = pinLives.out === 1;
                     ctx.save();
-                    ctx.strokeStyle = this.bw ? '#333333' : (outHigh ? COLORS.wire1 : 'rgba(168, 85, 247, 0.65)');
-                    ctx.lineWidth = 1.6;
+                    ctx.strokeStyle = outHigh ? COLORS.wire1 : COLORS.muted;
+                    ctx.lineWidth = 1.5;
                     ctx.setLineDash([4, 3]);
                     ctx.beginPath();
-                    ctx.moveTo(-bodyW + 20, selPin.y);
-                    ctx.bezierCurveTo(-4, selPin.y, 4, 0, bodyW - 15, 0);
+                    ctx.moveTo(-bodyW + 17, selPin.y);
+                    ctx.bezierCurveTo(-2, selPin.y, 4, 0, bodyW - 13, 0);
                     ctx.stroke();
                     ctx.restore();
                 }
-                ctx.fillStyle = this.bw ? '#ffffff' : (light ? 'rgba(147, 51, 234, 0.12)' : 'rgba(168, 85, 247, 0.18)');
-                ctx.strokeStyle = this.bw ? '#000000' : 'rgba(168, 85, 247, 0.55)';
-                ctx.lineWidth = 1;
-                ctx.fillRect(-19, 8, 38, 15);
-                ctx.strokeRect(-19, 8, 38, 15);
-                ctx.fillStyle = this.bw ? '#000000' : (light ? '#6b21a8' : '#d8b4fe');
-                ctx.font = '800 8px "JetBrains Mono", monospace';
+                ctx.fillStyle = COLORS.wire1;
+                ctx.font = '700 8px "JetBrains Mono", monospace';
                 ctx.textAlign = 'center';
-                ctx.fillText(`D${selIdx}→Y`, 0, 16);
-            } else if (isDemux && valid && evalNode?.inputValues) {
+                ctx.fillText(`D${selIdx}→Y`, 2, halfHRight - 22);
+            } else if (!this.bw && isDemux && valid && evalNode?.inputValues) {
                 const iv = evalNode.inputValues;
                 const selIdx = (iv[1] === 1 ? 2 : 0) + (iv[2] === 1 ? 1 : 0);
                 const targetOut = spec.outputs[selIdx];
                 if (targetOut) {
                     const outHigh = pinLives[targetOut.pin] === 1;
                     ctx.save();
-                    ctx.strokeStyle = this.bw ? '#333333' : (outHigh ? COLORS.wire1 : 'rgba(192, 38, 211, 0.65)');
-                    ctx.lineWidth = 1.6;
+                    ctx.strokeStyle = outHigh ? COLORS.wire1 : COLORS.muted;
+                    ctx.lineWidth = 1.5;
                     ctx.setLineDash([4, 3]);
                     ctx.beginPath();
-                    ctx.moveTo(-bodyW + 15, 0);
-                    ctx.bezierCurveTo(-4, 0, 4, targetOut.y, bodyW - 20, targetOut.y);
+                    ctx.moveTo(-bodyW + 13, 0);
+                    ctx.bezierCurveTo(-4, 0, 2, targetOut.y, bodyW - 17, targetOut.y);
                     ctx.stroke();
                     ctx.restore();
                 }
-                ctx.fillStyle = this.bw ? '#ffffff' : (light ? 'rgba(192, 38, 211, 0.12)' : 'rgba(192, 38, 211, 0.20)');
-                ctx.strokeStyle = this.bw ? '#000000' : 'rgba(192, 38, 211, 0.55)';
-                ctx.lineWidth = 1;
-                ctx.fillRect(-19, 8, 38, 15);
-                ctx.strokeRect(-19, 8, 38, 15);
-                ctx.fillStyle = this.bw ? '#000000' : (light ? '#86198f' : '#f0abfc');
-                ctx.font = '800 8px "JetBrains Mono", monospace';
+                ctx.fillStyle = COLORS.wire1;
+                ctx.font = '700 8px "JetBrains Mono", monospace';
                 ctx.textAlign = 'center';
-                ctx.fillText(`D→Y${selIdx}`, 0, 16);
+                ctx.fillText(`D→Y${selIdx}`, -2, halfHLeft - 22);
             }
 
             ctx.restore();
@@ -1256,6 +1239,7 @@
                 hoverPinKey = null,
                 wireStartPin = null,
                 wirePreviewPath = null,
+                wireDraftJoints = null,
                 placementPreview = null,
                 dragSnapPreview = null
             } = uiState;
@@ -1299,6 +1283,28 @@
             // 1b. Draw solder dots on shared fan-out T-junctions
             this.drawJunctions(junctions, evaluation, this.bw ? null : hoverNodeId);
 
+            // 1c. Draw draggable joint handles when a wire is selected
+            if (!this.bw && selected && selected.kind === 'wire') {
+                const selWire = doc.wires.find(w => w.id === selected.id);
+                if (selWire && selWire.waypoints && selWire.waypoints.length) {
+                    ctx.save();
+                    for (const pt of selWire.waypoints) {
+                        ctx.beginPath();
+                        ctx.arc(pt.x, pt.y, 7.5, 0, Math.PI * 2);
+                        ctx.fillStyle = 'rgba(246, 185, 68, 0.22)';
+                        ctx.fill();
+                        ctx.beginPath();
+                        ctx.arc(pt.x, pt.y, 4.2, 0, Math.PI * 2);
+                        ctx.fillStyle = '#ffffff';
+                        ctx.strokeStyle = COLORS.selected;
+                        ctx.lineWidth = 2;
+                        ctx.fill();
+                        ctx.stroke();
+                    }
+                    ctx.restore();
+                }
+            }
+
             // 2. Active wire preview (also computes live curved hops over vertical wires!)
             if (!this.bw && wirePreviewPath && wirePreviewPath.length >= 2) {
                 const previewCrossings = [];
@@ -1321,6 +1327,25 @@
                     }
                 }
                 this.drawWirePath(wirePreviewPath, { preview: true, crossings: previewCrossings });
+
+                // Render glowing anchor joints placed along the in-progress wire
+                if (wireDraftJoints && wireDraftJoints.length) {
+                    ctx.save();
+                    for (const pt of wireDraftJoints) {
+                        ctx.beginPath();
+                        ctx.arc(pt.x, pt.y, 7.5, 0, Math.PI * 2);
+                        ctx.fillStyle = 'rgba(61, 217, 255, 0.24)';
+                        ctx.fill();
+                        ctx.beginPath();
+                        ctx.arc(pt.x, pt.y, 4, 0, Math.PI * 2);
+                        ctx.fillStyle = '#ffffff';
+                        ctx.strokeStyle = COLORS.wire1;
+                        ctx.lineWidth = 2;
+                        ctx.fill();
+                        ctx.stroke();
+                    }
+                    ctx.restore();
+                }
             }
 
             // 2b. Snapped target shadow while dragging a node smoothly

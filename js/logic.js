@@ -18,11 +18,17 @@
     let hoverNodeId = null;
     let hoverPinKey = null;
     let wireStartPin = null;
+    let wireDraftJoints = [];
     let cursorWorld = null;
     let dragState = null;
     let pinchState = null;
     let draftDoc = null;
     const activePointers = new Map();
+
+    function clearWireDraft() {
+        wireStartPin = null;
+        wireDraftJoints = [];
+    }
 
     let evaluation = null;
     let truthTable = null;
@@ -274,10 +280,16 @@
                 return;
             }
             card.hidden = false;
-            $('inspectorTitle').textContent = 'Selected Wire';
+            const bendCount = w.waypoints ? w.waypoints.length : 0;
+            $('inspectorTitle').textContent = bendCount ? `Selected Wire (${bendCount} joint${bendCount === 1 ? '' : 's'})` : 'Selected Wire';
             gateCtrls.hidden = true;
             ioCtrls.hidden = true;
-            toggleValBtn.hidden = true;
+            if (bendCount > 0) {
+                toggleValBtn.hidden = false;
+                toggleValBtn.textContent = '↺ Reset Wire Bends (Auto-Route)';
+            } else {
+                toggleValBtn.hidden = true;
+            }
             rotateBtn.hidden = true;
             dupBtn.hidden = true;
             return;
@@ -748,7 +760,8 @@
                 wireStartPin.role === 'out' ? 'in' : 'out',
                 geom.pins
             );
-            wirePreviewPath = L.previewWireRoute(currentDoc, wireStartPin, snapPin || cursorWorld);
+            const snapTarget = snapPin || L.snapPoint(cursorWorld, $('snapToggle').checked);
+            wirePreviewPath = L.previewWireRoute(currentDoc, wireStartPin, snapTarget, wireDraftJoints);
         }
 
         let placementPreview = null;
@@ -792,6 +805,7 @@
             hoverPinKey,
             wireStartPin,
             wirePreviewPath,
+            wireDraftJoints,
             placementPreview,
             dragSnapPreview
         });
@@ -799,7 +813,7 @@
 
     function setTool(nextTool) {
         tool = nextTool;
-        wireStartPin = null;
+        clearWireDraft();
         if (dragState && dragState.type !== 'toolbarDrag') {
             dragState = null;
             draftDoc = null;
@@ -807,9 +821,9 @@
         syncHeaderAndTools();
 
         if (tool === 'select') {
-            setHint('Click an input [0/1] badge to toggle it. Drag any component to move it, or drag from a pin dot to wire.');
+            setHint('Click a pin to wire, then click empty space to add bend joints, or drag components to move.');
         } else if (tool === 'wire') {
-            setHint('Click or drag from any pin dot to a compatible target pin (Escape cancels).');
+            setHint('Click any pin to start a wire, click empty space to bend around parts, click a target pin to finish (Backspace undoes bend, Esc cancels).');
         } else if (tool === 'input') {
             const nextName = L.nextInputName(doc());
             setHint(nextName ? `Click on the canvas to place Input ${nextName} (up to 12 inputs A–P).` : 'Maximum of 12 inputs (A–P) reached.');
@@ -928,7 +942,7 @@
         if (!id) {
             history.commit(L.blank());
             selected = null;
-            wireStartPin = null;
+            clearWireDraft();
             activeKmapGroup = null;
             renderer.fit(doc());
             recomputeAll();
@@ -939,7 +953,7 @@
         if (!preset) return;
         history.commit(L.makePreset(id));
         selected = null;
-        wireStartPin = null;
+        clearWireDraft();
         activeKmapGroup = null;
         renderer.fit(doc());
         recomputeAll();
@@ -950,7 +964,7 @@
     $('undoBtn').addEventListener('click', () => {
         if (history.undo()) {
             selected = null;
-            wireStartPin = null;
+            clearWireDraft();
             recomputeAll();
         }
     });
@@ -958,7 +972,7 @@
     $('redoBtn').addEventListener('click', () => {
         if (history.redo()) {
             selected = null;
-            wireStartPin = null;
+            clearWireDraft();
             recomputeAll();
         }
     });
@@ -966,7 +980,7 @@
     $('clearBtn').addEventListener('click', () => {
         history.commit(L.blank());
         selected = null;
-        wireStartPin = null;
+        clearWireDraft();
         exampleSelect.value = '';
         renderer.fit(doc());
         recomputeAll();
@@ -978,7 +992,7 @@
     function loadSavedLogicDoc(loadedDoc, meta) {
         history.commit(loadedDoc);
         selected = null;
-        wireStartPin = null;
+        clearWireDraft();
         activeKmapGroup = null;
         if (exampleSelect) exampleSelect.value = '';
         renderer.fit(doc());
@@ -1191,6 +1205,17 @@
 
     $('toggleSelectedValueBtn').addEventListener('click', () => {
         if (!selected) return;
+        if (selected.kind === 'wire') {
+            const next = L.clone(history.doc);
+            const w = next.wires.find(x => x.id === selected.id);
+            if (w && w.waypoints && w.waypoints.length) {
+                w.waypoints = [];
+                history.commit(next);
+                recomputeAll();
+                setHint('Wire bends reset to obstacle-avoiding auto-route.');
+            }
+            return;
+        }
         const found = L.findNode(doc(), selected.id);
         if (!found) return;
         if (found.kind === 'input' || found.kind === 'const') {
@@ -1282,7 +1307,7 @@
     canvas.addEventListener('pointerdown', e => {
         if (e.button !== 0 && e.pointerType === 'mouse') {
             if (e.button === 2) {
-                wireStartPin = null;
+                clearWireDraft();
                 if (dragState) {
                     dragState = null;
                     draftDoc = null;
@@ -1309,7 +1334,7 @@
             };
             dragState = null;
             draftDoc = null;
-            wireStartPin = null;
+            clearWireDraft();
             renderer.invalidate();
             scheduleRender();
             return;
@@ -1346,6 +1371,37 @@
             return;
         }
 
+        // Check draggable joint handles on the currently selected wire first (when not mid-wiring)
+        if (!wireStartPin && selected && selected.kind === 'wire') {
+            const selWire = currentDoc.wires.find(w => w.id === selected.id);
+            if (selWire && selWire.waypoints && selWire.waypoints.length) {
+                const handleTol = (isTouch ? 18 : 11) / renderer.view.zoom;
+                let hitJointIdx = -1;
+                let bestD = handleTol;
+                selWire.waypoints.forEach((pt, idx) => {
+                    const d = Math.hypot(worldPt.x - pt.x, worldPt.y - pt.y);
+                    if (d <= bestD) {
+                        bestD = d;
+                        hitJointIdx = idx;
+                    }
+                });
+                if (hitJointIdx !== -1) {
+                    dragState = {
+                        type: 'moveWireJoint',
+                        id: selWire.id,
+                        jointIndex: hitJointIdx,
+                        moved: false,
+                        freeSnap: e.shiftKey,
+                        startClientX: e.clientX,
+                        startClientY: e.clientY,
+                        baseDoc: L.clone(currentDoc)
+                    };
+                    scheduleRender();
+                    return;
+                }
+            }
+        }
+
         const preferNode = tool === 'select' && !wireStartPin;
         const hit = L.hitTest(currentDoc, worldPt, {
             touch: isTouch,
@@ -1360,18 +1416,23 @@
             if (wireStartPin) {
                 if (wireStartPin.role !== hit.pin.role && wireStartPin.nodeId !== hit.pin.nodeId) {
                     const next = L.clone(currentDoc);
-                    if (L.connectWire(next, wireStartPin, hit.pin)) {
+                    const orderedJoints = wireStartPin.role === 'in'
+                        ? [...wireDraftJoints].reverse()
+                        : [...wireDraftJoints];
+                    if (L.connectWire(next, wireStartPin, hit.pin, orderedJoints)) {
                         history.commit(next);
-                        wireStartPin = null;
+                        clearWireDraft();
                         recomputeAll();
                         return;
                     }
                 }
                 wireStartPin = hit.pin;
+                wireDraftJoints = [];
                 scheduleRender();
                 return;
             }
             wireStartPin = hit.pin;
+            wireDraftJoints = [];
             dragState = {
                 type: 'wireDrag',
                 startPin: hit.pin,
@@ -1379,19 +1440,38 @@
                 startClientY: e.clientY,
                 moved: false
             };
+            setHint('Click empty space to place bend joints, or click a compatible pin to connect (Backspace undoes bend, Esc cancels).');
             scheduleRender();
             return;
+        }
+
+        // Click on empty space (or over an existing wire) while actively wiring -> place a bend joint!
+        if (wireStartPin) {
+            if (!hit || hit.kind === 'wire') {
+                const snap = $('snapToggle').checked && !e.shiftKey;
+                const joint = L.snapPoint(worldPt, snap);
+                const last = wireDraftJoints[wireDraftJoints.length - 1];
+                if (!last || Math.hypot(joint.x - last.x, joint.y - last.y) >= 2) {
+                    wireDraftJoints.push({ x: joint.x, y: joint.y });
+                }
+                setHint(`Joint #${wireDraftJoints.length} placed · Click space to bend again, click a pin to connect, Backspace to undo bend, Esc/Right-click to cancel.`);
+                scheduleRender();
+                return;
+            }
+            // Clicked directly on a component body while wiring
+            if (tool === 'wire' || wireDraftJoints.length > 0) {
+                setHint('Click a pin dot to finish the wire, click empty space to bend around the component, or press Esc/Right-click to cancel.');
+                scheduleRender();
+                return;
+            }
+            // Select tool with 0 joints placed yet: let click select the component
+            clearWireDraft();
         }
 
         if (tool === 'wire') {
-            wireStartPin = null;
+            clearWireDraft();
             scheduleRender();
             return;
-        }
-
-        // Clicking empty space or a node while wireStartPin was active cancels wireStartPin
-        if (wireStartPin) {
-            wireStartPin = null;
         }
 
         if (hit && (hit.kind === 'gate' || hit.kind === 'input' || hit.kind === 'output' || hit.kind === 'const')) {
@@ -1426,6 +1506,7 @@
             const path = hit.path || [];
             const segA = path[segIdx] || worldPt;
             const segB = path[segIdx + 1] || worldPt;
+            const interiorPts = path.length > 2 ? path.slice(1, -1).map(p => ({ x: p.x, y: p.y })) : [];
             dragState = {
                 type: 'moveWire',
                 id: hit.id,
@@ -1433,6 +1514,8 @@
                 freeSnap: e.shiftKey,
                 startClientX: e.clientX,
                 startClientY: e.clientY,
+                segmentIndex: segIdx,
+                interiorPts,
                 verticalSegment: Math.abs(segA.x - segB.x) < 1e-4,
                 segA: { ...segA },
                 segB: { ...segB },
@@ -1444,7 +1527,7 @@
 
         // Empty space: clear selection & pan
         selected = null;
-        wireStartPin = null;
+        clearWireDraft();
         dragState = {
             type: 'pan',
             startClientX: e.clientX,
@@ -1538,6 +1621,26 @@
             return;
         }
 
+        if (dragState.type === 'moveWireJoint') {
+            const distPx = Math.hypot(e.clientX - dragState.startClientX, e.clientY - dragState.startClientY);
+            if (distPx > 3) dragState.moved = true;
+            if (!dragState.moved) return;
+
+            dragState.freeSnap = e.shiftKey;
+            if (!draftDoc) {
+                draftDoc = L.clone(dragState.baseDoc);
+            }
+            const w = draftDoc.wires.find(x => x.id === dragState.id);
+            if (!w || !w.waypoints || dragState.jointIndex >= w.waypoints.length) return;
+            w.waypoints[dragState.jointIndex] = {
+                x: Math.round(worldPt.x),
+                y: Math.round(worldPt.y)
+            };
+            renderer.invalidate();
+            scheduleRender();
+            return;
+        }
+
         if (dragState.type === 'moveWire') {
             const distPx = Math.hypot(e.clientX - dragState.startClientX, e.clientY - dragState.startClientY);
             if (distPx > 4) dragState.moved = true;
@@ -1549,7 +1652,21 @@
             }
             const w = draftDoc.wires.find(x => x.id === dragState.id);
             if (!w) return;
-            if (dragState.verticalSegment) {
+            const pts = dragState.interiorPts ? dragState.interiorPts.map(p => ({ x: p.x, y: p.y })) : [];
+            const iA = dragState.segmentIndex - 1;
+            const iB = dragState.segmentIndex;
+            if (pts.length >= 2 && iA >= 0 && iB < pts.length) {
+                if (dragState.verticalSegment) {
+                    const x = Math.round(worldPt.x);
+                    pts[iA].x = x;
+                    pts[iB].x = x;
+                } else {
+                    const y = Math.round(worldPt.y);
+                    pts[iA].y = y;
+                    pts[iB].y = y;
+                }
+                w.waypoints = pts;
+            } else if (dragState.verticalSegment) {
                 const x = Math.round(worldPt.x);
                 w.waypoints = [
                     { x, y: dragState.segA.y },
@@ -1602,17 +1719,34 @@
             );
             if (endPin && endPin.key !== action.startPin.key && endPin.nodeId !== action.startPin.nodeId) {
                 const next = L.clone(history.doc);
-                if (L.connectWire(next, action.startPin, endPin)) {
+                const orderedJoints = action.startPin.role === 'in'
+                    ? [...wireDraftJoints].reverse()
+                    : [...wireDraftJoints];
+                if (L.connectWire(next, action.startPin, endPin, orderedJoints)) {
                     history.commit(next);
-                    wireStartPin = null;
+                    clearWireDraft();
                     recomputeAll();
                     return;
                 }
             }
-            // If user dragged far and released on empty space, cancel wire instead of leaving it stuck!
+            // If user dragged out onto empty space and released, drop that point as Joint #1 so they can keep bending!
             const distPx = Math.hypot(e.clientX - action.startClientX, e.clientY - action.startClientY);
-            if (distPx > 10) {
-                wireStartPin = null;
+            if (distPx > 14) {
+                const hit = L.hitTest(history.doc, worldPt, {
+                    touch: e.pointerType === 'touch',
+                    zoom: renderer.view.zoom,
+                    preferNode: true,
+                    pins: geom.pins,
+                    routes: geom.routes
+                });
+                if (!hit || hit.kind === 'wire') {
+                    const snap = $('snapToggle').checked && !e.shiftKey;
+                    const joint = L.snapPoint(worldPt, snap);
+                    wireDraftJoints.push({ x: joint.x, y: joint.y });
+                    setHint(`Joint #${wireDraftJoints.length} placed · Click space to bend again, click a pin to connect, Backspace to undo bend, Esc/Right-click to cancel.`);
+                } else {
+                    clearWireDraft();
+                }
             }
             scheduleRender();
             return;
@@ -1654,6 +1788,25 @@
             syncFormulaBar();
             syncInspector();
             syncDock();
+            scheduleRender();
+            return;
+        }
+
+        if (action.type === 'moveWireJoint') {
+            if (action.moved && draftDoc) {
+                const w = draftDoc.wires.find(x => x.id === action.id);
+                if (w && w.waypoints && action.jointIndex < w.waypoints.length) {
+                    const snap = $('snapToggle').checked && !e.shiftKey;
+                    w.waypoints[action.jointIndex] = L.snapPoint(w.waypoints[action.jointIndex], snap);
+                }
+                const committed = draftDoc;
+                draftDoc = null;
+                history.commit(committed);
+                recomputeAll();
+                return;
+            }
+            draftDoc = null;
+            syncInspector();
             scheduleRender();
             return;
         }
@@ -1761,8 +1914,21 @@
             return;
         }
         if (e.key === 'Escape') {
-            wireStartPin = null;
+            clearWireDraft();
             if (tool !== 'select') setTool('select');
+            scheduleRender();
+            return;
+        }
+        if (e.key === 'Backspace' && wireStartPin) {
+            e.preventDefault();
+            if (wireDraftJoints.length > 0) {
+                wireDraftJoints.pop();
+                setHint(wireDraftJoints.length
+                    ? `Undid bend (${wireDraftJoints.length} joint${wireDraftJoints.length === 1 ? '' : 's'} left) · Click space to bend or click a pin to connect.`
+                    : 'All bend joints cleared · Click space to bend or click a pin to connect (Esc cancels).');
+            } else {
+                clearWireDraft();
+            }
             scheduleRender();
             return;
         }
