@@ -244,8 +244,8 @@
             }
             case 'SR_FF': {
                 const s = V(0), clk = V(1), r = V(2);
-                if (gateObj && !gateObj.state) gateObj.state = { q: 0, qBar: 1, prevClk: 0, invalid: false, mode: 'HOLD' };
-                const st = gateObj?.state || { q: 0, qBar: 1, prevClk: 0, invalid: false, mode: 'HOLD' };
+                if (gateObj && !gateObj.state) gateObj.state = { q: 0, qBar: 1, prevClk: null, invalid: false, mode: 'HOLD' };
+                const st = gateObj?.state || { q: 0, qBar: 1, prevClk: null, invalid: false, mode: 'HOLD' };
                 let q = st.q ? 1 : 0;
                 let qBar = st.qBar ? 1 : 0;
                 let invalid = Boolean(st.invalid);
@@ -330,8 +330,8 @@
             }
             case 'CNT4': {
                 const clk = V(0), en = V(1), up = V(2), clrN = V(3);
-                if (gateObj && !gateObj.state) gateObj.state = { count: 0, prevClk: 0, mode: 'HOLD' };
-                const st = gateObj?.state || { count: 0, prevClk: 0, mode: 'HOLD' };
+                if (gateObj && !gateObj.state) gateObj.state = { count: 0, prevClk: null, mode: 'HOLD' };
+                const st = gateObj?.state || { count: 0, prevClk: null, mode: 'HOLD' };
                 let count = (Number(st.count) || 0) & 0x0f;
                 let mode = st.mode || 'HOLD';
                 const rising = st.prevClk === 0 && clk === 1;
@@ -351,8 +351,8 @@
             }
             case 'REG4': {
                 const d0 = V(0), d1 = V(1), d2 = V(2), d3 = V(3), clk = V(4), ld = V(5), clrN = V(6);
-                if (gateObj && !gateObj.state) gateObj.state = { bits: [0, 0, 0, 0], prevClk: 0, mode: 'HOLD' };
-                const st = gateObj?.state || { bits: [0, 0, 0, 0], prevClk: 0, mode: 'HOLD' };
+                if (gateObj && !gateObj.state) gateObj.state = { bits: [0, 0, 0, 0], prevClk: null, mode: 'HOLD' };
+                const st = gateObj?.state || { bits: [0, 0, 0, 0], prevClk: null, mode: 'HOLD' };
                 let bits = Array.isArray(st.bits) ? st.bits.slice(0, 4) : [0, 0, 0, 0];
                 let mode = st.mode || 'HOLD';
                 const rising = st.prevClk === 0 && clk === 1;
@@ -369,8 +369,8 @@
             }
             case 'SREG4': {
                 const si = V(0), clk = V(1), clrN = V(2);
-                if (gateObj && !gateObj.state) gateObj.state = { bits: [0, 0, 0, 0], prevClk: 0, mode: 'HOLD' };
-                const st = gateObj?.state || { bits: [0, 0, 0, 0], prevClk: 0, mode: 'HOLD' };
+                if (gateObj && !gateObj.state) gateObj.state = { bits: [0, 0, 0, 0], prevClk: null, mode: 'HOLD' };
+                const st = gateObj?.state || { bits: [0, 0, 0, 0], prevClk: null, mode: 'HOLD' };
                 let bits = Array.isArray(st.bits) ? st.bits.slice(0, 4) : [0, 0, 0, 0];
                 let mode = st.mode || 'HOLD';
                 const rising = st.prevClk === 0 && clk === 1;
@@ -388,8 +388,8 @@
             }
             case 'SISO4': {
                 const si = V(0), clk = V(1), clrN = V(2);
-                if (gateObj && !gateObj.state) gateObj.state = { bits: [0, 0, 0, 0], prevClk: 0, mode: 'HOLD' };
-                const st = gateObj?.state || { bits: [0, 0, 0, 0], prevClk: 0, mode: 'HOLD' };
+                if (gateObj && !gateObj.state) gateObj.state = { bits: [0, 0, 0, 0], prevClk: null, mode: 'HOLD' };
+                const st = gateObj?.state || { bits: [0, 0, 0, 0], prevClk: null, mode: 'HOLD' };
                 let bits = Array.isArray(st.bits) ? st.bits.slice(0, 4) : [0, 0, 0, 0];
                 let mode = st.mode || 'HOLD';
                 const rising = st.prevClk === 0 && clk === 1;
@@ -406,8 +406,8 @@
             }
             case 'PISO4': {
                 const d0 = V(0), d1 = V(1), d2 = V(2), d3 = V(3), shLdN = V(4), clk = V(5);
-                if (gateObj && !gateObj.state) gateObj.state = { bits: [0, 0, 0, 0], prevClk: 0, mode: 'HOLD' };
-                const st = gateObj?.state || { bits: [0, 0, 0, 0], prevClk: 0, mode: 'HOLD' };
+                if (gateObj && !gateObj.state) gateObj.state = { bits: [0, 0, 0, 0], prevClk: null, mode: 'HOLD' };
+                const st = gateObj?.state || { bits: [0, 0, 0, 0], prevClk: null, mode: 'HOLD' };
                 let bits = Array.isArray(st.bits) ? st.bits.slice(0, 4) : [0, 0, 0, 0];
                 let mode = st.mode || 'HOLD';
                 const rising = st.prevClk === 0 && clk === 1;
@@ -425,8 +425,8 @@
             case 'USR4': {
                 const d0 = V(0), d1 = V(1), d2 = V(2), d3 = V(3);
                 const sr = V(4), sl = V(5), clk = V(6), clrN = V(7), s1 = V(8), s0 = V(9);
-                if (gateObj && !gateObj.state) gateObj.state = { bits: [0, 0, 0, 0], prevClk: 0, mode: 'HOLD' };
-                const st = gateObj?.state || { bits: [0, 0, 0, 0], prevClk: 0, mode: 'HOLD' };
+                if (gateObj && !gateObj.state) gateObj.state = { bits: [0, 0, 0, 0], prevClk: null, mode: 'HOLD' };
+                const st = gateObj?.state || { bits: [0, 0, 0, 0], prevClk: null, mode: 'HOLD' };
                 let bits = Array.isArray(st.bits) ? st.bits.slice(0, 4) : [0, 0, 0, 0];
                 let mode = st.mode || 'HOLD';
                 const rising = st.prevClk === 0 && clk === 1;
@@ -447,8 +447,8 @@
             }
             case 'RING4': {
                 const clk = V(0), clrN = V(1);
-                if (gateObj && !gateObj.state) gateObj.state = { bits: [1, 0, 0, 0], prevClk: 0, mode: 'RING' };
-                const st = gateObj?.state || { bits: [1, 0, 0, 0], prevClk: 0, mode: 'RING' };
+                if (gateObj && !gateObj.state) gateObj.state = { bits: [1, 0, 0, 0], prevClk: null, mode: 'RING' };
+                const st = gateObj?.state || { bits: [1, 0, 0, 0], prevClk: null, mode: 'RING' };
                 let bits = Array.isArray(st.bits) ? st.bits.slice(0, 4) : [1, 0, 0, 0];
                 let mode = st.mode || 'RING';
                 const rising = st.prevClk === 0 && clk === 1;
@@ -466,8 +466,8 @@
             }
             case 'JOHN4': {
                 const clk = V(0), clrN = V(1);
-                if (gateObj && !gateObj.state) gateObj.state = { bits: [0, 0, 0, 0], prevClk: 0, mode: 'HOLD' };
-                const st = gateObj?.state || { bits: [0, 0, 0, 0], prevClk: 0, mode: 'HOLD' };
+                if (gateObj && !gateObj.state) gateObj.state = { bits: [0, 0, 0, 0], prevClk: null, mode: 'HOLD' };
+                const st = gateObj?.state || { bits: [0, 0, 0, 0], prevClk: null, mode: 'HOLD' };
                 let bits = Array.isArray(st.bits) ? st.bits.slice(0, 4) : [0, 0, 0, 0];
                 let mode = st.mode || 'HOLD';
                 const rising = st.prevClk === 0 && clk === 1;
@@ -485,8 +485,8 @@
             }
             case 'BCD_CNT': {
                 const clk = V(0), en = V(1), clrN = V(2);
-                if (gateObj && !gateObj.state) gateObj.state = { count: 0, prevClk: 0, mode: 'HOLD' };
-                const st = gateObj?.state || { count: 0, prevClk: 0, mode: 'HOLD' };
+                if (gateObj && !gateObj.state) gateObj.state = { count: 0, prevClk: null, mode: 'HOLD' };
+                const st = gateObj?.state || { count: 0, prevClk: null, mode: 'HOLD' };
                 let count = Math.max(0, Math.min(9, Number(st.count) || 0));
                 let mode = st.mode || 'HOLD';
                 const rising = st.prevClk === 0 && clk === 1;

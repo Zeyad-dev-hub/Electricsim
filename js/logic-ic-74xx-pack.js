@@ -64,30 +64,35 @@
             model: '7401', partNumber: 'SN74LS01N',
             description: 'Quad 2-Input NAND Gate (Open-Collector · Reversed Pinout)',
             gateType: 'NAND-OC', fanIn: 2, pinCount: 14, vccPin: 14, gndPin: 7, iccMa: 4.4, tpdNs: 12,
+            openCollector: true,
             gates: QUAD_REV('NAND')
         },
         '7403': {
             model: '7403', partNumber: 'SN74LS03N',
             description: 'Quad 2-Input NAND Gate (Open-Collector · Standard Pinout)',
             gateType: 'NAND-OC', fanIn: 2, pinCount: 14, vccPin: 14, gndPin: 7, iccMa: 4.4, tpdNs: 12,
+            openCollector: true,
             gates: QUAD_STD('NAND')
         },
         '7405': {
             model: '7405', partNumber: 'SN74LS05N',
             description: 'Hex Inverter (6× Open-Collector NOT Gates)',
             gateType: 'NOT-OC', fanIn: 1, pinCount: 14, vccPin: 14, gndPin: 7, iccMa: 6.6, tpdNs: 12,
+            openCollector: true,
             gates: HEX_GATES('NOT')
         },
         '7406': {
             model: '7406', partNumber: 'SN7406N',
             description: 'Hex Inverting Buffer / High-Voltage Driver (30V OC)',
             gateType: 'INV-DRV', fanIn: 1, pinCount: 14, vccPin: 14, gndPin: 7, iccMa: 18.0, tpdNs: 15,
+            openCollector: true,
             gates: HEX_GATES('NOT')
         },
         '7407': {
             model: '7407', partNumber: 'SN7407N',
             description: 'Hex Non-Inverting Buffer / High-Voltage Driver',
             gateType: 'BUF-DRV', fanIn: 1, pinCount: 14, vccPin: 14, gndPin: 7, iccMa: 16.0, tpdNs: 14,
+            openCollector: true,
             gates: HEX_GATES('BUF')
         },
         '7414': {
@@ -480,7 +485,7 @@
                 9: 'F0', 10: 'F1', 11: 'F2', 12: 'GND', 13: 'F3', 14: 'A=B', 15: 'P\'', 16: 'Cn+4',
                 17: 'G\'', 18: 'B3', 19: 'A3', 20: 'B2', 21: 'A2', 22: 'B1', 23: 'A1', 24: 'VCC'
             },
-            outputs: [9, 10, 11, 13, 14, 15, 16, 17], gates: []
+            outputs: [9, 10, 11, 13, 14, 15, 16, 17], openCollectorPins: [14], gates: []
         },
         '74280': {
             model: '74280', partNumber: 'SN74LS280N',

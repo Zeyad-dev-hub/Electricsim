@@ -90,8 +90,15 @@
                 if (outPin === 'out1') return not(nextQ);
                 return nextQ;
             }
-            default:
+            default: {
+                const spec = L.BLOCK_SPECS && L.BLOCK_SPECS[type];
+                if (spec && spec.stateful) {
+                    const outSpec = (spec.outputs || []).find(o => o.pin === outPin);
+                    const pinLbl = outSpec ? outSpec.label : 'Q';
+                    return { kind: 'var', name: `${type}.${pinLbl}`, nodeId };
+                }
                 return { kind: 'gate', op: type, args, nodeId };
+            }
         }
     }
 

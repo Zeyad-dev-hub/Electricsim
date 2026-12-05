@@ -65,36 +65,99 @@
         }
     }
 
-    function recomputeAll() {
-        renderer.invalidate();
+    function recomputeAll(opts = {}) {
+        const topologyChanged = opts.topologyChanged !== false;
+        const truthChanged = opts.truthChanged !== false;
+        if (topologyChanged) {
+            renderer.invalidate();
+        }
         ensureFocusedOutput();
         evaluation = L.evaluateCircuit(doc());
-        truthTable = L.extractTruthTable(doc(), evaluation);
-        simplifiedByOutput.clear();
 
-        if (hasSimplifier) {
-            const style = $('notationSelect')?.value || 'compact';
-            for (const out of truthTable.outputs) {
-                const summary = truthTable.outputSummaries.get(out.name);
-                if (summary && summary.valid) {
-                    simplifiedByOutput.set(
-                        out.name,
-                        L.simplify({
-                            vars: truthTable.vars,
-                            mask16: summary.mask16,
-                            style
-                        })
-                    );
+        if (truthChanged || !truthTable) {
+            truthTable = L.extractTruthTable(doc(), evaluation);
+            simplifiedByOutput.clear();
+
+            if (hasSimplifier) {
+                const style = $('notationSelect')?.value || 'compact';
+                for (const out of truthTable.outputs) {
+                    const summary = truthTable.outputSummaries.get(out.name);
+                    if (summary && summary.valid) {
+                        simplifiedByOutput.set(
+                            out.name,
+                            L.simplify({
+                                vars: truthTable.vars,
+                                mask16: summary.mask16,
+                                style
+                            })
+                        );
+                    }
+                }
+            }
+
+            syncHeaderAndTools();
+            syncFormulaBar();
+            syncInspector();
+            syncDock();
+            syncFooter();
+            scheduleRender();
+            return;
+        }
+
+        // Signal-only fast path (clock ticks & input toggles):
+        // Avoids 16ms A* wire re-routing and 16ms 64-row truth table + Quine-McCluskey rebuilds!
+        if (!opts.clockTick && truthTable && truthTable.rows && truthTable.inputs) {
+            const curBits = truthTable.inputs.map(inp => (inp.value ? 1 : 0));
+            const tbody = $('truthTableBody');
+            for (let i = 0; i < truthTable.rows.length; i++) {
+                const r = truthTable.rows[i];
+                let match = true;
+                for (let j = 0; j < curBits.length; j++) {
+                    if (r.inputBits[j] !== curBits[j]) { match = false; break; }
+                }
+                r.active = match;
+                if (tbody && tbody.children[i]) {
+                    tbody.children[i].classList.toggle('active-row', match);
+                }
+            }
+            const kLen = Math.min(4, truthTable.vars.length);
+            let activeMinterm = 0;
+            for (let j = 0; j < kLen; j++) {
+                if (curBits[j]) activeMinterm |= (1 << (kLen - 1 - j));
+            }
+            document.querySelectorAll('#kmapContainer .logic-kmap-cell').forEach(cellEl => {
+                cellEl.classList.toggle('active-minterm', Number(cellEl.dataset.minterm) === activeMinterm);
+            });
+        }
+        // Update Live Boolean live-value pills in place without rebuilding AST DOM
+        if (truthTable && truthTable.outputs) {
+            const linesWrap = $('formulaLines');
+            if (linesWrap) {
+                const pills = linesWrap.querySelectorAll('.logic-formula-live-pill');
+                for (let i = 0; i < truthTable.outputs.length && i < pills.length; i++) {
+                    const out = truthTable.outputs[i];
+                    const evalNode = evaluation.nodes.get(out.id);
+                    const pill = pills[i];
+                    const isOne = Boolean(evalNode?.valid && evalNode.live === 1);
+                    pill.classList.toggle('is-one', isOne);
+                    const txt = evalNode?.loop
+                        ? 'Loop ↻'
+                        : evalNode?.valid
+                        ? `Now: ${evalNode.live}`
+                        : 'Unconnected ?';
+                    if (pill.textContent !== txt) pill.textContent = txt;
                 }
             }
         }
-
-        syncHeaderAndTools();
-        syncFormulaBar();
         syncInspector();
-        syncDock();
         syncFooter();
         scheduleRender();
+    }
+
+    function recomputeInputToggle() {
+        // When >4 inputs exist, toggling inputs 5..N changes the 4-var K-map slice -> refresh truth/K-map without re-routing wires
+        const needsSliceRefresh = Boolean(truthTable && truthTable.vars.length > 4);
+        recomputeAll({ topologyChanged: false, truthChanged: needsSliceRefresh, clockTick: false });
     }
 
     function syncHeaderAndTools() {
@@ -514,7 +577,7 @@
         sortedInputs.forEach((inp, idx) => {
             if (idx < bits.length) inp.value = bits[idx] ? 1 : 0;
         });
-        recomputeAll();
+        recomputeInputToggle();
     }
 
     function applyMintermIndex(mintermIndex) {
@@ -529,7 +592,7 @@
                 sortedInputs[j].value = (mintermIndex >> (k - 1 - j)) & 1;
             }
         }
-        recomputeAll();
+        recomputeInputToggle();
     }
 
     function renderKmapPanel() {
@@ -604,6 +667,7 @@
                     + (cell.value === 1 ? ' is-one' : '')
                     + (cell.minterm === activeMinterm ? ' active-minterm' : '')
                     + (inHighlightGroup ? ' group-highlight' : '');
+                td.dataset.minterm = String(cell.minterm);
                 td.title = `m${cell.minterm} · Click to set inputs to this cell`;
                 td.textContent = String(cell.value);
 
@@ -1002,12 +1066,14 @@
     }
 
     function loadSavedLogicDoc(loadedDoc, meta) {
-        const clean = sanitizeLogicDocForExport(loadedDoc);
-        // Reset transient session timestamps so clocks/555s run immediately after loading any saved JSON/PNG
+        const clean = L.repairDocument ? L.repairDocument(sanitizeLogicDocForExport(loadedDoc)) : sanitizeLogicDocForExport(loadedDoc);
+        // Always resume clocks & reset prevClk baseline so sequential schematics run immediately after PNG/JSON upload
         for (const g of (clean.gates || [])) {
             if (g.type === 'CLOCK' || g.type === 'TIMER555') {
                 delete g._lastToggleMs;
-                if (g.running === undefined) g.running = true;
+                g.running = true;
+            } else if (L.BLOCK_SPECS?.[g.type]?.clocked && g.state) {
+                g.state.prevClk = null;
             }
         }
         history.commit(clean);
@@ -1056,21 +1122,35 @@
             $('openFileInput').value = '';
             $('openFileInput').click();
         });
+        const validateLogicImport = raw => {
+            if (L.repairDocument) L.repairDocument(raw);
+            return L.validateDocument(raw);
+        };
+        const reportImportError = err => {
+            setHint(`⚠ ${err}`, true);
+            if (IO && typeof IO.showNotice === 'function') IO.showNotice(`⚠ ${err}`, true);
+        };
         $('openFileInput').addEventListener('change', async () => {
             const file = $('openFileInput').files && $('openFileInput').files[0];
             if (!file || !IO) return;
-            const res = await IO.readImportedFile(file, 'logic', L.validateDocument);
+            const res = await IO.readImportedFile(file, 'logic', validateLogicImport);
             if (res.ok) loadSavedLogicDoc(res.doc, res.meta);
-            else setHint(`⚠ ${res.error}`);
+            else reportImportError(res.error);
         });
     }
     if (IO) {
         IO.attachDropZone({
             expectedLab: 'logic',
             labTitle: 'Logic Lab',
-            validateFn: L.validateDocument,
+            validateFn: raw => {
+                if (L.repairDocument) L.repairDocument(raw);
+                return L.validateDocument(raw);
+            },
             onLoad: loadSavedLogicDoc,
-            onError: err => setHint(`⚠ ${err}`)
+            onError: err => {
+                setHint(`⚠ ${err}`, true);
+                if (typeof IO.showNotice === 'function') IO.showNotice(`⚠ ${err}`, true);
+            }
         });
     }
 
@@ -1136,6 +1216,14 @@
                 freeSnap: e.shiftKey
             };
         });
+    });
+
+    window.addEventListener('pointercancel', () => {
+        if (dragState && dragState.type === 'toolbarDrag') {
+            dragState = null;
+            cursorWorld = null;
+            scheduleRender();
+        }
     });
 
     window.addEventListener('pointermove', e => {
@@ -1245,25 +1333,28 @@
         }
         const found = L.findNode(doc(), selected.id);
         if (!found) return;
-        if (found.kind === 'input' || found.kind === 'const') {
+        if (found.kind === 'input') {
             found.node.value = found.node.value ? 0 : 1;
-            recomputeAll();
+            recomputeInputToggle();
+        } else if (found.kind === 'const') {
+            found.node.value = found.node.value ? 0 : 1;
+            recomputeAll({ topologyChanged: false, truthChanged: true });
         } else if (found.kind === 'gate' && L.BLOCK_SPECS?.[found.node.type]?.stateful) {
             if (found.node.type === 'CLOCK' || found.node.type === 'TIMER555') {
                 const nextQ = found.node.state?.q ? 0 : 1;
                 found.node.state = { ...(found.node.state || {}), q: nextQ, ticks: (found.node.state?.ticks || 0) + 1 };
             } else if (found.node.type === 'CNT4' || found.node.type === 'BCD_CNT') {
-                found.node.state = { count: 0, prevClk: found.node.state?.prevClk || 0, mode: 'CLEAR' };
+                found.node.state = { count: 0, prevClk: found.node.state?.prevClk ?? null, mode: 'CLEAR' };
             } else if (found.node.type === 'RING4') {
-                found.node.state = { bits: [1, 0, 0, 0], prevClk: found.node.state?.prevClk || 0, mode: 'INIT' };
+                found.node.state = { bits: [1, 0, 0, 0], prevClk: found.node.state?.prevClk ?? null, mode: 'INIT' };
             } else if (['REG4', 'SREG4', 'SISO4', 'PISO4', 'USR4', 'JOHN4'].includes(found.node.type)) {
-                found.node.state = { bits: [0, 0, 0, 0], prevClk: found.node.state?.prevClk || 0, mode: 'CLEAR' };
+                found.node.state = { bits: [0, 0, 0, 0], prevClk: found.node.state?.prevClk ?? null, mode: 'CLEAR' };
             } else {
                 const prevQ = found.node.state?.q ? 1 : 0;
                 const nextQ = prevQ ? 0 : 1;
-                found.node.state = { q: nextQ, qBar: nextQ ? 0 : 1, prevClk: found.node.state?.prevClk || 0, invalid: false, mode: 'HOLD' };
+                found.node.state = { q: nextQ, qBar: nextQ ? 0 : 1, prevClk: found.node.state?.prevClk ?? null, invalid: false, mode: 'HOLD' };
             }
-            recomputeAll();
+            recomputeAll({ topologyChanged: false, truthChanged: false, clockTick: true });
         }
     });
 
@@ -1801,7 +1892,11 @@
                     const found = L.findNode(history.doc, action.id);
                     if (found) {
                         found.node.value = found.node.value ? 0 : 1;
-                        recomputeAll();
+                        if (action.kind === 'const') {
+                            recomputeAll({ topologyChanged: false, truthChanged: true });
+                        } else {
+                            recomputeInputToggle();
+                        }
                         return;
                     }
                 }
@@ -1810,7 +1905,7 @@
                 if (found && (found.node.type === 'CLOCK' || found.node.type === 'TIMER555')) {
                     const nextQ = found.node.state?.q ? 0 : 1;
                     found.node.state = { ...(found.node.state || {}), q: nextQ, ticks: (found.node.state?.ticks || 0) + 1 };
-                    recomputeAll();
+                    recomputeAll({ topologyChanged: false, truthChanged: false, clockTick: true });
                     return;
                 }
             }
@@ -1861,6 +1956,9 @@
     }
 
     canvas.addEventListener('pointerup', finishPointer);
+    window.addEventListener('pointerup', e => {
+        if (dragState && dragState.type !== 'toolbarDrag') finishPointer(e);
+    });
     canvas.addEventListener('pointercancel', abandonPointers);
     canvas.addEventListener('lostpointercapture', abandonPointers);
     canvas.addEventListener('pointerleave', e => {
@@ -2029,7 +2127,8 @@
 
     // Live Clock Generator Engine + Transport Controls
     function stepAllClocks(force = false) {
-        if (!force && dragState) return;
+        // Only pause clocks during an actual spatial drag (not while clicking switches or holding buttons!)
+        if (!force && dragState && dragState.moved) return;
         const current = doc();
         const clocks = current.gates.filter(g => g.type === 'CLOCK' || g.type === 'TIMER555');
         if (!clocks.length) return;
@@ -2054,7 +2153,7 @@
                 changed = true;
             }
         }
-        if (changed) recomputeAll();
+        if (changed) recomputeAll({ topologyChanged: false, truthChanged: false, clockTick: true });
     }
     setInterval(() => stepAllClocks(false), 60);
 

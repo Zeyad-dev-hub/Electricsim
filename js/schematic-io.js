@@ -431,6 +431,25 @@
         };
     }
 
+    function showNotice(message, isError = false) {
+        if (typeof document === 'undefined' || !document.body) return;
+        let el = document.getElementById('esimIoToast');
+        if (!el) {
+            el = document.createElement('div');
+            el.id = 'esimIoToast';
+            el.setAttribute('role', 'alert');
+            el.style.cssText = 'position:fixed;top:16px;left:50%;transform:translateX(-50%);z-index:99999;max-width:min(92vw,560px);padding:10px 16px;border-radius:10px;font:600 13px/1.4 "Inter",system-ui,sans-serif;box-shadow:0 12px 32px rgba(0,0,0,0.45);transition:opacity 0.2s ease;pointer-events:none;';
+            document.body.appendChild(el);
+        }
+        el.style.background = isError ? 'rgba(127, 29, 29, 0.96)' : 'rgba(15, 23, 42, 0.94)';
+        el.style.border = isError ? '1px solid #f87171' : '1px solid #38bdf8';
+        el.style.color = isError ? '#fee2e2' : '#e0f2fe';
+        el.textContent = message;
+        el.style.opacity = '1';
+        clearTimeout(el._hideTimer);
+        el._hideTimer = setTimeout(() => { el.style.opacity = '0'; }, isError ? 6000 : 2800);
+    }
+
     const ElectricsimIO = {
         CHUNK_KEYWORD,
         crc32,
@@ -443,7 +462,8 @@
         readImportedFile,
         downloadSavedJson,
         downloadBWImage,
-        attachDropZone
+        attachDropZone,
+        showNotice
     };
 
     root.ElectricsimIO = ElectricsimIO;

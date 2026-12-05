@@ -5,7 +5,48 @@
     const units={resistor:[[1,'Ω'],[1e3,'kΩ'],[1e6,'MΩ']],lamp:[[1,'Ω'],[1e3,'kΩ'],[1e6,'MΩ']],capacitor:[[1,'F'],[1e-3,'mF'],[1e-6,'µF'],[1e-9,'nF']],inductor:[[1,'H'],[1e-3,'mH'],[1e-6,'µH']],voltage:[[1,'V'],[1e-3,'mV']],current:[[1,'A'],[1e-3,'mA'],[1e-6,'µA']],ac:[[1,'V'],[1e-3,'mV']],led:[[1,'V'],[1e-3,'mV']],zener:[[1,'V'],[1e-3,'mV']]};
     const TYPE_LABEL={voltage:'battery',ac:'AC source',diode:'diode',led:'LED',zener:'Zener diode',transformer:'transformer',resistor:'resistor',lamp:'lamp',capacitor:'capacitor',inductor:'inductor',switch:'switch',current:'current source'};
     const typeName=t=>TYPE_LABEL[t]||t;
-    const scopeHistory=[];
+    class ScopeRing{
+        constructor(cap=2400){this.cap=cap;this.buf=new Array(cap);this.head=0;this.count=0;}
+        get length(){return this.count;}
+        clear(){this.head=0;this.count=0;}
+        push(pt){
+            if(this.count<this.cap){
+                this.buf[(this.head+this.count)%this.cap]=pt;
+                this.count++;
+            }else{
+                this.buf[this.head]=pt;
+                this.head=(this.head+1)%this.cap;
+            }
+        }
+        at(idx){
+            const i=idx<0?this.count+idx:idx;
+            if(i<0||i>=this.count)return undefined;
+            return this.buf[(this.head+i)%this.cap];
+        }
+        dropBefore(cutoff){
+            while(this.count>2&&this.buf[this.head].time<cutoff){
+                this.head=(this.head+1)%this.cap;
+                this.count--;
+            }
+        }
+        forEach(fn){
+            for(let i=0;i<this.count;i++)fn(this.buf[(this.head+i)%this.cap],i);
+        }
+        filter(pred){
+            const out=[];
+            for(let i=0;i<this.count;i++){
+                const pt=this.buf[(this.head+i)%this.cap];
+                if(pred(pt,i))out.push(pt);
+            }
+            return out;
+        }
+        toArray(){
+            const out=new Array(this.count);
+            for(let i=0;i<this.count;i++)out[i]=this.buf[(this.head+i)%this.cap];
+            return out;
+        }
+    }
+    const scopeHistory=new ScopeRing(2400);
     let scopeTargetId=null,scopeManualTarget='auto',scopeTimebase='auto',scopeZoomRipple=false,scopeInvert=false,scopeHoverX=null,scopePrewarmKey=null,scopeIsPrewarmed=false;
     const reducedMotion=window.matchMedia('(prefers-reduced-motion: reduce)');
     let tool='select',selected=null,connection=null,pointer=null,drag=null,draft=null,pinch=null,placement=null,gesture=false;
@@ -81,7 +122,7 @@
     function select(hit){if(hit&&placement)setTool('select');selected=hit;sync();}
     function pause(){running=false;stepTarget=null;if(simulation.state)targetTime=simulation.state.time;sync();}
     function afterEdit(changed,wasRunning=false,live=false){
-        if(changed){running=false;stepTarget=null;targetTime=simulation.state?.time||0;scopeHistory.length=0;scopePrewarmKey=null;scopeIsPrewarmed=false;}
+        if(changed){running=false;stepTarget=null;targetTime=simulation.state?.time||0;scopeHistory.clear();scopePrewarmKey=null;scopeIsPrewarmed=false;}
         if(simulation.error){running=false;stepTarget=null;}
         if(live&&wasRunning&&!simulation.error)running=true;
         lastFrame=performance.now();readyMessage();sync();
@@ -158,7 +199,7 @@
     }
     function play(){
         if(simulation.error||!simulation.state)return;
-        if(scopeIsPrewarmed){scopeHistory.length=0;scopeIsPrewarmed=false;}
+        if(scopeIsPrewarmed){scopeHistory.clear();scopeIsPrewarmed=false;}
         if(!scaleReady)calibrate();running=true;stepTarget=null;targetTime=simulation.state.time;lastFrame=performance.now();readyMessage();sync();
     }
     function toggleRun(){if(running){pause();readyMessage();}else play();}
@@ -308,7 +349,7 @@
             pause();selected=null;connection=null;
             const next=D.makePreset(id);
             if(commit(next)){
-                simulation.reset();motion.reset();scopeHistory.length=0;scaleReady=false;targetTime=0;
+                simulation.reset();motion.reset();scopeHistory.clear();scaleReady=false;targetTime=0;
                 renderer.fit(doc());setTool('select');
                 if(D.presets[id].question)message(D.presets[id].name+' · '+D.presets[id].question);
                 requestDraw();
@@ -317,14 +358,14 @@
     }
     $('connectSelectedBtn').onclick=useSelected;
     $('fitBtn').onclick=()=>{renderer.fit(doc());requestDraw();};$('zoomInBtn').onclick=()=>zoom(1.25);$('zoomOutBtn').onclick=()=>zoom(.8);
-    $('resetBtn').onclick=()=>{pause();simulation.reset();motion.reset();scopeHistory.length=0;scopePrewarmKey=null;scopeIsPrewarmed=false;scaleReady=false;targetTime=0;readyMessage();sync();};
-    $('stepBtn').onclick=()=>{if(!simulation.state||simulation.error)return;if(scopeIsPrewarmed){scopeHistory.length=0;scopeIsPrewarmed=false;}if(!scaleReady)calibrate();pause();stepTarget=simulation.state.time+.01;sync();};
-    $('clearBtn').onclick=()=>{pause();selected=null;connection=null;if(commit(D.blank(),false)){simulation.reset();motion.reset();scopeHistory.length=0;scopePrewarmKey=null;scopeIsPrewarmed=false;scaleReady=false;renderer.view={panX:0,panY:0,zoom:1};setTool('select');}};
+    $('resetBtn').onclick=()=>{pause();simulation.reset();motion.reset();scopeHistory.clear();scopePrewarmKey=null;scopeIsPrewarmed=false;scaleReady=false;targetTime=0;readyMessage();sync();};
+    $('stepBtn').onclick=()=>{if(!simulation.state||simulation.error)return;if(scopeIsPrewarmed){scopeHistory.clear();scopeIsPrewarmed=false;}if(!scaleReady)calibrate();pause();stepTarget=simulation.state.time+.01;sync();};
+    $('clearBtn').onclick=()=>{pause();selected=null;connection=null;if(commit(D.blank(),false)){simulation.reset();motion.reset();scopeHistory.clear();scopePrewarmKey=null;scopeIsPrewarmed=false;scaleReady=false;renderer.view={panX:0,panY:0,zoom:1};setTool('select');}};
     const IO=window.ElectricsimIO;
     function loadSavedCircuitDoc(loadedDoc,meta){
         pause();selected=null;connection=null;
         if(commit(loadedDoc)){
-            simulation.reset();motion.reset();scopeHistory.length=0;scopePrewarmKey=null;scopeIsPrewarmed=false;scaleReady=false;targetTime=0;
+            simulation.reset();motion.reset();scopeHistory.clear();scopePrewarmKey=null;scopeIsPrewarmed=false;scaleReady=false;targetTime=0;
             if($('exampleSelect'))$('exampleSelect').value='';
             renderer.fit(doc());setTool('select');
             const label=(meta&&(meta.sourceFilename||meta.name))||'saved circuit';
@@ -369,7 +410,7 @@
             onError:err=>message(err,true)
         });
     }
-    if($('scopeClearBtn'))$('scopeClearBtn').onclick=()=>{scopeHistory.length=0;scopePrewarmKey='cleared';scopeIsPrewarmed=false;scopeHoverX=null;drawScope(simulation.state?.acceptedSolution);};
+    if($('scopeClearBtn'))$('scopeClearBtn').onclick=()=>{scopeHistory.clear();scopePrewarmKey='cleared';scopeIsPrewarmed=false;scopeHoverX=null;drawScope(simulation.state?.acceptedSolution);};
     if($('scopeZoomRippleBtn'))$('scopeZoomRippleBtn').onclick=()=>{
         scopeZoomRipple=!scopeZoomRipple;
         $('scopeZoomRippleBtn').setAttribute('aria-pressed',String(scopeZoomRipple));
@@ -382,12 +423,12 @@
     };
     if($('scopeTimebaseSelect'))$('scopeTimebaseSelect').onchange=()=>{
         scopeTimebase=$('scopeTimebaseSelect').value||'auto';
-        scopeHistory.length=0;scopePrewarmKey=null;scopeIsPrewarmed=false;
+        scopeHistory.clear();scopePrewarmKey=null;scopeIsPrewarmed=false;
         refreshMeasurements(true);
     };
     if($('scopeTargetSelect'))$('scopeTargetSelect').onchange=()=>{
         scopeManualTarget=$('scopeTargetSelect').value||'auto';
-        scopeHistory.length=0;scopePrewarmKey=null;scopeIsPrewarmed=false;
+        scopeHistory.clear();scopePrewarmKey=null;scopeIsPrewarmed=false;
         refreshMeasurements(true);
     };
     {
@@ -531,7 +572,7 @@
     }
     function recordScopeSample(time,solution,target=pickScopeComponent()){
         if(!target||!solution)return;
-        if(scopeTargetId!==target.id){scopeTargetId=target.id;scopeHistory.length=0;scopePrewarmKey=null;}
+        if(scopeTargetId!==target.id){scopeTargetId=target.id;scopeHistory.clear();scopePrewarmKey=null;}
         const r=solution.componentResults[target.id];if(!r)return;
         const {v,i}=readScopeProbe(target,r);
         const energy=computeTotalReactiveEnergy(solution);
@@ -544,7 +585,7 @@
         }
         const last=scopeHistory.at(-1);
         if(time<last.time-1e-9){
-            scopeHistory.length=0;
+            scopeHistory.clear();
             scopeHistory.push(pt);
             return;
         }
@@ -553,12 +594,11 @@
             scopeHistory.push(pt);
         }
         const cutoff=time-span;
-        while(scopeHistory.length>2&&scopeHistory[0].time<cutoff)scopeHistory.shift();
-        if(scopeHistory.length>2400)scopeHistory.splice(0,scopeHistory.length-2400);
+        scopeHistory.dropBefore(cutoff);
     }
     function recordStateSamples(state){
         const target=pickScopeComponent();if(!target||!state)return;
-        if(scopeTargetId!==target.id){scopeTargetId=target.id;scopeHistory.length=0;}
+        if(scopeTargetId!==target.id){scopeTargetId=target.id;scopeHistory.clear();}
         if(Array.isArray(state.samples)&&state.samples.length){
             for(const s of state.samples){
                 if(s&&s.solution)recordScopeSample(s.time,s.solution,target);
@@ -576,7 +616,7 @@
         try{
             const span=getScopeWindowSpan();
             let tempState=D.initializeTransient(simulation.compiled);
-            scopeHistory.length=0;
+            scopeHistory.clear();
             scopeTargetId=target.id;
             recordScopeSample(tempState.time,tempState.acceptedSolution,target);
             const steps=96;
@@ -602,11 +642,11 @@
     function computeScopeStats(target){
         if(!target||scopeHistory.length<2)return null;
         const sign=scopeInvert?-1:1;
-        const tMin=scopeHistory[0].time,tMax=scopeHistory.at(-1).time,totalSpan=tMax-tMin;
+        const tMin=scopeHistory.at(0).time,tMax=scopeHistory.at(-1).time,totalSpan=tMax-tMin;
         // Skip initial turn-on transient when analyzing steady-state cycles if window is wide
         const steadyStart=scopeHistory.length>=16&&totalSpan>1e-4?tMin+totalSpan*0.25:tMin;
         let steady=scopeHistory.filter(p=>p.time>=steadyStart);
-        if(steady.length<3)steady=scopeHistory;
+        if(steady.length<3)steady=scopeHistory.toArray();
         let sMax=-Infinity,sMin=Infinity;
         for(const p of steady){
             const v=sign*p.v;
@@ -754,7 +794,7 @@
             ctx.fillText('Build or select a circuit component to probe V(t) & I(t)',w/2,padT+plotH/2);
             return;
         }
-        if(scopeTargetId!==target.id){scopeTargetId=target.id;scopeHistory.length=0;scopePrewarmKey=null;}
+        if(scopeTargetId!==target.id){scopeTargetId=target.id;scopeHistory.clear();scopePrewarmKey=null;}
         prewarmScopeIfNeeded(target);
         if(!scopeHistory.length)recordScopeSample(simulation.state?.time||0,solution,target);
         const sign=scopeInvert?-1:1;
@@ -817,11 +857,15 @@
             $('scopeFreq').textContent=`Freq: ${stats.freq!==null?D.format(stats.freq,'Hz'):(stats.vRipple>1e-4?'Transient':'DC')}`;
         }
 
-        const tMin=scopeHistory[0].time,tMax=Math.max(tMin+1e-9,scopeHistory.at(-1).time);
-        const vVals=scopeHistory.map(p=>sign*p.v);
-        const iVals=scopeHistory.map(p=>sign*p.i);
-        const vAllMin=Math.min(...vVals),vAllMax=Math.max(...vVals);
-        const iAllMin=Math.min(...iVals),iAllMax=Math.max(...iVals);
+        const tMin=scopeHistory.at(0).time,tMax=Math.max(tMin+1e-9,scopeHistory.at(-1).time);
+        let vAllMin=Infinity,vAllMax=-Infinity,iAllMin=Infinity,iAllMax=-Infinity;
+        scopeHistory.forEach(p=>{
+            const sv=sign*p.v,si=sign*p.i;
+            if(sv<vAllMin)vAllMin=sv;
+            if(sv>vAllMax)vAllMax=sv;
+            if(si<iAllMin)iAllMin=si;
+            if(si>iAllMax)iAllMax=si;
+        });
         const maxAbsV=Math.max(1e-3,Math.abs(vAllMin),Math.abs(vAllMax));
         const maxAbsI=Math.max(1e-6,Math.abs(iAllMin),Math.abs(iAllMax));
         const mapX=t=>padL+((t-tMin)/Math.max(1e-9,tMax-tMin))*plotW;
@@ -922,8 +966,8 @@
             const frac=(scopeHoverX-padL)/plotW;
             const tCursor=tMin+frac*(tMax-tMin);
             let lo=0,hi=scopeHistory.length-1;
-            while(hi-lo>1){const mid=(lo+hi)>>1;if(scopeHistory[mid].time<=tCursor)lo=mid;else hi=mid;}
-            const a=scopeHistory[lo],b=scopeHistory[hi];
+            while(hi-lo>1){const mid=(lo+hi)>>1;if(scopeHistory.at(mid).time<=tCursor)lo=mid;else hi=mid;}
+            const a=scopeHistory.at(lo),b=scopeHistory.at(hi);
             const dtSeg=Math.max(1e-12,b.time-a.time);
             const u=Math.max(0,Math.min(1,(tCursor-a.time)/dtSeg));
             const vCur=sign*(a.v+u*(b.v-a.v));

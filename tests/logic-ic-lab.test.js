@@ -1902,7 +1902,7 @@ check('6.15: Cross-lab 5-scan bugfixes — PNG clock recovery, cascaded RCO, UID
     const logicJs = fs.readFileSync(path.join(__dirname, '..', 'js', 'logic.js'), 'utf8');
     assert.ok(logicJs.includes('sanitizeLogicDocForExport'), 'logic.js must sanitize transient clock timestamps on save/export');
     assert.ok(logicJs.includes('elapsed < 0 || elapsed >= halfPeriodMs'), 'logic.js must recover immediately when _lastToggleMs is ahead of performance.now()');
-    assert.ok(logicJs.includes('if (!force && dragState) return;'), 'logic.js must pause clock ticks during active drag');
+    assert.ok(logicJs.includes('if (!force && dragState && dragState.moved) return;'), 'logic.js must pause clock ticks only during active spatial drag');
 
     // 2) Logic Lab: Cascaded synchronous BCD_CNT (RCO -> EN) increments tens digit from 09 -> 10 on exact rollover edge
     {
@@ -2221,10 +2221,23 @@ check('6.17: Logic IC Lab — Heavy wiring isolation (zero clock crosstalk) & O(
             ClassicLab.createICComponent('battery', -200, 0, { id: 'b1', rotation: 180 }),
             ClassicLab.createICComponent('vcc', -100, 0, { id: 'v1', rotation: 180 }),
             ClassicLab.createICComponent('resistor', 0, 0, { id: 'r1', ohms: 220, rotation: 180 }),
+            ClassicLab.createICComponent('capacitor', 50, 0, { id: 'c1', farads: 1e-5, rotation: 180 }),
             ClassicLab.createICComponent('gnd', 100, 0, { id: 'g1', rotation: 180 }),
             ClassicLab.createICComponent('7400', 260, 0, { id: 'u0', rotation: 180 })
         );
+        // Verify capacitor across +5V and GND NEVER causes a short circuit & exposes all 7 options in HTML
+        ClassicLab.connectICWire(rotDoc, 'v1:pin', 'c1:a');
+        ClassicLab.connectICWire(rotDoc, 'c1:b', 'g1:pin');
+        assert.deepEqual(ClassicLab.validateICDoc(rotDoc), [], 'Capacitor bench must validate cleanly');
+        const icHtmlCap = fs.readFileSync(path.join(__dirname, '..', 'pages', 'logic-ic.html'), 'utf8');
+        assert.ok(icHtmlCap.includes('data-ic-tool="capacitor"') && icHtmlCap.includes('id="icCapacitorFaradsSelect"'), 'pages/logic-ic.html must expose Capacitor tool & selector');
+        for (const fv of ['1e-8', '1e-7', '1e-6', '1e-5', '4.7e-5', '1e-4', '4.7e-4']) {
+            assert.ok(icHtmlCap.includes(`value="${fv}"`), `Capacitor selector must include ${fv} F`);
+        }
         const rotEv = ClassicLab.evaluateICBench(rotDoc);
+        assert.equal(rotEv.anyShort, false, 'Capacitor across +5V and GND must NOT trigger a short circuit');
+        assert.equal(rotEv.pinValues.get('c1:a'), 1);
+        assert.equal(rotEv.pinValues.get('c1:b'), 0);
         for (const bw of [false, true]) {
             const stack = [0];
             let curRot = 0;
@@ -2256,6 +2269,264 @@ check('6.17: Logic IC Lab — Heavy wiring isolation (zero clock crosstalk) & O(
             }
         }
     }
+});
+
+check('6.18: Logic IC Lab — 256/512-wire scalability, incremental routing, open-collector wired-AND & 74595 pre-edge latch', () => {
+    // 1) 256-wire and 512-wire Logic IC benches: routing, incremental patch, signal propagation, & JSON round-trip
+    const buildHeavyICBench = nChips => {
+        const doc = ClassicLab.blankICDoc();
+        doc.autoPower = true;
+        doc.components.push(
+            ClassicLab.createICComponent('clock', -420, -100, { id: 'clk0', value: 1 }),
+            ClassicLab.createICComponent('logic_state', -420, 100, { id: 'sw0', value: 1 })
+        );
+        for (let i = 0; i < nChips; i++) {
+            const col = i % 8;
+            const row = Math.floor(i / 8);
+            const ic = ClassicLab.createICComponent('7408', -180 + col * 240, -180 + row * 220, { id: `u${i}` });
+            doc.components.push(ic);
+            ClassicLab.connectICWire(doc, i === 0 ? 'sw0:out' : `u${i - 1}:3`, `u${i}:1`);
+            ClassicLab.connectICWire(doc, 'clk0:out', `u${i}:2`);
+            ClassicLab.connectICWire(doc, `u${i}:3`, `u${i}:4`);
+            ClassicLab.connectICWire(doc, `u${i}:3`, `u${i}:5`);
+            ClassicLab.connectICWire(doc, `u${i}:6`, `u${i}:9`);
+            ClassicLab.connectICWire(doc, `u${i}:6`, `u${i}:10`);
+            ClassicLab.connectICWire(doc, `u${i}:8`, `u${i}:12`);
+            ClassicLab.connectICWire(doc, `u${i}:8`, `u${i}:13`);
+        }
+        return doc;
+    };
+
+    for (const nChips of [32, 64]) {
+        const expectedWires = nChips * 8; // 256 and 512 wires
+        const doc = buildHeavyICBench(nChips);
+        assert.equal(doc.wires.length, expectedWires, `Expected ${expectedWires} wires`);
+        assert.deepEqual(ClassicLab.validateICDoc(doc), [], `${expectedWires}-wire bench must validate cleanly`);
+        const ev = ClassicLab.evaluateICBench(doc);
+        assert.equal(ev.anyShort, false, `${expectedWires}-wire bench must have zero short circuits`);
+
+        // Warm JIT once, then verify cold route and incremental 1-wire patch speed
+        ClassicLab.computeICWireGeometry(doc, ev.pins, ev.pinToNet);
+        const t0 = performance.now();
+        const geom = ClassicLab.computeICWireGeometry(doc, ev.pins, ev.pinToNet);
+        const tCold = performance.now() - t0;
+        assert.equal(geom.routes.size, expectedWires, `All ${expectedWires} wires must have routed geometry`);
+        assert.ok(tCold < 120, `${expectedWires}-wire cold route should stay fast (got ${tCold.toFixed(1)}ms)`);
+
+        // Connect 1 more wire -> incremental patch must be fast and preserve all routes
+        ClassicLab.connectICWire(doc, `u${nChips - 1}:11`, 'u0:12');
+        const ev2 = ClassicLab.evaluateICBench(doc);
+        const t1 = performance.now();
+        ClassicLab.patchICWireGeometry(geom, doc, ev2.pins, ev2.pinToNet);
+        const tPatch = performance.now() - t1;
+        assert.equal(geom.routes.size, expectedWires + 1, `Incremental patch must contain ${expectedWires + 1} routes`);
+        assert.ok(tPatch < 25, `${expectedWires}-wire 1-wire incremental patch must stay sub-frame (got ${tPatch.toFixed(1)}ms)`);
+    }
+
+    // 2) Open-collector wired-AND (7403 + 7405 sharing a bus with pull-up resistor -> ZERO false short circuit!)
+    {
+        const ocDoc = ClassicLab.blankICDoc();
+        ocDoc.autoPower = true;
+        const vcc = ClassicLab.createICComponent('vcc', -200, -140, { id: 'vcc1' });
+        const pullup = ClassicLab.createICComponent('resistor', -60, -140, { id: 'rpu', ohms: 3300 });
+        const inA = ClassicLab.createICComponent('logic_state', -240, -20, { id: 'inA', value: 1 });
+        const inB = ClassicLab.createICComponent('logic_state', -240, 40, { id: 'inB', value: 1 });
+        const inC = ClassicLab.createICComponent('logic_state', -240, 120, { id: 'inC', value: 0 });
+        const u03 = ClassicLab.createICComponent('7403', 0, 0, { id: 'u03' }); // NAND-OC: (1,1) -> 0 (pulls bus LOW)
+        const u05 = ClassicLab.createICComponent('7405', 0, 160, { id: 'u05' }); // NOT-OC: (0) -> 1 (releases Hi-Z)
+        const prb = ClassicLab.createICComponent('probe', 200, 60, { id: 'prb1' });
+        ocDoc.components.push(vcc, pullup, inA, inB, inC, u03, u05, prb);
+        ClassicLab.connectICWire(ocDoc, 'vcc1:pin', 'rpu:a');
+        ClassicLab.connectICWire(ocDoc, 'rpu:b', 'prb1:tip');
+        ClassicLab.connectICWire(ocDoc, 'inA:out', 'u03:1');
+        ClassicLab.connectICWire(ocDoc, 'inB:out', 'u03:2');
+        ClassicLab.connectICWire(ocDoc, 'u03:3', 'prb1:tip');
+        ClassicLab.connectICWire(ocDoc, 'inC:out', 'u05:1');
+        ClassicLab.connectICWire(ocDoc, 'u05:2', 'prb1:tip');
+
+        // u03 outputs 0 (strong sink) while u05 outputs 1 (OC Hi-Z) + 3.3k pull-up -> bus LOW, ZERO conflict!
+        let ev = ClassicLab.evaluateICBench(ocDoc);
+        assert.equal(ev.anyShort, false, 'Open-collector wired-AND with one LOW and one HIGH must NOT trigger a short circuit');
+        assert.equal(ev.probeStates.get('prb1').val, 0, 'Wired-AND bus must be pulled LOW by active OC sink');
+
+        // Now release u03 too (inA=0 -> NAND=1 OC Hi-Z) -> pull-up pulls bus HIGH!
+        inA.value = 0;
+        ev = ClassicLab.evaluateICBench(ocDoc);
+        assert.equal(ev.anyShort, false, 'Open-collector wired-AND with both HIGH must have zero conflict');
+        assert.equal(ev.probeStates.get('prb1').val, 1, 'Wired-AND bus must be pulled HIGH by pull-up resistor');
+    }
+
+    // 3) 74595 simultaneous SRCLK + RCLK must latch pre-edge shift register (TI SN74HC595N datasheet)
+    {
+        const doc = ClassicLab.blankICDoc();
+        doc.autoPower = true;
+        const ser = ClassicLab.createICComponent('logic_state', -220, -60, { id: 'ser', value: 1 });
+        const clk = ClassicLab.createICComponent('logic_state', -220, 40, { id: 'clk', value: 0 });
+        const ic = ClassicLab.createICComponent('74595', 0, 0, { id: 'u595' });
+        doc.components.push(ser, clk, ic);
+        ClassicLab.connectICWire(doc, 'ser:out', 'u595:14');
+        ClassicLab.connectICWire(doc, 'clk:out', 'u595:11'); // SRCLK
+        ClassicLab.connectICWire(doc, 'clk:out', 'u595:12'); // RCLK tied to SRCLK
+
+        ClassicLab.evaluateICBench(doc);
+        // Pulse 1: shift becomes 0x01, latch captures pre-edge 0x00
+        clk.value = 1;
+        let ev = ClassicLab.evaluateICBench(doc);
+        assert.equal(ic.state.shift595, 0x01, '74595 shift reg must be 0x01 after pulse 1');
+        assert.equal(ic.state.latch595, 0x00, '74595 tied-clock latch must lag shift reg (0x00 on pulse 1)');
+        assert.equal(ev.pinValues.get('u595:15'), 0, '74595 QA stays 0 on pulse 1 when clocks are tied');
+        clk.value = 0;
+        ClassicLab.evaluateICBench(doc);
+
+        // Pulse 2 (SER=0): shift becomes 0x02, latch captures pre-edge 0x01 -> QA=1, QB=0!
+        ser.value = 0;
+        clk.value = 1;
+        ev = ClassicLab.evaluateICBench(doc);
+        assert.equal(ic.state.shift595, 0x02, '74595 shift reg must be 0x02 after pulse 2');
+        assert.equal(ic.state.latch595, 0x01, '74595 tied-clock latch must capture pre-edge 0x01 on pulse 2');
+        assert.equal(ev.pinValues.get('u595:15'), 1, '74595 QA becomes 1 on pulse 2');
+        assert.equal(ev.pinValues.get('u595:1'), 0, '74595 QB stays 0 on pulse 2');
+    }
+});
+
+check('6.19: Cross-lab logical bugfixes — Logic Lab 3-stage T_FF ripple counter, Electronics Lab 7476 ripple cascade & Semiconductor guard', () => {
+    // 1) Logic Lab: 3-stage T_FF ripple counter (Q' -> next CLK) must count [1,2,3,4,5,6,7,0] with ZERO spurious initial edge
+    {
+        const doc = L.blank();
+        const clk = L.createInput(doc, -240, 0, 'A', 0);
+        const hi = L.createConst(1, -240, -100);
+        const ff0 = L.createGate('T_FF', -60, 0);
+        const ff1 = L.createGate('T_FF', 100, 0);
+        const ff2 = L.createGate('T_FF', 260, 0);
+        doc.inputs.push(clk);
+        doc.consts.push(hi);
+        doc.gates.push(ff0, ff1, ff2);
+        L.connectWire(doc, { nodeId: hi.id, pin: 'out' }, { nodeId: ff0.id, pin: 'in0' });
+        L.connectWire(doc, { nodeId: hi.id, pin: 'out' }, { nodeId: ff1.id, pin: 'in0' });
+        L.connectWire(doc, { nodeId: hi.id, pin: 'out' }, { nodeId: ff2.id, pin: 'in0' });
+        L.connectWire(doc, { nodeId: hi.id, pin: 'out' }, { nodeId: ff0.id, pin: 'in2' });
+        L.connectWire(doc, { nodeId: hi.id, pin: 'out' }, { nodeId: ff1.id, pin: 'in2' });
+        L.connectWire(doc, { nodeId: hi.id, pin: 'out' }, { nodeId: ff2.id, pin: 'in2' });
+        L.connectWire(doc, { nodeId: clk.id, pin: 'out' }, { nodeId: ff0.id, pin: 'in1' });
+        L.connectWire(doc, { nodeId: ff0.id, pin: 'out1' }, { nodeId: ff1.id, pin: 'in1' }); // Q0' -> CLK1
+        L.connectWire(doc, { nodeId: ff1.id, pin: 'out1' }, { nodeId: ff2.id, pin: 'in1' }); // Q1' -> CLK2
+
+        L.evaluateCircuit(doc);
+        assert.equal((ff0.state.q) | (ff1.state.q << 1) | (ff2.state.q << 2), 0, '3-stage T_FF ripple counter must start at 0 before first clock');
+
+        const seq = [];
+        for (let step = 0; step < 8; step++) {
+            clk.value = 1;
+            L.evaluateCircuit(doc);
+            seq.push((ff0.state.q ? 1 : 0) | ((ff1.state.q ? 1 : 0) << 1) | ((ff2.state.q ? 1 : 0) << 2));
+            clk.value = 0;
+            L.evaluateCircuit(doc);
+        }
+        assert.deepEqual(seq, [1, 2, 3, 4, 5, 6, 7, 0], '3-stage T_FF ripple counter must produce exact binary count [1..7, 0]');
+    }
+
+    // 2) Electronics Lab: 7476 1Q -> 2CLK ripple cascade must toggle FF2 on FF1 falling edge
+    {
+        const ELab = Lab;
+        const doc = ELab.blankICDoc();
+        doc.autoPower = true;
+        const bat = ELab.createICComponent('battery', -300, -100, { id: 'bat1' });
+        const clk = ELab.createICComponent('clock', -300, 40, { id: 'clk1', value: 0 });
+        const ic = ELab.createICComponent('7476', 0, 0, { id: 'u76' });
+        doc.components.push(bat, clk, ic);
+        // Tie J1, K1, J2, K2, PRE1', CLR1', PRE2', CLR2' HIGH (+5V)
+        for (const p of [2, 3, 4, 16, 7, 8, 9, 12]) {
+            ELab.connectICWire(doc, 'bat1:pos', `u76:${p}`);
+        }
+        ELab.connectICWire(doc, 'clk1:out', 'u76:1');  // 1CLK
+        ELab.connectICWire(doc, 'u76:15', 'u76:6');    // 1Q -> 2CLK (ripple cascade!)
+
+        const readQ = ev => [ev.pinValues.get('u76:15'), ev.pinValues.get('u76:11')];
+        ELab.evaluateICBench(doc);
+        // Falling edge 1: 1Q toggles 0 -> 1 (2Q stays 0)
+        clk.value = 1; ELab.evaluateICBench(doc);
+        clk.value = 0; let ev = ELab.evaluateICBench(doc);
+        assert.deepEqual(readQ(ev), [1, 0], 'Electronics Lab 7476 after 1st falling edge: 1Q=1, 2Q=0');
+        // Falling edge 2: 1Q toggles 1 -> 0, rippling falling edge into 2CLK so 2Q toggles 0 -> 1!
+        clk.value = 1; ELab.evaluateICBench(doc);
+        clk.value = 0; ev = ELab.evaluateICBench(doc);
+        assert.deepEqual(readQ(ev), [0, 1], 'Electronics Lab 7476 ripple cascade after 2nd falling edge: 1Q=0, 2Q=1');
+    }
+
+    // 3) Semiconductor Lab: extreme/out-of-range donor/acceptor inputs must never produce NaN
+    {
+        const Semi = require('../js/semiconductor-model.js');
+        const res = Semi.solve({ temperature: 600, donor: 1e18, acceptor: 1e18, voltage: 5, power: true, length: 2, area: 0.25 });
+        assert.ok(Number.isFinite(res.n) && Number.isFinite(res.p) && Number.isFinite(res.sigma) && Number.isFinite(res.current),
+            'SemiconductorModel.solve must stay finite even for extreme doping inputs');
+    }
+});
+
+check('6.20: NE555 / TIMER555 — Press-resilient oscillation & astable RC-tie across Logic IC Lab, Logic Lab & Electronics Lab', () => {
+    const fs = require('node:fs');
+    const path = require('node:path');
+
+    // 1) Logic IC Lab: Classic astable RC-tied NE555 (Pin 2 <-> Pin 6 + R1/R2 + Capacitor) must hold/toggle q555 cleanly
+    {
+        const doc = ClassicLab.blankICDoc();
+        doc.autoPower = false;
+        const vcc = ClassicLab.createICComponent('vcc', -240, -100, { id: 'vcc1' });
+        const gnd = ClassicLab.createICComponent('gnd', -240, 120, { id: 'gnd1' });
+        const r1 = ClassicLab.createICComponent('resistor', -120, -60, { id: 'r1', ohms: 1000 });
+        const r2 = ClassicLab.createICComponent('resistor', -120, 0, { id: 'r2', ohms: 4700 });
+        const c1 = ClassicLab.createICComponent('capacitor', -120, 80, { id: 'c1', farads: 1e-5 });
+        const u555 = ClassicLab.createICComponent('NE555', 60, 0, { id: 'u555' });
+        const prb = ClassicLab.createICComponent('probe', 240, 0, { id: 'prb1' });
+        doc.components.push(vcc, gnd, r1, r2, c1, u555, prb);
+
+        ClassicLab.connectICWire(doc, 'vcc1:pin', 'u555:8');
+        ClassicLab.connectICWire(doc, 'vcc1:pin', 'u555:4');
+        ClassicLab.connectICWire(doc, 'gnd1:pin', 'u555:1');
+        ClassicLab.connectICWire(doc, 'vcc1:pin', 'r1:a');
+        ClassicLab.connectICWire(doc, 'r1:b', 'u555:7');
+        ClassicLab.connectICWire(doc, 'u555:7', 'r2:a');
+        ClassicLab.connectICWire(doc, 'r2:b', 'u555:6');
+        ClassicLab.connectICWire(doc, 'u555:6', 'u555:2'); // Astable tie: Pin 6 <-> Pin 2!
+        ClassicLab.connectICWire(doc, 'u555:2', 'c1:a');
+        ClassicLab.connectICWire(doc, 'c1:b', 'gnd1:pin');
+        ClassicLab.connectICWire(doc, 'u555:3', 'prb1:tip');
+
+        u555.state = { q555: 1 };
+        let ev = ClassicLab.evaluateICBench(doc);
+        assert.equal(ev.anyShort, false, 'Astable RC-tied NE555 bench must have zero short circuits');
+        assert.equal(ev.pinValues.get('u555:3'), 1, 'Astable RC-tied NE555 must hold OUT=1 when q555=1 (not snapped to 0 by pull-up)');
+        assert.equal(ev.probeStates.get('prb1').val, 1, 'Probe on Pin 3 must read HIGH');
+
+        // Re-evaluate (simulating pressing an unrelated switch/button on the bench) -> q555 must stay 1!
+        ev = ClassicLab.evaluateICBench(doc);
+        assert.equal(ev.pinValues.get('u555:3'), 1, 'Re-evaluating bench must never reset astable NE555 OUT=1');
+
+        // Toggle q555 -> 0 (next clock tick) -> OUT becomes 0
+        u555.state.q555 = 0;
+        ev = ClassicLab.evaluateICBench(doc);
+        assert.equal(ev.pinValues.get('u555:3'), 0, 'Astable RC-tied NE555 must switch to OUT=0 when q555=0');
+
+        // Active-low RST' (Pin 4 -> GND) must override astable and force OUT=0 even if q555=1
+        doc.wires = doc.wires.filter(w => w.to !== 'u555:4' && w.from !== 'u555:4');
+        ClassicLab.connectICWire(doc, 'gnd1:pin', 'u555:4');
+        u555.state.q555 = 1;
+        ev = ClassicLab.evaluateICBench(doc);
+        assert.equal(ev.pinValues.get('u555:3'), 0, 'Pulling NE555 Pin 4 RST\' LOW must force OUT=0');
+    }
+
+    // 2) Source guards across all 3 labs: clocks/555 only pause on dragState.moved, drag cleanup on pointercancel/blur,
+    //    and Electronics Lab preserves transient dt > 0 in recompute() instead of dt=0 DC open-circuit reset!
+    const classicSrc = fs.readFileSync(path.join(__dirname, '..', 'js', 'logic-ic-classic.js'), 'utf8');
+    const logicSrc = fs.readFileSync(path.join(__dirname, '..', 'js', 'logic.js'), 'utf8');
+    const elabSrc = fs.readFileSync(path.join(__dirname, '..', 'js', 'logic-ic-lab.js'), 'utf8');
+
+    assert.ok(classicSrc.includes('if (dragState && dragState.moved) return;'), 'logic-ic-classic.js must not pause NE555/clocks when pressing buttons/switches');
+    assert.ok(classicSrc.includes('abandonCanvasDrag') && classicSrc.includes('lostpointercapture'), 'logic-ic-classic.js must clean up stale dragState on pointercancel/lostpointercapture/blur');
+    assert.ok(logicSrc.includes('if (!force && dragState && dragState.moved) return;'), 'logic.js must not pause TIMER555/clocks on click/press');
+    assert.ok(logicSrc.includes("window.addEventListener('pointercancel'"), 'logic.js must clear stale toolbarDrag on pointercancel');
+    assert.ok(elabSrc.includes('if (icMain.hidden || (dragState && dragState.moved)) return;'), 'logic-ic-lab.js must not pause clocks on non-moved press');
+    assert.ok(elabSrc.includes('hasTransientParts(currentDoc) ? { dt: 0.0005, recordWave: false }'), 'logic-ic-lab.js must preserve transient dt > 0 across recompute() clicks so NE555 never stalls');
+    assert.ok(elabSrc.includes('abandonELDrag'), 'logic-ic-lab.js must clean up stale dragState on pointercancel/lostpointercapture/blur');
 });
 
 console.log(`\n=================================================================`);

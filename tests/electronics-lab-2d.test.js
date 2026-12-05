@@ -1148,6 +1148,119 @@ check('1.31: All 8 new shift & sequential ICs (74595, 74194, 74165, 74195, 74173
     assert.equal(res.pinValues.get('u4017:2'), 0, 'CD4017 Q1 (Pin 2) starts LOW');
 });
 
+check('1.32: Complete 77-IC 74xx Library in Electronics Lab — parity, DIP-14/16/20/24 breadboard snap, open-collector wired-AND, 3-state & 24-pin ALU', () => {
+    const Classic = require('../js/logic-ic-classic.js');
+    const html = fs.readFileSync(path.join(__dirname, '..', 'pages', 'electronics.html'), 'utf8');
+    assert.ok(html.includes('logic-ic-74xx-pack.js'), 'pages/electronics.html must load logic-ic-74xx-pack.js');
+
+    const classic74xx = Object.keys(Classic.IC_CATALOG).filter(k => k.startsWith('74')).sort();
+    const elab74xx = Object.keys(Lab.IC_CATALOG).filter(k => k.startsWith('74')).sort();
+    assert.deepEqual(elab74xx, classic74xx, 'Electronics Lab must expose the exact same complete set of 74xx ICs as Logic IC Lab');
+    assert.ok(elab74xx.length >= 77, `Expected at least 77 74xx ICs in Electronics Lab, got ${elab74xx.length}`);
+
+    const bbDoc = Lab.blankICDoc();
+    bbDoc.components.push(Lab.createICComponent('breadboard', 0, 0, { id: 'bb1', variant: 'half' }));
+
+    for (const model of elab74xx) {
+        const spec = Lab.IC_CATALOG[model];
+        assert.ok(html.includes(`data-ic-tool="${model}"`), `pages/electronics.html must expose palette button for ${model}`);
+        const ic = Lab.createICComponent(model, 0, 0, { id: `u_${model}` });
+        const pins = Lab.getComponentPins(ic);
+        assert.equal(pins.length, spec.pinCount, `${model} must produce all ${spec.pinCount} DIP pins`);
+        const snap = Lab.snapCompToBreadboard(bbDoc, ic);
+        assert.ok(snap && snap.matched === spec.pinCount, `${model} (DIP-${spec.pinCount}) must snap 100% of pins onto half breadboard trough`);
+        const bounds = Lab.getComponentBounds(ic);
+        assert.equal(bounds.w, (spec.pinCount / 2) * 36 + 12, `${model} (DIP-${spec.pinCount}) bounds width must match dynamic DIP package size`);
+    }
+
+    // 1) Open-Collector Wired-AND on 7401 (G1 outputs 1, G2 outputs 0, tied together -> 0V LOW with ZERO short/conflict!)
+    {
+        const doc = Lab.blankICDoc();
+        doc.autoPower = true;
+        const psu = Lab.createICComponent('psu', -400, 0, { id: 'psu1', voltage: 5.0, enabled: true });
+        const u01 = Lab.createICComponent('7401', 0, 0, { id: 'u01' });
+        doc.components.push(psu, u01);
+        // G1 inputs 2=0, 3=0 -> OC out pin 1 = HIGH (released)
+        Lab.connectICWire(doc, 'psu1:neg', 'u01:2');
+        Lab.connectICWire(doc, 'psu1:neg', 'u01:3');
+        // G2 inputs 5=1, 6=1 -> OC out pin 4 = LOW (sinking)
+        Lab.connectICWire(doc, 'psu1:pos', 'u01:5');
+        Lab.connectICWire(doc, 'psu1:pos', 'u01:6');
+        // Tie Pin 1 and Pin 4 together (Wired-AND!)
+        Lab.connectICWire(doc, 'u01:1', 'u01:4');
+        const ev = Lab.evaluateICBench(doc);
+        assert.equal(ev.anyShort, false, '7401 Open-Collector wired-AND must NOT trigger short-circuit contention');
+        assert.equal(ev.pinValues.get('u01:1'), 0, '7401 wired-AND shared net must be pulled cleanly LOW (0)');
+    }
+
+    // 2) 3-State 74125 Bus Buffer: OE'=0 drives output, OE'=1 puts output genuinely Hi-Z
+    {
+        const doc = Lab.blankICDoc();
+        doc.autoPower = true;
+        const psu = Lab.createICComponent('psu', -400, 0, { id: 'psu1', voltage: 5.0, enabled: true });
+        const u125 = Lab.createICComponent('74125', 0, 0, { id: 'u125' });
+        const prb = Lab.createICComponent('probe', 260, 0, { id: 'prb1' });
+        doc.components.push(psu, u125, prb);
+        Lab.connectICWire(doc, 'psu1:neg', 'u125:1'); // 1OE' = 0 (enabled)
+        Lab.connectICWire(doc, 'psu1:pos', 'u125:2'); // 1A = 1
+        Lab.connectICWire(doc, 'u125:3', 'prb1:tip'); // 1Y -> probe
+        let ev = Lab.evaluateICBench(doc);
+        assert.equal(ev.pinValues.get('u125:3'), 1, '74125 enabled (OE\'=0) must drive 1Y=1');
+        // Disable output: 1OE' = 1 -> 1Y must float (Hi-Z)
+        doc.wires = doc.wires.filter(w => w.to !== 'u125:1');
+        Lab.connectICWire(doc, 'psu1:pos', 'u125:1');
+        ev = Lab.evaluateICBench(doc);
+        assert.equal(ev.pinValues.get('u125:3'), null, '74125 disabled (OE\'=1) must release 1Y to Hi-Z (null)');
+    }
+
+    // 3) 20-Pin DIP 74245 Octal Bidirectional Bus Transceiver (DIR=1 A->B, DIR=0 B->A)
+    {
+        const doc = Lab.blankICDoc();
+        doc.autoPower = true;
+        const psu = Lab.createICComponent('psu', -450, 0, { id: 'psu1', voltage: 5.0, enabled: true });
+        const u245 = Lab.createICComponent('74245', 0, 0, { id: 'u245' });
+        doc.components.push(psu, u245);
+        Lab.connectICWire(doc, 'psu1:pos', 'u245:1');  // DIR = 1 (A -> B)
+        Lab.connectICWire(doc, 'psu1:neg', 'u245:19'); // OE' = 0
+        Lab.connectICWire(doc, 'psu1:pos', 'u245:2');  // A0 = 1
+        Lab.connectICWire(doc, 'psu1:neg', 'u245:3');  // A1 = 0
+        const ev = Lab.evaluateICBench(doc);
+        assert.equal(ev.icStates.get('u245').powered, true, '20-pin 74245 powers cleanly');
+        assert.equal(ev.pinValues.get('u245:18'), 1, '74245 DIR=1 drives B0 (Pin 18) = A0 = 1');
+        assert.equal(ev.pinValues.get('u245:17'), 0, '74245 DIR=1 drives B1 (Pin 17) = A1 = 0');
+    }
+
+    // 4) 24-Pin DIP 74181 4-Bit ALU on Breadboard: S=1001 (A+B), M=0, Cn'=1 (no carry-in), A=5, B=3 -> F=8 (1000)
+    {
+        const doc = Lab.blankICDoc();
+        doc.autoPower = true;
+        const psu = Lab.createICComponent('psu', -500, 0, { id: 'psu1', voltage: 5.0, enabled: true });
+        const u181 = Lab.createICComponent('74181', 0, 0, { id: 'u181' });
+        doc.components.push(psu, u181);
+        // S3..S0 (pins 3,4,5,6) = 1,0,0,1 -> A + B; M (pin 8) = 0; Cn' (pin 7) = 1 (carry-in = 0)
+        for (const p of [3, 6, 7]) Lab.connectICWire(doc, 'psu1:pos', `u181:${p}`);
+        for (const p of [4, 5, 8]) Lab.connectICWire(doc, 'psu1:neg', `u181:${p}`);
+        // A = 5 (0101): A0=2, A1=23, A2=21, A3=19
+        Lab.connectICWire(doc, 'psu1:pos', 'u181:2');
+        Lab.connectICWire(doc, 'psu1:neg', 'u181:23');
+        Lab.connectICWire(doc, 'psu1:pos', 'u181:21');
+        Lab.connectICWire(doc, 'psu1:neg', 'u181:19');
+        // B = 3 (0011): B0=1, B1=22, B2=20, B3=18
+        Lab.connectICWire(doc, 'psu1:pos', 'u181:1');
+        Lab.connectICWire(doc, 'psu1:pos', 'u181:22');
+        Lab.connectICWire(doc, 'psu1:neg', 'u181:20');
+        Lab.connectICWire(doc, 'psu1:neg', 'u181:18');
+        const ev = Lab.evaluateICBench(doc);
+        assert.equal(ev.icStates.get('u181').powered, true, '24-pin 74181 ALU powers cleanly');
+        // F0..F3 = pins 9, 10, 11, 13 -> 5 + 3 = 8 (1000)
+        const fVal = (ev.pinValues.get('u181:9') ? 1 : 0)
+            | ((ev.pinValues.get('u181:10') ? 1 : 0) << 1)
+            | ((ev.pinValues.get('u181:11') ? 1 : 0) << 2)
+            | ((ev.pinValues.get('u181:13') ? 1 : 0) << 3);
+        assert.equal(fVal, 8, `74181 ALU 5 + 3 must equal 8 (got ${fVal})`);
+    }
+});
+
 console.log('=================================================================');
 console.log(`   ALL ${passed} 2D ELECTRONICS LAB TESTS PASSED 100%!`);
 console.log('=================================================================');

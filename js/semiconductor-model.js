@@ -4,7 +4,10 @@
     const Q = 1.602176634e-19;
     const KB = 8.617333262e-5;
     const clamp = (x, lo, hi) => Math.min(hi, Math.max(lo, x));
-    const density = value => Number(value) <= 0 ? 0 : 10 ** (12 + (Number(value) - 1) / 10);
+    const density = value => {
+        const v = clamp(Number(value) || 0, 0, 80);
+        return v <= 0 ? 0 : 10 ** (12 + (v - 1) / 10);
+    };
     function solve(config) {
         const T = config.temperature;
         const ni = T <= 0 ? 0 : 1.5e10 * (T / 300) ** 1.5 * Math.exp(1.12 / (2 * KB) * (1 / 300 - 1 / T));

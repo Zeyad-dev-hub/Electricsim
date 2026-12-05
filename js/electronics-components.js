@@ -1770,7 +1770,7 @@
         const corrupted = Boolean(st?.corrupted);
         const overWarn = Boolean(st?.overVoltageWarn);
         const pinCount = spec.pinCount || 14;
-        const halfW = pinCount === 16 ? 150 : 132;
+        const halfW = (pinCount / 2) * 18 + 6;
         const halfH = 56;
         const vccPin = spec.vccPin || 14;
         const gndPin = spec.gndPin || 7;
@@ -1925,11 +1925,13 @@
                     const gOutX = g.gx + (g.dir || 1) * 14;
                     const gInX = g.gx - (g.dir || 1) * 13;
 
-                    for (let ii = 0; ii < g.inputs.length; ii++) {
+                    const numIn = g.inputs.length;
+                    const offsetSpan = numIn <= 1 ? 0 : numIn === 2 ? 4.5 : 7.5;
+                    for (let ii = 0; ii < numIn; ii++) {
                         const inPin = g.inputs[ii];
                         const inLoc = getDipPinLocal(inPin, pinCount);
                         const inHigh = powered && gState?.inVals?.[ii] === 1;
-                        const spreadY = g.inputs.length === 1 ? 0 : (ii - (g.inputs.length - 1) / 2) * 8;
+                        const spreadY = numIn <= 1 ? 0 : (-offsetSpan + (ii / (numIn - 1)) * (offsetSpan * 2));
                         ctx.strokeStyle = inHigh ? '#3dd9ff' : 'rgba(148, 163, 184, 0.35)';
                         ctx.lineWidth = inHigh ? 1.7 : 1.1;
                         ctx.beginPath();
@@ -1956,6 +1958,20 @@
                     ctx.strokeStyle = outHigh ? '#3dd9ff' : '#8fa0b5';
                     ctx.lineWidth = 1.4;
                     ctx.stroke();
+                    if (g.type === 'XOR' || g.type === 'XNOR') {
+                        ctx.beginPath();
+                        ctx.moveTo(-14.5, -10);
+                        ctx.quadraticCurveTo(-9.5, 0, -14.5, 10);
+                        ctx.stroke();
+                    }
+                    if (g.type === 'NOT' || g.type === 'NAND' || g.type === 'NOR' || g.type === 'XNOR') {
+                        const bx = g.type === 'NOT' ? 11.8 : 13.8;
+                        ctx.beginPath();
+                        ctx.arc(bx, 0, 2.3, 0, Math.PI * 2);
+                        ctx.fillStyle = outHigh ? '#3dd9ff' : '#10141f';
+                        ctx.fill();
+                        ctx.stroke();
+                    }
                     ctx.restore();
                 }
 

@@ -701,7 +701,7 @@
     }
 
     const VALID_BENCH_KINDS = new Set([
-        'ic', 'battery', 'vcc', 'switch', 'pushbutton', 'spdt', 'resistor', 'lamp',
+        'ic', 'battery', 'vcc', 'switch', 'pushbutton', 'spdt', 'resistor', 'capacitor', 'lamp',
         'buzzer', 'traffic_led', 'gnd', 'clock', 'seg7', 'dip4', 'probe',
         'logic_state', 'pulser', 'hex_input', 'logic_bar'
     ]);
@@ -786,6 +786,28 @@
         return { ohms: n, label: lbl, bands: RESISTOR_PRESETS[220].bands, names: '4-Band Carbon Film' };
     }
 
+    const CAPACITOR_PRESETS = [
+        { farads: 1e-8,   key: '1e-8',   label: '10nF',  kindLabel: 'Ceramic Disc (103)', polarized: false },
+        { farads: 1e-7,   key: '1e-7',   label: '100nF', kindLabel: 'Ceramic Decoupling (104)', polarized: false },
+        { farads: 1e-6,   key: '1e-6',   label: '1µF',   kindLabel: 'Film Timing Capacitor', polarized: false },
+        { farads: 1e-5,   key: '1e-5',   label: '10µF',  kindLabel: 'Electrolytic RC Timing', polarized: true },
+        { farads: 4.7e-5, key: '4.7e-5', label: '47µF',  kindLabel: 'Electrolytic Debounce', polarized: true },
+        { farads: 1e-4,   key: '1e-4',   label: '100µF', kindLabel: 'Electrolytic Bulk Filter', polarized: true },
+        { farads: 4.7e-4, key: '4.7e-4', label: '470µF', kindLabel: 'Electrolytic Power Rail', polarized: true }
+    ];
+
+    function getCapacitorMeta(farads) {
+        const val = Number(farads) || 1e-7;
+        for (const p of CAPACITOR_PRESETS) {
+            if (Math.abs(val - p.farads) / p.farads < 0.05) return p;
+        }
+        const lbl = val >= 1e-3 ? `${+(val * 1e3).toFixed(2)}mF`
+            : val >= 1e-6 ? `${+(val * 1e6).toFixed(2)}µF`
+            : val >= 1e-9 ? `${+(val * 1e9).toFixed(1)}nF`
+            : `${+(val * 1e12).toFixed(0)}pF`;
+        return { farads: val, key: String(val), label: lbl, kindLabel: 'Capacitor', polarized: val >= 1e-5 };
+    }
+
     function createICComponent(kind, x, y, extra = {}) {
         const pos = { x: Math.round(x), y: Math.round(y) };
         const rotation = ((extra.rotation || 0) % 360 + 360) % 360;
@@ -857,6 +879,17 @@
                 rotation,
                 ohms: rMeta.ohms,
                 label: extra.label || rMeta.label
+            };
+        }
+        if (kind === 'capacitor') {
+            const cMeta = getCapacitorMeta(extra.farads || 1e-7);
+            return {
+                id: extra.id || uid('cap'),
+                kind: 'capacitor',
+                position: pos,
+                rotation,
+                farads: cMeta.farads,
+                label: extra.label || cMeta.label
             };
         }
         if (kind === 'lamp') {
@@ -1079,6 +1112,12 @@
                 buildPin(comp, 'b', 36, 0, 1, 0, 'io', 'Resistor Lead B')
             ];
         }
+        if (comp.kind === 'capacitor') {
+            return [
+                buildPin(comp, 'a', -36, 0, -1, 0, 'io', 'Capacitor Plate A (+)'),
+                buildPin(comp, 'b', 36, 0, 1, 0, 'io', 'Capacitor Plate B (−)')
+            ];
+        }
         if (comp.kind === 'lamp') {
             return [
                 buildPin(comp, 'anode', -36, 0, -1, 0, 'in', 'Lamp Anode (+ Input)'),
@@ -1162,13 +1201,33 @@
         return [];
     }
 
+    const _allICPinsCache = new WeakMap();
+
+    function buildPinGeomSig(doc) {
+        const comps = doc.components;
+        let sig = `${comps.length}|`;
+        for (let i = 0; i < comps.length; i++) {
+            const c = comps[i];
+            sig += `${c.id}:${c.kind}:${c.model || ''}:${c.position.x},${c.position.y},${c.rotation || 0};`;
+        }
+        return sig;
+    }
+
     function allICPins(doc) {
+        if (!doc || !Array.isArray(doc.components)) return new Map();
+        const sig = buildPinGeomSig(doc);
+        const cached = _allICPinsCache.get(doc);
+        if (cached && cached.sig === sig) {
+            return cached.map;
+        }
         const map = new Map();
-        for (const comp of doc.components) {
-            for (const p of getComponentPins(comp)) {
-                map.set(p.key, p);
+        for (let i = 0; i < doc.components.length; i++) {
+            const pins = getComponentPins(doc.components[i]);
+            for (let j = 0; j < pins.length; j++) {
+                map.set(pins[j].key, pins[j]);
             }
         }
+        _allICPinsCache.set(doc, { sig, map });
         return map;
     }
 
@@ -1322,9 +1381,10 @@
             const netIdx = nets.length;
             const members = [];
             const queue = [k];
+            let qHead = 0;
             pinToNet.set(k, netIdx);
-            while (queue.length) {
-                const cur = queue.shift();
+            while (qHead < queue.length) {
+                const cur = queue[qHead++];
                 members.push(cur);
                 const neighbors = adj.get(cur);
                 if (!neighbors) continue;
@@ -1397,8 +1457,42 @@
             }
         }
 
-        const icOutputDrivers = new Map(); // pinKey -> 0 | 1
+        const icOutputDrivers = new Map(); // pinKey -> 0 | 1 (strong totem-pole or OC sink)
+        const icWeakDrivers = new Map();   // pinKey -> 0 | 1 (open-collector released HIGH — conflict-free wired-AND)
         const icStates = new Map();        // compId -> { powered, fault, gates: Map(gateId -> { outVal, inVals }), msiSummary }
+
+        function setICDriver(outKey, outVal, isOC = false) {
+            let changed = false;
+            if (outVal === 0) {
+                if (icWeakDrivers.delete(outKey)) changed = true;
+                if (icOutputDrivers.get(outKey) !== 0) {
+                    icOutputDrivers.set(outKey, 0);
+                    changed = true;
+                }
+            } else if (outVal === 1) {
+                if (isOC) {
+                    if (icOutputDrivers.delete(outKey)) changed = true;
+                    if (icWeakDrivers.get(outKey) !== 1) {
+                        icWeakDrivers.set(outKey, 1);
+                        changed = true;
+                    }
+                } else {
+                    if (icWeakDrivers.delete(outKey)) changed = true;
+                    if (icOutputDrivers.get(outKey) !== 1) {
+                        icOutputDrivers.set(outKey, 1);
+                        changed = true;
+                    }
+                }
+            } else {
+                if (icOutputDrivers.delete(outKey)) changed = true;
+                if (icWeakDrivers.delete(outKey)) changed = true;
+            }
+            return changed;
+        }
+
+        function isPinOpenCollector(spec, pinNum) {
+            return Boolean(spec && (spec.openCollector || (Array.isArray(spec.openCollectorPins) && spec.openCollectorPins.includes(pinNum))));
+        }
 
         function evalMsiIC(comp, spec, getPin, phase = 'settle') {
             if (!comp.state) {
@@ -1733,23 +1827,30 @@
             } else if (comp.model === 'NE555') {
                 // NE555P 8-Pin Timer IC (2=TRIG', 3=OUT, 4=RST', 6=THRS, 7=DIS)
                 const trig = P(2, 1), rst = P(4, 1), thrs = P(6, 0);
+                const k2 = `${comp.id}:2`, k6 = `${comp.id}:6`;
+                const w2 = wireConnectedPins.has(k2);
+                const w6 = wireConnectedPins.has(k6);
+                const astableTie = (!w2 && !w6) || (w2 && w6 && pinToNet.get(k2) === pinToNet.get(k6));
                 let out = st.q555 ? 1 : 0;
                 if (rst === 0) {
                     out = 0;
-                } else if (trig === 0) {
-                    out = 1;
-                } else if (thrs === 1) {
-                    out = 0;
+                } else if (!astableTie) {
+                    if (trig === 0) {
+                        out = 1;
+                    } else if (thrs === 1) {
+                        out = 0;
+                    }
                 }
                 if (isCommit) st.q555 = out;
                 outPins.set(3, out);
                 outPins.set(7, out);
-                summary = rst === 0 ? 'RESET (0)' : `OUT=${out ? 'HIGH' : 'LOW'}`;
+                summary = rst === 0 ? 'RESET (0)' : astableTie ? `ASTABLE (${out ? 'HI' : 'LO'})` : `OUT=${out ? 'HIGH' : 'LOW'}`;
             } else if (comp.model === '74595') {
                 // SN74HC595N 8-Bit Shift Register + Output Storage Latch
                 // 14=SER, 11=SRCLK, 12=RCLK, 10=SRCLR', 13=OE', 15,1..7=QA..QH, 9=QH'
                 const ser = P(14, 0), srclk = P(11, 0), rclk = P(12, 0), srclr = P(10, 1), oeN = P(13, 0);
-                let shift = (st.shift595 || 0) & 0xFF;
+                const prevShift = (st.shift595 || 0) & 0xFF;
+                let shift = prevShift;
                 let latch = (st.latch595 || 0) & 0xFF;
                 if (srclr === 0) {
                     shift = 0;
@@ -1757,7 +1858,8 @@
                     shift = ((shift << 1) | ser) & 0xFF;
                 }
                 if (isCommit && st.prevRClk595 === 0 && rclk === 1) {
-                    latch = shift;
+                    // Authentic TI SN74HC595N behavior: simultaneous SRCLK+RCLK latches pre-edge shift register
+                    latch = srclr === 0 ? 0 : prevShift;
                 }
                 if (isCommit) {
                     st.shift595 = shift;
@@ -1934,6 +2036,11 @@
                         if (v === 1) hasWeak1 = true;
                         if (v === 0) hasWeak0 = true;
                     }
+                    if (icWeakDrivers.has(pk)) {
+                        const v = icWeakDrivers.get(pk);
+                        if (v === 1) hasWeak1 = true;
+                        if (v === 0) hasWeak0 = true;
+                    }
                 }
                 return { hasStrong1, hasStrong0, hasWeak1, hasWeak0 };
             });
@@ -2084,11 +2191,7 @@
                         const outList = spec.outputs || [];
                         if (!powered) {
                             for (const p of outList) {
-                                const outKey = `${comp.id}:${p}`;
-                                if (icOutputDrivers.has(outKey)) {
-                                    icOutputDrivers.delete(outKey);
-                                    changed = true;
-                                }
+                                if (setICDriver(`${comp.id}:${p}`, null, false)) changed = true;
                             }
                             icStates.set(comp.id, {
                                 powered,
@@ -2104,25 +2207,11 @@
                         const { outPins, summary } = evalMsiIC(comp, spec, getPinValue, 'settle');
                         for (const p of outList) {
                             if (!outPins.has(p)) {
-                                const outKey = `${comp.id}:${p}`;
-                                if (icOutputDrivers.has(outKey)) {
-                                    icOutputDrivers.delete(outKey);
-                                    changed = true;
-                                }
+                                if (setICDriver(`${comp.id}:${p}`, null, false)) changed = true;
                             }
                         }
                         for (const [p, outVal] of outPins.entries()) {
-                            const outKey = `${comp.id}:${p}`;
-                            const prev = icOutputDrivers.get(outKey) ?? null;
-                            if (outVal === 0 || outVal === 1) {
-                                if (prev !== outVal) {
-                                    icOutputDrivers.set(outKey, outVal);
-                                    changed = true;
-                                }
-                            } else if (icOutputDrivers.has(outKey)) {
-                                icOutputDrivers.delete(outKey);
-                                changed = true;
-                            }
+                            if (setICDriver(`${comp.id}:${p}`, outVal, isPinOpenCollector(spec, p))) changed = true;
                         }
                         icStates.set(comp.id, {
                             powered,
@@ -2139,10 +2228,7 @@
                     for (const g of spec.gates) {
                         const outKey = `${comp.id}:${g.output}`;
                         if (!powered) {
-                            if (icOutputDrivers.has(outKey)) {
-                                icOutputDrivers.delete(outKey);
-                                changed = true;
-                            }
+                            if (setICDriver(outKey, null, false)) changed = true;
                             gateResults.set(g.id, { outVal: null, inVals: g.inputs.map(p => getPinValue(`${comp.id}:${p}`)) });
                             continue;
                         }
@@ -2151,16 +2237,7 @@
                         const outVal = evalSingleGate(g.type, inVals);
                         gateResults.set(g.id, { outVal, inVals });
 
-                        const prev = icOutputDrivers.get(outKey) ?? null;
-                        if (outVal === 0 || outVal === 1) {
-                            if (prev !== outVal) {
-                                icOutputDrivers.set(outKey, outVal);
-                                changed = true;
-                            }
-                        } else if (icOutputDrivers.has(outKey)) {
-                            icOutputDrivers.delete(outKey);
-                            changed = true;
-                        }
+                        if (setICDriver(outKey, outVal, isPinOpenCollector(spec, g.output))) changed = true;
                     }
 
                     icStates.set(comp.id, {
@@ -2204,25 +2281,11 @@
                 const commitOutList = spec.outputs || [];
                 for (const p of commitOutList) {
                     if (!outPins.has(p)) {
-                        const outKey = `${comp.id}:${p}`;
-                        if (icOutputDrivers.has(outKey)) {
-                            icOutputDrivers.delete(outKey);
-                            edgeChanged = true;
-                        }
+                        if (setICDriver(`${comp.id}:${p}`, null, false)) edgeChanged = true;
                     }
                 }
                 for (const [p, outVal] of outPins.entries()) {
-                    const outKey = `${comp.id}:${p}`;
-                    const prev = icOutputDrivers.get(outKey) ?? null;
-                    if (outVal === 0 || outVal === 1) {
-                        if (prev !== outVal) {
-                            icOutputDrivers.set(outKey, outVal);
-                            edgeChanged = true;
-                        }
-                    } else if (icOutputDrivers.has(outKey)) {
-                        icOutputDrivers.delete(outKey);
-                        edgeChanged = true;
-                    }
+                    if (setICDriver(`${comp.id}:${p}`, outVal, isPinOpenCollector(spec, p))) edgeChanged = true;
                 }
             }
 
@@ -2487,6 +2550,14 @@
         return hits;
     }
 
+    const BOX_CELL = 144;
+    const LANE_BUCKET = 6;
+    const WIRE_CELL = 128;
+
+    function spatialKey(cx, cy) {
+        return (cx + 32768) * 65536 + (cy + 32768);
+    }
+
     function buildPrecomputedBoxes(doc) {
         if (!doc || !doc.components) return [];
         const out = new Array(doc.components.length);
@@ -2494,6 +2565,7 @@
             const c = doc.components[i];
             const b = getComponentBounds(c);
             out[i] = {
+                idx: i,
                 id: c.id,
                 left: b.left,
                 right: b.right,
@@ -2508,7 +2580,106 @@
         return out;
     }
 
-    function segmentHitsPrecomputedBoxes(p, q, allBoxes, skipId1, skipId2) {
+    function buildBoxIndex(doc) {
+        const boxes = buildPrecomputedBoxes(doc);
+        const cells = new Map();
+        for (let i = 0; i < boxes.length; i++) {
+            const box = boxes[i];
+            const cx1 = Math.floor(box.left / BOX_CELL);
+            const cx2 = Math.floor(box.right / BOX_CELL);
+            const cy1 = Math.floor(box.top / BOX_CELL);
+            const cy2 = Math.floor(box.bottom / BOX_CELL);
+            for (let cx = cx1; cx <= cx2; cx++) {
+                for (let cy = cy1; cy <= cy2; cy++) {
+                    const k = spatialKey(cx, cy);
+                    let list = cells.get(k);
+                    if (!list) {
+                        list = [];
+                        cells.set(k, list);
+                    }
+                    list.push(i);
+                }
+            }
+        }
+        return {
+            isBoxIndex: true,
+            boxes,
+            cells,
+            stamps: new Uint32Array(boxes.length),
+            stamp: 0
+        };
+    }
+
+    function nextBoxStamp(boxIndex) {
+        if (boxIndex.stamp >= 0x7ffffff0) {
+            boxIndex.stamps.fill(0);
+            boxIndex.stamp = 0;
+        }
+        return ++boxIndex.stamp;
+    }
+
+    function segmentHitsPrecomputedBoxes(p, q, allBoxesOrIndex, skipId1, skipId2) {
+        if (!allBoxesOrIndex) return 0;
+        if (allBoxesOrIndex.isBoxIndex) {
+            const { boxes, cells, stamps } = allBoxesOrIndex;
+            if (!boxes.length) return 0;
+            let hits = 0;
+            const s = nextBoxStamp(allBoxesOrIndex);
+            if (Math.abs(p.x - q.x) < 1e-4) {
+                const minY = Math.min(p.y, q.y);
+                const maxY = Math.max(p.y, q.y);
+                const px = p.x;
+                const cx = Math.floor(px / BOX_CELL);
+                const cy1 = Math.floor(minY / BOX_CELL);
+                const cy2 = Math.floor(maxY / BOX_CELL);
+                for (let cy = cy1; cy <= cy2; cy++) {
+                    const list = cells.get(spatialKey(cx, cy));
+                    if (!list) continue;
+                    for (let j = 0; j < list.length; j++) {
+                        const bi = list[j];
+                        if (stamps[bi] === s) continue;
+                        stamps[bi] = s;
+                        const box = boxes[bi];
+                        const isEnd = box.id === skipId1 || box.id === skipId2;
+                        const l = isEnd ? box.sLeft : box.left;
+                        const r = isEnd ? box.sRight : box.right;
+                        const t = isEnd ? box.sTop : box.top;
+                        const b = isEnd ? box.sBottom : box.bottom;
+                        if (px > l + 2 && px < r - 2 && maxY > t + 2 && minY < b - 2) {
+                            hits++;
+                        }
+                    }
+                }
+            } else if (Math.abs(p.y - q.y) < 1e-4) {
+                const minX = Math.min(p.x, q.x);
+                const maxX = Math.max(p.x, q.x);
+                const py = p.y;
+                const cy = Math.floor(py / BOX_CELL);
+                const cx1 = Math.floor(minX / BOX_CELL);
+                const cx2 = Math.floor(maxX / BOX_CELL);
+                for (let cx = cx1; cx <= cx2; cx++) {
+                    const list = cells.get(spatialKey(cx, cy));
+                    if (!list) continue;
+                    for (let j = 0; j < list.length; j++) {
+                        const bi = list[j];
+                        if (stamps[bi] === s) continue;
+                        stamps[bi] = s;
+                        const box = boxes[bi];
+                        const isEnd = box.id === skipId1 || box.id === skipId2;
+                        const l = isEnd ? box.sLeft : box.left;
+                        const r = isEnd ? box.sRight : box.right;
+                        const t = isEnd ? box.sTop : box.top;
+                        const b = isEnd ? box.sBottom : box.bottom;
+                        if (py > t + 2 && py < b - 2 && maxX > l + 2 && minX < r - 2) {
+                            hits++;
+                        }
+                    }
+                }
+            }
+            return hits;
+        }
+
+        const allBoxes = allBoxesOrIndex;
         let hits = 0;
         if (Math.abs(p.x - q.x) < 1e-4) {
             const minY = Math.min(p.y, q.y);
@@ -2561,19 +2732,20 @@
             ], p1Vert);
         }
 
-        const allBoxes = precomputedBoxes || buildPrecomputedBoxes(doc);
+        const boxRef = precomputedBoxes || buildBoxIndex(doc);
+        const boxCount = boxRef.isBoxIndex ? boxRef.boxes.length : boxRef.length;
         const skip1 = p1.compId;
         const skip2 = p2.compId;
 
         if (Math.abs(p1.x - p2.x) < 1 && (!p1Vert || (p1.y < p2.y ? (p1.dir?.dy || 0) >= 0 : (p1.dir?.dy || 0) <= 0))) {
             const direct = [{ x: p1.x, y: p1.y }, { x: p2.x, y: p2.y }];
-            if (!allBoxes.length || segmentHitsPrecomputedBoxes(direct[0], direct[1], allBoxes, skip1, skip2) === 0) {
+            if (!boxCount || segmentHitsPrecomputedBoxes(direct[0], direct[1], boxRef, skip1, skip2) === 0) {
                 return direct;
             }
         }
         if (Math.abs(p1.y - p2.y) < 1 && !p1Vert && !p2Vert) {
             const direct = [{ x: p1.x, y: p1.y }, { x: p2.x, y: p2.y }];
-            if (!allBoxes.length || segmentHitsPrecomputedBoxes(direct[0], direct[1], allBoxes, skip1, skip2) === 0) {
+            if (!boxCount || segmentHitsPrecomputedBoxes(direct[0], direct[1], boxRef, skip1, skip2) === 0) {
                 return direct;
             }
         }
@@ -2594,8 +2766,8 @@
             let hits = 0;
             for (let i = 1; i < full.length; i++) {
                 len += Math.abs(full[i].x - full[i - 1].x) + Math.abs(full[i].y - full[i - 1].y);
-                if (allBoxes.length) {
-                    hits += segmentHitsPrecomputedBoxes(full[i - 1], full[i], allBoxes, skip1, skip2);
+                if (boxCount) {
+                    hits += segmentHitsPrecomputedBoxes(full[i - 1], full[i], boxRef, skip1, skip2);
                 }
             }
             const bends = Math.max(0, full.length - 2);
@@ -2610,20 +2782,19 @@
 
         // Fast path: if a base candidate already has 0 component collisions, or if this is a lane-shift retry
         // (detours around box edges don't depend on laneShift), skip redundant detour generation!
-        if (best.hits === 0 || laneShift !== 0 || !allBoxes.length) {
+        if (best.hits === 0 || laneShift !== 0 || !boxCount) {
             return best.full;
         }
 
-        // Only detour around boxes that intersect the wire's corridor (+ padding)
+        // Only detour around boxes inside the wire's corridor (+ padding) via spatial index
         const minX = Math.min(p1.x, p2.x, s1.x, s2.x) - 96;
         const maxX = Math.max(p1.x, p2.x, s1.x, s2.x) + 96;
         const minY = Math.min(p1.y, p2.y, s1.y, s2.y) - 96;
         const maxY = Math.max(p1.y, p2.y, s1.y, s2.y) + 96;
         let candIdx = baseCandidates.length;
 
-        for (let bi = 0; bi < allBoxes.length; bi++) {
-            const box = allBoxes[bi];
-            if (box.right < minX || box.left > maxX || box.bottom < minY || box.top > maxY) continue;
+        const testBoxDetours = box => {
+            if (box.right < minX || box.left > maxX || box.bottom < minY || box.top > maxY) return;
             const ys = [box.top - 18, box.bottom + 18];
             for (let yi = 0; yi < 2; yi++) {
                 const y = ys[yi];
@@ -2636,13 +2807,42 @@
                 const ev = evalCandidate(orthogonalPath([s1, { x, y: s1.y }, { x, y: s2.y }, s2], false), candIdx++);
                 if (ev.score < best.score) best = ev;
             }
+        };
+
+        if (boxRef.isBoxIndex) {
+            const corridorBoxes = [];
+            const seen = new Set();
+            const cx1 = Math.floor(minX / BOX_CELL);
+            const cx2 = Math.floor(maxX / BOX_CELL);
+            const cy1 = Math.floor(minY / BOX_CELL);
+            const cy2 = Math.floor(maxY / BOX_CELL);
+            for (let cx = cx1; cx <= cx2; cx++) {
+                for (let cy = cy1; cy <= cy2; cy++) {
+                    const list = boxRef.cells.get(spatialKey(cx, cy));
+                    if (!list) continue;
+                    for (let j = 0; j < list.length; j++) {
+                        const bi = list[j];
+                        if (!seen.has(bi)) {
+                            seen.add(bi);
+                            corridorBoxes.push(boxRef.boxes[bi]);
+                        }
+                    }
+                }
+            }
+            for (let i = 0; i < corridorBoxes.length; i++) {
+                testBoxDetours(corridorBoxes[i]);
+            }
+        } else {
+            for (let bi = 0; bi < boxRef.length; bi++) {
+                testBoxDetours(boxRef[bi]);
+            }
         }
 
         return best.full;
     }
 
-    function buildICWireGeomKey(doc) {
-        let key = `${doc.components.length}|${doc.wires.length}|`;
+    function buildICCompGeomKey(doc) {
+        let key = `${doc.components.length}|`;
         for (let i = 0; i < doc.components.length; i++) {
             const c = doc.components[i];
             key += `${c.id}:${c.position.x},${c.position.y},${c.rotation || 0}`;
@@ -2651,107 +2851,222 @@
             else if (c.kind === 'spdt') key += c.throwIndex ? '1;' : '0;';
             else key += ';';
         }
-        key += '#';
+        return key;
+    }
+
+    function buildICWireSig(w) {
+        let s = `${w.from}>${w.to}`;
+        if (w.waypoints && w.waypoints.length) {
+            for (let j = 0; j < w.waypoints.length; j++) {
+                s += `@${w.waypoints[j].x},${w.waypoints[j].y}`;
+            }
+        }
+        return s;
+    }
+
+    function buildICWireGeomKey(doc) {
+        let key = `${buildICCompGeomKey(doc)}|${doc.wires.length}#`;
         for (let i = 0; i < doc.wires.length; i++) {
             const w = doc.wires[i];
-            key += `${w.id}:${w.from}>${w.to}`;
-            if (w.waypoints && w.waypoints.length) {
-                for (let j = 0; j < w.waypoints.length; j++) {
-                    key += `@${w.waypoints[j].x},${w.waypoints[j].y}`;
-                }
-            }
-            key += ';';
+            key += `${w.id}:${buildICWireSig(w)};`;
         }
         return key;
     }
 
-    function computeICWireGeometry(doc, pins, pinToNet = null) {
-        const routes = new Map();
-        const horizSegs = [];
-        const vertSegs = [];
-        const allBoxes = buildPrecomputedBoxes(doc);
-        const laneShifts = [0, 18, -18, 36, -36, 54, -54, 72, -72, 90, -90, 108, -108];
+    const IC_LANE_SHIFTS = [0, 18, -18, 36, -36, 54, -54, 72, -72, 90, -90, 108, -108];
 
-        for (const w of doc.wires) {
-            const p1 = pins.get(w.from);
-            const p2 = pins.get(w.to);
-            const netId = pinToNet ? pinToNet.get(w.from) : w.from;
-            let pts = routeICWire(p1, p2, w.waypoints, doc, 0, allBoxes);
-
-            // Auto-separate overlapping parallel vertical or horizontal lanes on different nets
-            // (13 lane offsets prevent unrelated wires from stacking visually over a CLK bus)
-            if (!w.waypoints || !w.waypoints.length) {
-                for (let si = 0; si < laneShifts.length; si++) {
-                    const sh = laneShifts[si];
-                    const tryPts = sh === 0 ? pts : routeICWire(p1, p2, null, doc, sh, allBoxes);
-                    let overlap = false;
-                    for (let i = 1; i < tryPts.length - 1; i++) {
-                        const a = tryPts[i - 1];
-                        const b = tryPts[i];
-                        if (Math.abs(a.x - b.x) < 1e-4 && Math.abs(a.y - b.y) > 4) {
-                            const minY = Math.min(a.y, b.y);
-                            const maxY = Math.max(a.y, b.y);
-                            for (let vi = 0; vi < vertSegs.length; vi++) {
-                                const v = vertSegs[vi];
-                                if (v.netId !== netId && Math.abs(v.x - a.x) < 4 && Math.min(maxY, v.y2) - Math.max(minY, v.y1) > 4) {
-                                    overlap = true;
-                                    break;
-                                }
-                            }
-                            if (overlap) break;
-                        } else if (Math.abs(a.y - b.y) < 1e-4 && Math.abs(a.x - b.x) > 4) {
-                            const minX = Math.min(a.x, b.x);
-                            const maxX = Math.max(a.x, b.x);
-                            for (let hi = 0; hi < horizSegs.length; hi++) {
-                                const h = horizSegs[hi];
-                                if (h.netId !== netId && Math.abs(h.y - a.y) < 4 && Math.min(maxX, h.x2) - Math.max(minX, h.x1) > 4) {
-                                    overlap = true;
-                                    break;
-                                }
-                            }
-                            if (overlap) break;
+    function hasBucketedLaneOverlap(tryPts, netId, vertBuckets, horizBuckets) {
+        for (let i = 1; i < tryPts.length - 1; i++) {
+            const a = tryPts[i - 1];
+            const b = tryPts[i];
+            if (Math.abs(a.x - b.x) < 1e-4 && Math.abs(a.y - b.y) > 4) {
+                const minY = Math.min(a.y, b.y);
+                const maxY = Math.max(a.y, b.y);
+                const bx = Math.round(a.x / LANE_BUCKET);
+                for (let dx = -1; dx <= 1; dx++) {
+                    const list = vertBuckets.get(bx + dx);
+                    if (!list) continue;
+                    for (let vi = 0; vi < list.length; vi++) {
+                        const v = list[vi];
+                        if (v.netId !== netId && Math.abs(v.x - a.x) < 4 && Math.min(maxY, v.y2) - Math.max(minY, v.y1) > 4) {
+                            return true;
                         }
                     }
-                    if (!overlap) {
-                        pts = tryPts;
-                        break;
+                }
+            } else if (Math.abs(a.y - b.y) < 1e-4 && Math.abs(a.x - b.x) > 4) {
+                const minX = Math.min(a.x, b.x);
+                const maxX = Math.max(a.x, b.x);
+                const by = Math.round(a.y / LANE_BUCKET);
+                for (let dy = -1; dy <= 1; dy++) {
+                    const list = horizBuckets.get(by + dy);
+                    if (!list) continue;
+                    for (let hi = 0; hi < list.length; hi++) {
+                        const h = list[hi];
+                        if (h.netId !== netId && Math.abs(h.y - a.y) < 4 && Math.min(maxX, h.x2) - Math.max(minX, h.x1) > 4) {
+                            return true;
+                        }
                     }
                 }
             }
+        }
+        return false;
+    }
 
-            routes.set(w.id, pts);
-
-            for (let i = 1; i < pts.length; i++) {
+    function indexWireInGrid(wireId, pts, wireBBoxes, wireGrid, wireCellsByWire) {
+        if (!pts || !pts.length) return;
+        let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
+        const touchedCells = [];
+        const cellSeen = new Set();
+        for (let i = 0; i < pts.length; i++) {
+            const p = pts[i];
+            if (p.x < minX) minX = p.x;
+            if (p.x > maxX) maxX = p.x;
+            if (p.y < minY) minY = p.y;
+            if (p.y > maxY) maxY = p.y;
+            if (i > 0) {
                 const a = pts[i - 1];
                 const b = pts[i];
-                if (Math.abs(a.y - b.y) < 1e-4 && Math.abs(a.x - b.x) > 1) {
-                    horizSegs.push({
-                        wireId: w.id,
-                        pinKey: w.from,
-                        netId,
-                        segIndex: i - 1,
-                        a,
-                        b,
-                        y: a.y,
-                        x1: Math.min(a.x, b.x),
-                        x2: Math.max(a.x, b.x)
-                    });
-                } else if (Math.abs(a.x - b.x) < 1e-4 && Math.abs(a.y - b.y) > 1) {
-                    vertSegs.push({
-                        wireId: w.id,
-                        pinKey: w.from,
-                        netId,
-                        segIndex: i - 1,
-                        a,
-                        b,
-                        x: a.x,
-                        y1: Math.min(a.y, b.y),
-                        y2: Math.max(a.y, b.y)
-                    });
+                const cx1 = Math.floor(Math.min(a.x, b.x) / WIRE_CELL);
+                const cx2 = Math.floor(Math.max(a.x, b.x) / WIRE_CELL);
+                const cy1 = Math.floor(Math.min(a.y, b.y) / WIRE_CELL);
+                const cy2 = Math.floor(Math.max(a.y, b.y) / WIRE_CELL);
+                for (let cx = cx1; cx <= cx2; cx++) {
+                    for (let cy = cy1; cy <= cy2; cy++) {
+                        const ck = spatialKey(cx, cy);
+                        if (cellSeen.has(ck)) continue;
+                        cellSeen.add(ck);
+                        touchedCells.push(ck);
+                        let list = wireGrid.get(ck);
+                        if (!list) {
+                            list = [];
+                            wireGrid.set(ck, list);
+                        }
+                        list.push(wireId);
+                    }
+                }
+            }
+        }
+        wireBBoxes.set(wireId, { minX, maxX, minY, maxY });
+        wireCellsByWire.set(wireId, touchedCells);
+    }
+
+    function addWireToGeom(geom, w, pins, pinToNet, doc) {
+        const p1 = pins.get(w.from);
+        const p2 = pins.get(w.to);
+        const netId = pinToNet ? pinToNet.get(w.from) : w.from;
+        let pts = routeICWire(p1, p2, w.waypoints, doc, 0, geom.boxIndex);
+
+        // Auto-separate overlapping parallel lanes on different nets in O(1) via spatial buckets
+        if (!w.waypoints || !w.waypoints.length) {
+            for (let si = 0; si < IC_LANE_SHIFTS.length; si++) {
+                const sh = IC_LANE_SHIFTS[si];
+                const tryPts = sh === 0 ? pts : routeICWire(p1, p2, null, doc, sh, geom.boxIndex);
+                if (!hasBucketedLaneOverlap(tryPts, netId, geom.vertBuckets, geom.horizBuckets)) {
+                    pts = tryPts;
+                    break;
                 }
             }
         }
 
+        geom.routes.set(w.id, pts);
+        geom.wireSigs.set(w.id, buildICWireSig(w));
+        indexWireInGrid(w.id, pts, geom.wireBBoxes, geom.wireGrid, geom.wireCellsByWire);
+
+        const wHoriz = [];
+        const wVert = [];
+        for (let i = 1; i < pts.length; i++) {
+            const a = pts[i - 1];
+            const b = pts[i];
+            if (Math.abs(a.y - b.y) < 1e-4 && Math.abs(a.x - b.x) > 1) {
+                const seg = {
+                    wireId: w.id,
+                    pinKey: w.from,
+                    netId,
+                    segIndex: i - 1,
+                    a,
+                    b,
+                    y: a.y,
+                    x1: Math.min(a.x, b.x),
+                    x2: Math.max(a.x, b.x)
+                };
+                geom.horizSegs.push(seg);
+                wHoriz.push(seg);
+                const by = Math.round(seg.y / LANE_BUCKET);
+                let bucket = geom.horizBuckets.get(by);
+                if (!bucket) {
+                    bucket = [];
+                    geom.horizBuckets.set(by, bucket);
+                }
+                bucket.push(seg);
+            } else if (Math.abs(a.x - b.x) < 1e-4 && Math.abs(a.y - b.y) > 1) {
+                const seg = {
+                    wireId: w.id,
+                    pinKey: w.from,
+                    netId,
+                    segIndex: i - 1,
+                    a,
+                    b,
+                    x: a.x,
+                    y1: Math.min(a.y, b.y),
+                    y2: Math.max(a.y, b.y)
+                };
+                geom.vertSegs.push(seg);
+                wVert.push(seg);
+                const bx = Math.round(seg.x / LANE_BUCKET);
+                let bucket = geom.vertBuckets.get(bx);
+                if (!bucket) {
+                    bucket = [];
+                    geom.vertBuckets.set(bx, bucket);
+                }
+                bucket.push(seg);
+            }
+        }
+        geom.wireSegsByWire.set(w.id, { h: wHoriz, v: wVert });
+    }
+
+    function removeWiresFromGeom(geom, removeIdSet) {
+        if (!removeIdSet.size) return;
+        for (const wid of removeIdSet) {
+            geom.routes.delete(wid);
+            geom.wireSigs.delete(wid);
+            geom.wireBBoxes.delete(wid);
+            const cells = geom.wireCellsByWire.get(wid);
+            if (cells) {
+                for (let i = 0; i < cells.length; i++) {
+                    const list = geom.wireGrid.get(cells[i]);
+                    if (list) {
+                        const idx = list.indexOf(wid);
+                        if (idx >= 0) list.splice(idx, 1);
+                    }
+                }
+                geom.wireCellsByWire.delete(wid);
+            }
+            const segRec = geom.wireSegsByWire.get(wid);
+            if (segRec) {
+                for (let i = 0; i < segRec.h.length; i++) {
+                    const seg = segRec.h[i];
+                    const bucket = geom.horizBuckets.get(Math.round(seg.y / LANE_BUCKET));
+                    if (bucket) {
+                        const idx = bucket.indexOf(seg);
+                        if (idx >= 0) bucket.splice(idx, 1);
+                    }
+                }
+                for (let i = 0; i < segRec.v.length; i++) {
+                    const seg = segRec.v[i];
+                    const bucket = geom.vertBuckets.get(Math.round(seg.x / LANE_BUCKET));
+                    if (bucket) {
+                        const idx = bucket.indexOf(seg);
+                        if (idx >= 0) bucket.splice(idx, 1);
+                    }
+                }
+                geom.wireSegsByWire.delete(wid);
+            }
+        }
+        geom.horizSegs = geom.horizSegs.filter(s => !removeIdSet.has(s.wireId));
+        geom.vertSegs = geom.vertSegs.filter(s => !removeIdSet.has(s.wireId));
+    }
+
+    function computeCrossingsAndJunctions(horizSegs, vertSegs) {
         const crossingsByWire = new Map();
         const junctions = [];
         const junctionSeen = new Set();
@@ -2763,23 +3078,40 @@
             junctions.push({ x, y, netId, pinKey });
         }
 
+        // Sort vertical segments by X once so every horizontal segment binary-searches only [h.x1 - 1 .. h.x2 + 1]
+        const sortedV = vertSegs.slice().sort((a, b) => a.x - b.x);
+        const vLen = sortedV.length;
+
         for (let hi = 0; hi < horizSegs.length; hi++) {
             const h = horizSegs[hi];
-            for (let vi = 0; vi < vertSegs.length; vi++) {
-                const v = vertSegs[vi];
+            const minX = h.x1 - 1;
+            const maxX = h.x2 + 1;
+            let lo = 0;
+            let hiIdx = vLen;
+            while (lo < hiIdx) {
+                const mid = (lo + hiIdx) >>> 1;
+                if (sortedV[mid].x < minX) lo = mid + 1;
+                else hiIdx = mid;
+            }
+            for (let vi = lo; vi < vLen; vi++) {
+                const v = sortedV[vi];
+                if (v.x > maxX) break;
                 if (h.wireId === v.wireId) continue;
                 const sameNet = h.netId !== undefined && h.netId === v.netId;
                 if (!sameNet) {
                     if (v.x > h.x1 + 7 && v.x < h.x2 - 7 && h.y > v.y1 + 4 && h.y < v.y2 - 4) {
-                        if (!crossingsByWire.has(h.wireId)) crossingsByWire.set(h.wireId, []);
-                        crossingsByWire.get(h.wireId).push({
+                        let cList = crossingsByWire.get(h.wireId);
+                        if (!cList) {
+                            cList = [];
+                            crossingsByWire.set(h.wireId, cList);
+                        }
+                        cList.push({
                             x: v.x,
                             y: h.y,
                             segIndex: h.segIndex
                         });
                     }
                 } else {
-                    // Same signal net: T-junction or shared branch dot!
                     if (v.x >= h.x1 - 1 && v.x <= h.x2 + 1 && h.y >= v.y1 - 1 && h.y <= v.y2 + 1) {
                         const atEndH = Math.abs(v.x - h.x1) < 2 || Math.abs(v.x - h.x2) < 2;
                         const atEndV = Math.abs(h.y - v.y1) < 2 || Math.abs(h.y - v.y2) < 2;
@@ -2791,7 +3123,78 @@
             }
         }
 
-        return { routes, crossingsByWire, junctions, horizSegs, vertSegs };
+        return { crossingsByWire, junctions };
+    }
+
+    function computeICWireGeometry(doc, pins, pinToNet = null) {
+        const geom = {
+            routes: new Map(),
+            crossingsByWire: new Map(),
+            junctions: [],
+            horizSegs: [],
+            vertSegs: [],
+            boxIndex: buildBoxIndex(doc),
+            vertBuckets: new Map(),
+            horizBuckets: new Map(),
+            wireBBoxes: new Map(),
+            wireGrid: new Map(),
+            wireCellsByWire: new Map(),
+            wireSegsByWire: new Map(),
+            wireSigs: new Map()
+        };
+
+        for (let i = 0; i < doc.wires.length; i++) {
+            addWireToGeom(geom, doc.wires[i], pins, pinToNet, doc);
+        }
+
+        const cj = computeCrossingsAndJunctions(geom.horizSegs, geom.vertSegs);
+        geom.crossingsByWire = cj.crossingsByWire;
+        geom.junctions = cj.junctions;
+        return geom;
+    }
+
+    function patchICWireGeometry(geom, doc, pins, pinToNet = null) {
+        const nextIds = new Set();
+        const toAdd = [];
+        const toRemove = new Set();
+
+        for (let i = 0; i < doc.wires.length; i++) {
+            const w = doc.wires[i];
+            nextIds.add(w.id);
+            const sig = buildICWireSig(w);
+            const prevSig = geom.wireSigs.get(w.id);
+            if (prevSig === undefined) {
+                toAdd.push(w);
+            } else if (prevSig !== sig) {
+                toRemove.add(w.id);
+                toAdd.push(w);
+            }
+        }
+        for (const wid of geom.wireSigs.keys()) {
+            if (!nextIds.has(wid)) toRemove.add(wid);
+        }
+
+        if (toRemove.size) {
+            removeWiresFromGeom(geom, toRemove);
+        }
+        for (let i = 0; i < toAdd.length; i++) {
+            addWireToGeom(geom, toAdd[i], pins, pinToNet, doc);
+        }
+
+        // Refresh netId on existing segments in case adding/removing a wire merged or split nets
+        if (pinToNet) {
+            for (let i = 0; i < geom.horizSegs.length; i++) {
+                geom.horizSegs[i].netId = pinToNet.get(geom.horizSegs[i].pinKey);
+            }
+            for (let i = 0; i < geom.vertSegs.length; i++) {
+                geom.vertSegs[i].netId = pinToNet.get(geom.vertSegs[i].pinKey);
+            }
+        }
+
+        const cj = computeCrossingsAndJunctions(geom.horizSegs, geom.vertSegs);
+        geom.crossingsByWire = cj.crossingsByWire;
+        geom.junctions = cj.junctions;
+        return geom;
     }
 
     // =========================================================================
@@ -4144,6 +4547,38 @@
                 ctx.textAlign = 'center';
                 ctx.textBaseline = 'middle';
                 ctx.fillText(comp.label || getResistorMeta(comp.ohms).label, 0, 20);
+            } else if (comp.kind === 'capacitor') {
+                const cMeta = getCapacitorMeta(comp.farads);
+                ctx.strokeStyle = '#000000';
+                ctx.lineWidth = 2.2;
+                ctx.beginPath();
+                ctx.moveTo(-36, 0); ctx.lineTo(-6, 0);
+                ctx.moveTo(6, 0); ctx.lineTo(36, 0);
+                ctx.moveTo(-6, -15); ctx.lineTo(-6, 15);
+                ctx.stroke();
+
+                ctx.beginPath();
+                if (cMeta.polarized) {
+                    ctx.moveTo(8, -15);
+                    ctx.quadraticCurveTo(3, 0, 8, 15);
+                } else {
+                    ctx.moveTo(6, -15);
+                    ctx.lineTo(6, 15);
+                }
+                ctx.stroke();
+
+                if (cMeta.polarized) {
+                    ctx.fillStyle = '#000000';
+                    ctx.font = '700 9px "JetBrains Mono", monospace';
+                    ctx.textAlign = 'center';
+                    ctx.textBaseline = 'middle';
+                    ctx.fillText('+', -16, -9);
+                }
+                ctx.fillStyle = '#000000';
+                ctx.font = '600 9.5px "JetBrains Mono", monospace';
+                ctx.textAlign = 'center';
+                ctx.textBaseline = 'middle';
+                ctx.fillText(comp.label || cMeta.label, 0, 24);
             } else if (comp.kind === 'lamp') {
                 ctx.strokeStyle = '#000000';
                 ctx.lineWidth = 2.2;
@@ -4716,6 +5151,60 @@
                 ctx.font = '600 9.5px "JetBrains Mono", monospace';
                 ctx.textAlign = 'center';
                 ctx.fillText(comp.label || rMeta.label, 0, 20);
+            } else if (comp.kind === 'capacitor') {
+                const valA = evalData.pinValues.get(`${comp.id}:a`);
+                const valB = evalData.pinValues.get(`${comp.id}:b`);
+                const cMeta = getCapacitorMeta(comp.farads);
+                const charged = valA !== null && valB !== null && valA !== valB;
+
+                // Leads colored independently per plate
+                ctx.lineWidth = 2.4;
+                ctx.beginPath();
+                ctx.moveTo(-36, 0); ctx.lineTo(-6, 0);
+                ctx.strokeStyle = valA === 1 ? '#3dd9ff' : valA === 0 ? '#64748b' : '#9fb0c7';
+                ctx.stroke();
+
+                ctx.beginPath();
+                ctx.moveTo(6, 0); ctx.lineTo(36, 0);
+                ctx.strokeStyle = valB === 1 ? '#3dd9ff' : valB === 0 ? '#64748b' : '#9fb0c7';
+                ctx.stroke();
+
+                // Subtle dielectric field glow when holding 5V across plates
+                if (charged) {
+                    ctx.fillStyle = 'rgba(61, 217, 255, 0.18)';
+                    ctx.fillRect(-5, -13, 10, 26);
+                }
+
+                // Parallel plates (curved cathode plate for electrolytic >= 10µF)
+                ctx.strokeStyle = isSelected ? COLORS.selected : (cMeta.polarized ? '#60a5fa' : '#f59e0b');
+                ctx.lineWidth = 3;
+                ctx.beginPath();
+                ctx.moveTo(-6, -15); ctx.lineTo(-6, 15);
+                ctx.stroke();
+
+                ctx.beginPath();
+                if (cMeta.polarized) {
+                    ctx.moveTo(8, -15);
+                    ctx.quadraticCurveTo(3, 0, 8, 15);
+                } else {
+                    ctx.moveTo(6, -15);
+                    ctx.lineTo(6, 15);
+                }
+                ctx.stroke();
+
+                if (cMeta.polarized) {
+                    ctx.fillStyle = '#ff6b6b';
+                    ctx.font = '700 9px "JetBrains Mono", monospace';
+                    ctx.textAlign = 'center';
+                    ctx.textBaseline = 'middle';
+                    ctx.fillText('+', -16, -9);
+                }
+
+                ctx.fillStyle = charged ? COLORS.cyan : COLORS.muted;
+                ctx.font = '600 9.5px "JetBrains Mono", monospace';
+                ctx.textAlign = 'center';
+                ctx.textBaseline = 'middle';
+                ctx.fillText(comp.label || cMeta.label, 0, 24);
             } else if (comp.kind === 'lamp') {
                 const lState = evalData.lampStates.get(comp.id);
                 const lit = Boolean(lState && lState.lit);
@@ -5494,7 +5983,6 @@
 
         drawPinPad(pin, val, isHovered, isWireStart, conflict = false) {
             const ctx = this.ctx;
-            ctx.save();
             if (this.bw) {
                 ctx.beginPath();
                 ctx.arc(pin.x, pin.y, 2.8, 0, Math.PI * 2);
@@ -5503,7 +5991,6 @@
                 ctx.lineWidth = 1.4;
                 ctx.strokeStyle = '#000000';
                 ctx.stroke();
-                ctx.restore();
                 return;
             }
             // Proteus-style crisp square logic state pin pad (HIGH = bright cyan, LOW = Proteus blue, Conflict = red, Open = slate)
@@ -5529,17 +6016,37 @@
             ctx.lineWidth = isHovered || isWireStart ? 1.8 : 1.3;
             ctx.fillRect(pin.x - half, pin.y - half, half * 2, half * 2);
             ctx.strokeRect(pin.x - half, pin.y - half, half * 2, half * 2);
-            ctx.restore();
         }
 
         getWireGeometry(doc, evalData) {
-            if (!doc || !evalData) return { routes: new Map(), crossingsByWire: new Map(), junctions: [], horizSegs: [], vertSegs: [] };
-            const key = buildICWireGeomKey(doc);
-            if (this._wireGeomCache && this._wireGeomCacheKey === key) {
+            if (!doc || !evalData) {
+                return { routes: new Map(), crossingsByWire: new Map(), junctions: [], horizSegs: [], vertSegs: [] };
+            }
+            const compKey = buildICCompGeomKey(doc);
+            let wireKey = `${doc.wires.length}#`;
+            for (let i = 0; i < doc.wires.length; i++) {
+                const w = doc.wires[i];
+                wireKey += `${w.id}:${buildICWireSig(w)};`;
+            }
+            const fullKey = `${compKey}|${wireKey}`;
+            if (this._wireGeomCache && this._wireGeomCacheKey === fullKey) {
                 return this._wireGeomCache;
             }
+            // Incremental wire patch fast path: when components didn't move and <= 16 wires changed,
+            // route ONLY the added/modified wires instead of re-routing all 256-512+ wires!
+            if (
+                this._wireGeomCache &&
+                this._wireGeomCompKey === compKey &&
+                this._wireGeomCache.wireSigs &&
+                Math.abs(doc.wires.length - this._wireGeomCache.wireSigs.size) <= 16
+            ) {
+                const geom = patchICWireGeometry(this._wireGeomCache, doc, evalData.pins, evalData.pinToNet);
+                this._wireGeomCacheKey = fullKey;
+                return geom;
+            }
             const geom = computeICWireGeometry(doc, evalData.pins, evalData.pinToNet);
-            this._wireGeomCacheKey = key;
+            this._wireGeomCompKey = compKey;
+            this._wireGeomCacheKey = fullKey;
             this._wireGeomCache = geom;
             return geom;
         }
@@ -5561,9 +6068,25 @@
             ctx.translate(this.width / 2 + this.view.panX, this.height / 2 + this.view.panY);
             ctx.scale(this.view.zoom, this.view.zoom);
 
+            // Viewport frustum culling bounds in world coordinates (skipped during B&W full-sheet export)
+            const cull = !this.bw;
+            const invZoom = 1 / Math.max(0.05, this.view.zoom);
+            const cullPad = 140;
+            const vLeft = (-this.width / 2 - this.view.panX) * invZoom - cullPad;
+            const vRight = (this.width / 2 - this.view.panX) * invZoom + cullPad;
+            const vTop = (-this.height / 2 - this.view.panY) * invZoom - cullPad;
+            const vBottom = (this.height / 2 - this.view.panY) * invZoom + cullPad;
+
             // 1. Draw wires with smooth curved jump-overs at crossings (cached O(1) across ticks/hover!)
             const wireGeom = this.getWireGeometry(doc, evalData);
+            const wireBBoxes = wireGeom.wireBBoxes;
             for (const w of doc.wires) {
+                if (cull && wireBBoxes) {
+                    const bb = wireBBoxes.get(w.id);
+                    if (bb && (bb.maxX < vLeft || bb.minX > vRight || bb.maxY < vTop || bb.minY > vBottom)) {
+                        continue;
+                    }
+                }
                 const pts = wireGeom.routes.get(w.id);
                 const crossings = wireGeom.crossingsByWire.get(w.id) || [];
                 const val = evalData.pinValues.get(w.from);
@@ -5574,12 +6097,17 @@
 
             // Draw T-junction dots where same-net wires branch (colored by actual live net state!)
             if (wireGeom.junctions && wireGeom.junctions.length) {
-                for (const j of wireGeom.junctions) {
+                ctx.save();
+                ctx.lineWidth = 1.2;
+                ctx.strokeStyle = this.bw ? '#ffffff' : COLORS.bg;
+                const jr = this.bw ? 3.5 : 4.0;
+                for (let ji = 0; ji < wireGeom.junctions.length; ji++) {
+                    const j = wireGeom.junctions[ji];
+                    if (cull && (j.x < vLeft || j.x > vRight || j.y < vTop || j.y > vBottom)) continue;
                     const jVal = j.pinKey ? evalData.pinValues.get(j.pinKey) : null;
                     const jConflict = j.pinKey ? evalData.pinConflicts.get(j.pinKey) : false;
-                    ctx.save();
                     ctx.beginPath();
-                    ctx.arc(j.x, j.y, this.bw ? 3.5 : 4.0, 0, Math.PI * 2);
+                    ctx.arc(j.x, j.y, jr, 0, Math.PI * 2);
                     ctx.fillStyle = this.bw
                         ? '#000000'
                         : jConflict
@@ -5590,11 +6118,9 @@
                         ? COLORS.wire0
                         : COLORS.wireOpen;
                     ctx.fill();
-                    ctx.lineWidth = 1.2;
-                    ctx.strokeStyle = this.bw ? '#ffffff' : COLORS.bg;
                     ctx.stroke();
-                    ctx.restore();
                 }
+                ctx.restore();
             }
 
             // Selected wire draggable joint handles
@@ -5623,7 +6149,7 @@
             if (!this.bw && uiState.wireStartPin && uiState.cursorWorld) {
                 const endTarget = (uiState.hoverPinKey && evalData.pins.get(uiState.hoverPinKey)) || uiState.cursorWorld;
                 const draftJoints = uiState.wireDraftJoints || [];
-                const previewPts = routeICWire(uiState.wireStartPin, endTarget, draftJoints, doc);
+                const previewPts = routeICWire(uiState.wireStartPin, endTarget, draftJoints, doc, 0, wireGeom.boxIndex || null);
                 this.drawWire(previewPts, { preview: true });
                 if (draftJoints.length) {
                     ctx.save();
@@ -5644,8 +6170,14 @@
                 }
             }
 
-            // 2. Draw components
+            // 2. Draw components (with viewport frustum culling)
             for (const comp of doc.components) {
+                if (cull) {
+                    const b = getComponentBounds(comp);
+                    if (b.right < vLeft || b.left > vRight || b.bottom < vTop || b.top > vBottom) {
+                        continue;
+                    }
+                }
                 const isSelected = !this.bw && uiState.selected && uiState.selected.kind === 'comp' && uiState.selected.id === comp.id;
                 if (comp.kind === 'ic') {
                     this.drawICPackage(comp, evalData, isSelected, doc.autoPower);
@@ -5666,14 +6198,19 @@
                 ctx.restore();
             }
 
-            // 3. Draw pin connection pads
+            // 3. Draw pin connection pads (batched save/restore + frustum culled)
+            ctx.save();
             for (const [key, pin] of evalData.pins.entries()) {
+                if (cull && (pin.x < vLeft || pin.x > vRight || pin.y < vTop || pin.y > vBottom)) {
+                    continue;
+                }
                 const val = evalData.pinValues.get(key);
                 const conflict = evalData.pinConflicts.get(key);
                 const isHovered = !this.bw && uiState.hoverPinKey === key;
                 const isStart = !this.bw && uiState.wireStartPin && uiState.wireStartPin.key === key;
                 this.drawPinPad(pin, val, isHovered, isStart, conflict);
             }
+            ctx.restore();
 
             // 4. Hover pin tooltip on canvas
             if (!this.bw && uiState.hoverPinKey && evalData.pins.has(uiState.hoverPinKey)) {
@@ -5843,7 +6380,7 @@
 
         function commitDoc(nextDoc) {
             undoStack.push(cloneICDoc(currentDoc));
-            if (undoStack.length > 60) undoStack.shift();
+            if (undoStack.length > 50) undoStack.shift();
             redoStack.length = 0;
             repairDuplicateWireIds(nextDoc);
             currentDoc = nextDoc;
@@ -5851,15 +6388,18 @@
             recompute();
         }
 
-        function recompute() {
+        function recompute(opts = {}) {
+            const signalOnly = Boolean(opts && opts.signalOnly);
             evalData = evaluateICBench(currentDoc);
-            $('icUndoBtn').disabled = undoStack.length === 0;
-            $('icRedoBtn').disabled = redoStack.length === 0;
-            $('icAutoPowerToggle').checked = Boolean(currentDoc.autoPower);
-            const rotBtn = $('icRotatePlacementBtn');
-            if (rotBtn) rotBtn.hidden = !isPlacementTool(tool);
-            syncInspector();
-            syncSidebarSummary();
+            if (!signalOnly) {
+                $('icUndoBtn').disabled = undoStack.length === 0;
+                $('icRedoBtn').disabled = redoStack.length === 0;
+                $('icAutoPowerToggle').checked = Boolean(currentDoc.autoPower);
+                const rotBtn = $('icRotatePlacementBtn');
+                if (rotBtn) rotBtn.hidden = !isPlacementTool(tool);
+            }
+            syncInspector(signalOnly);
+            syncSidebarSummary(signalOnly);
             syncFooter();
             scheduleRender();
         }
@@ -5902,7 +6442,9 @@
             } else if (tool === 'traffic_led') {
                 setHint('Click on the bench to place a 3-LED Traffic / Status Signal Stack (Red, Amber, Green + GND).');
             } else if (tool === 'resistor') {
-                setHint('Click on the bench to place a 220 Ω series resistor (Press R to rotate).');
+                setHint('Click on the bench to place a Resistor (100Ω–10kΩ selectable in Inspector · Press R to rotate).');
+            } else if (tool === 'capacitor') {
+                setHint('Click on the bench to place a Capacitor (10nF–470µF selectable in Inspector · Press R to rotate).');
             } else if (tool === 'lamp') {
                 setHint('Click on the bench to place an Indicator Lamp / LED (Press R to rotate).');
             } else if (tool === 'wire') {
@@ -5998,7 +6540,7 @@
             for (const c of (clean.components || [])) {
                 if (c.kind === 'pushbutton') c.pressed = false;
                 if (c.kind === 'pulser') c.value = 0;
-                if (c.kind === 'clock' && c.running === undefined) c.running = true;
+                if (c.kind === 'clock') c.running = true;
             }
             syncNextUidFromDoc(clean);
             repairDuplicateWireIds(clean);
@@ -6008,7 +6550,13 @@
             if (presetSelect) presetSelect.value = '';
             const autoPowerEl = $('icAutoPowerToggle');
             if (autoPowerEl) autoPowerEl.checked = Boolean(clean.autoPower);
-            if (clockRunning) restartClockInterval();
+            clockRunning = true;
+            const playBtn = $('icClkPlayPauseBtn');
+            if (playBtn) {
+                playBtn.textContent = '⏸ Pause';
+                playBtn.setAttribute('aria-pressed', 'false');
+            }
+            restartClockInterval();
             renderer.fit(currentDoc);
             recompute();
             const label = (meta && (meta.sourceFilename || meta.name)) || 'saved Logic IC bench';
@@ -6048,7 +6596,10 @@
                 if (!file || !IO) return;
                 const res = await IO.readImportedFile(file, 'logic-ic', validateICDoc);
                 if (res.ok) loadSavedICDoc(res.doc, res.meta);
-                else setHint(`⚠ ${res.error}`);
+                else {
+                    setHint(`⚠ ${res.error}`, true);
+                    if (typeof IO.showNotice === 'function') IO.showNotice(`⚠ ${res.error}`, true);
+                }
             });
         }
         if (IO) {
@@ -6057,7 +6608,10 @@
                 labTitle: 'Logic IC Lab',
                 validateFn: validateICDoc,
                 onLoad: loadSavedICDoc,
-                onError: err => setHint(`⚠ ${err}`)
+                onError: err => {
+                    setHint(`⚠ ${err}`, true);
+                    if (typeof IO.showNotice === 'function') IO.showNotice(`⚠ ${err}`, true);
+                }
             });
         }
 
@@ -6104,6 +6658,23 @@
                     startClientY: e.clientY
                 };
             });
+        });
+
+        const clearStaleToolbarDrag = () => {
+            if (dragState && dragState.type === 'toolbarDrag') {
+                dragState = null;
+                cursorWorld = null;
+                scheduleRender();
+            }
+        };
+        window.addEventListener('pointercancel', clearStaleToolbarDrag);
+        window.addEventListener('blur', () => {
+            activePointers.clear();
+            pinchState = null;
+            if (dragState) {
+                dragState = null;
+                scheduleRender();
+            }
         });
 
         window.addEventListener('pointermove', e => {
@@ -6265,6 +6836,18 @@
             }
         });
 
+        $('icCapacitorFaradsSelect')?.addEventListener('change', e => {
+            if (!selected || selected.kind !== 'comp') return;
+            const next = cloneICDoc(currentDoc);
+            const comp = next.components.find(c => c.id === selected.id);
+            if (comp && comp.kind === 'capacitor') {
+                const cMeta = getCapacitorMeta(Number(e.target.value));
+                comp.farads = cMeta.farads;
+                comp.label = cMeta.label;
+                commitDoc(next);
+            }
+        });
+
         $('icDuplicateBtn')?.addEventListener('click', () => {
             if (!selected || selected.kind !== 'comp') return;
             const orig = currentDoc.components.find(c => c.id === selected.id);
@@ -6317,6 +6900,7 @@
                 $('icInspectorMeta').textContent = `Connects ${w.from} ↔ ${w.to} · Signal: ${v === 1 ? 'HIGH (+5V)' : v === 0 ? 'LOW (0V)' : 'OPEN'}. Drag any joint handle or wire segment to reroute.`;
                 $('icLampColorWrap').hidden = true;
                 if ($('icResistorWrap')) $('icResistorWrap').hidden = true;
+                if ($('icCapacitorWrap')) $('icCapacitorWrap').hidden = true;
                 if (bendCount > 0) {
                     $('icToggleSelectedBtn').hidden = false;
                     $('icToggleSelectedBtn').textContent = '↺ Reset Wire Bends (Auto-Route)';
@@ -6341,6 +6925,7 @@
             if ($('icRotateBtn')) $('icRotateBtn').hidden = false;
             $('icLampColorWrap').hidden = comp.kind !== 'lamp';
             if ($('icResistorWrap')) $('icResistorWrap').hidden = comp.kind !== 'resistor';
+            if ($('icCapacitorWrap')) $('icCapacitorWrap').hidden = comp.kind !== 'capacitor';
             $('icToggleSelectedBtn').hidden = !['switch', 'pushbutton', 'spdt', 'clock', 'dip4', 'logic_state', 'pulser', 'hex_input'].includes(comp.kind);
             $('icPinTableWrap').hidden = comp.kind !== 'ic';
 
@@ -6366,20 +6951,20 @@
                 }
 
                 const grid = $('icPinoutGrid');
-                grid.replaceChildren();
                 const pins = getComponentPins(comp);
-                for (const p of pins) {
+                const reusePills = grid.dataset.compId === comp.id && grid.children.length === pins.length;
+                if (!reusePills) {
+                    grid.replaceChildren();
+                    grid.dataset.compId = comp.id;
+                }
+                for (let pi = 0; pi < pins.length; pi++) {
+                    const p = pins[pi];
                     const v = evalData.pinValues.get(p.key);
-                    const pill = document.createElement('div');
-                    pill.className = 'ic-pin-pill'
+                    const cls = 'ic-pin-pill'
                         + (v === 1 ? ' is-high' : v === 0 ? ' is-low' : ' is-open')
                         + (p.pinNumber === vccPin ? ' is-vcc' : '')
                         + (p.pinNumber === gndPin ? ' is-gnd' : '');
-                    const left = document.createElement('span');
-                    const pinLbl = spec.pinLabels && spec.pinLabels[p.pinNumber];
-                    left.textContent = pinLbl ? `Pin ${p.pinNumber} (${pinLbl})` : `Pin ${p.pinNumber}`;
-                    const right = document.createElement('strong');
-                    right.textContent = p.pinNumber === vccPin
+                    const rightText = p.pinNumber === vccPin
                         ? `VCC (${v === 1 ? '5V' : v === 0 ? '0V' : 'OPEN'})`
                         : p.pinNumber === gndPin
                         ? `GND (${v === 0 ? '0V' : v === 1 ? '5V' : 'OPEN'})`
@@ -6388,8 +6973,22 @@
                         : v === 0
                         ? '0 (0V)'
                         : 'OPEN';
-                    pill.append(left, right);
-                    grid.appendChild(pill);
+                    if (reusePills) {
+                        const pill = grid.children[pi];
+                        if (pill.className !== cls) pill.className = cls;
+                        const right = pill.lastElementChild;
+                        if (right && right.textContent !== rightText) right.textContent = rightText;
+                    } else {
+                        const pill = document.createElement('div');
+                        pill.className = cls;
+                        const left = document.createElement('span');
+                        const pinLbl = spec.pinLabels && spec.pinLabels[p.pinNumber];
+                        left.textContent = pinLbl ? `Pin ${p.pinNumber} (${pinLbl})` : `Pin ${p.pinNumber}`;
+                        const right = document.createElement('strong');
+                        right.textContent = rightText;
+                        pill.append(left, right);
+                        grid.appendChild(pill);
+                    }
                 }
             } else if (comp.kind === 'battery') {
                 $('icInspectorTitle').textContent = '5V DC Bench Battery';
@@ -6419,6 +7018,17 @@
                 $('icInspectorTitle').textContent = `${rMeta.label} Resistor`;
                 $('icInspectorMeta').textContent = `${rMeta.names} · Lead A: ${fmtPin(valA)}, Lead B: ${fmtPin(valB)}${iStr}. Safe for LED current limiting, pull-ups, pull-downs, and voltage dividers.`;
                 if ($('icResistorOhmsSelect')) $('icResistorOhmsSelect').value = String(rMeta.ohms);
+            } else if (comp.kind === 'capacitor') {
+                const cMeta = getCapacitorMeta(comp.farads);
+                const valA = evalData.pinValues.get(`${comp.id}:a`);
+                const valB = evalData.pinValues.get(`${comp.id}:b`);
+                const fmtPin = v => (v === 1 ? 'HIGH (+5V)' : v === 0 ? 'LOW (0V)' : 'OPEN');
+                const charged = valA !== null && valB !== null && valA !== valB;
+                const qUc = charged ? (cMeta.farads * 5 * 1e6) : 0;
+                const qStr = charged ? ` · Charged 5.0V (Q = ${qUc >= 1 ? qUc.toFixed(1) + ' µC' : (qUc * 1e3).toFixed(0) + ' nC'})` : ' · 0V (Discharged)';
+                $('icInspectorTitle').textContent = `${cMeta.label} Capacitor`;
+                $('icInspectorMeta').textContent = `${cMeta.kindLabel} · Plate A: ${fmtPin(valA)}, Plate B: ${fmtPin(valB)}${qStr}. DC-blocking for decoupling, debounce, and RC timing.`;
+                if ($('icCapacitorFaradsSelect')) $('icCapacitorFaradsSelect').value = cMeta.key;
             } else if (comp.kind === 'lamp') {
                 const lst = evalData.lampStates.get(comp.id);
                 if (lst?.lit) {
@@ -6500,11 +7110,13 @@
             }
         }
 
-        function syncSidebarSummary() {
+        let _summaryKey = '';
+        let _summaryRows = [];
+
+        function syncSidebarSummary(signalOnly = false) {
             const wrap = $('icActiveSummaryList');
             const badge = $('icBenchStatusBadge');
             if (!wrap || !badge) return;
-            wrap.replaceChildren();
 
             const ics = currentDoc.components.filter(c => c.kind === 'ic');
             const lamps = currentDoc.components.filter(c => c.kind === 'lamp');
@@ -6526,6 +7138,45 @@
                 badge.style.color = '#3dd9ff';
             }
 
+            const nextKey = `${ics.map(c => c.id + ':' + c.model).join(',')}|${lamps.map(c => c.id + ':' + (c.label || '')).join(',')}`;
+            if (signalOnly && nextKey === _summaryKey && _summaryRows.length === ics.length + lamps.length) {
+                let idx = 0;
+                for (let i = 0; i < ics.length; i++, idx++) {
+                    const ic = ics[i];
+                    const spec = IC_CATALOG[ic.model];
+                    const st = evalData.icStates.get(ic.id);
+                    const el = _summaryRows[idx];
+                    const txt = st?.reversePower
+                        ? '⚠ Reverse VCC/GND'
+                        : st?.powered
+                        ? `✓ ${st.msiSummary || 'Powered (5V)'}`
+                        : `Unpowered (Pin ${spec.vccPin || 14}/${spec.gndPin || 7})`;
+                    const col = st?.reversePower ? '#ff5a52' : st?.powered ? '#37e0a1' : '#f6b944';
+                    if (el.textContent !== txt) el.textContent = txt;
+                    if (el.style.color !== col) el.style.color = col;
+                }
+                for (let i = 0; i < lamps.length; i++, idx++) {
+                    const lamp = lamps[i];
+                    const lst = evalData.lampStates.get(lamp.id);
+                    const el = _summaryRows[idx];
+                    const txt = lst?.lit
+                        ? '✓ ON (5V → GND)'
+                        : lst?.reason === 'open_cathode'
+                        ? '⚠ Open Cathode (No GND)'
+                        : lst?.reason === 'reverse_bias'
+                        ? '⚠ Reverse Bias'
+                        : 'OFF (0V)';
+                    const col = lst?.lit ? '#37e0a1' : lst?.reason === 'open_cathode' ? '#f6b944' : lst?.reason === 'reverse_bias' ? '#ff5a52' : '#8fa0b5';
+                    if (el.textContent !== txt) el.textContent = txt;
+                    if (el.style.color !== col) el.style.color = col;
+                }
+                return;
+            }
+
+            wrap.replaceChildren();
+            _summaryKey = nextKey;
+            _summaryRows = [];
+
             if (!ics.length && !lamps.length) {
                 const empty = document.createElement('div');
                 empty.className = 'ic-summary-item';
@@ -6539,13 +7190,17 @@
                 const st = evalData.icStates.get(ic.id);
                 const row = document.createElement('div');
                 row.className = 'ic-summary-item';
-                const statusText = st?.reversePower
-                    ? '<strong style="color:#ff5a52;">⚠ Reverse VCC/GND</strong>'
-                    : st?.powered
-                    ? `<strong style="color:#37e0a1;">✓ ${st.msiSummary || 'Powered (5V)'}</strong>`
-                    : `<strong style="color:#f6b944;">Unpowered (Pin ${spec.vccPin || 14}/${spec.gndPin || 7})</strong>`;
+                const left = document.createElement('span');
                 const metaTag = spec.msi ? spec.gateType : `${spec.gateType} (${spec.fanIn}-in)`;
-                row.innerHTML = `<span><strong>${ic.model}</strong> · <small style="color:#96a5ba;">${metaTag}</small></span>${statusText}`;
+                left.innerHTML = `<strong>${ic.model}</strong> · <small style="color:#96a5ba;">${metaTag}</small>`;
+                const right = document.createElement('strong');
+                right.textContent = st?.reversePower
+                    ? '⚠ Reverse VCC/GND'
+                    : st?.powered
+                    ? `✓ ${st.msiSummary || 'Powered (5V)'}`
+                    : `Unpowered (Pin ${spec.vccPin || 14}/${spec.gndPin || 7})`;
+                right.style.color = st?.reversePower ? '#ff5a52' : st?.powered ? '#37e0a1' : '#f6b944';
+                row.append(left, right);
                 row.style.cursor = 'pointer';
                 row.addEventListener('click', () => {
                     selected = { kind: 'comp', id: ic.id };
@@ -6553,20 +7208,25 @@
                     scheduleRender();
                 });
                 wrap.appendChild(row);
+                _summaryRows.push(right);
             }
 
             for (const lamp of lamps) {
                 const lst = evalData.lampStates.get(lamp.id);
                 const row = document.createElement('div');
                 row.className = 'ic-summary-item';
-                const statusHtml = lst?.lit
-                    ? '<strong style="color:#37e0a1;">✓ ON (5V → GND)</strong>'
+                const left = document.createElement('span');
+                left.innerHTML = `<strong>${lamp.label || 'LED'}</strong> · <small style="color:#96a5ba;">Indicator</small>`;
+                const right = document.createElement('strong');
+                right.textContent = lst?.lit
+                    ? '✓ ON (5V → GND)'
                     : lst?.reason === 'open_cathode'
-                    ? '<strong style="color:#f6b944;">⚠ Open Cathode (No GND)</strong>'
+                    ? '⚠ Open Cathode (No GND)'
                     : lst?.reason === 'reverse_bias'
-                    ? '<strong style="color:#ff5a52;">⚠ Reverse Bias</strong>'
-                    : '<strong style="color:#8fa0b5;">OFF (0V)</strong>';
-                row.innerHTML = `<span><strong>${lamp.label || 'LED'}</strong> · <small style="color:#96a5ba;">Indicator</small></span>${statusHtml}`;
+                    ? '⚠ Reverse Bias'
+                    : 'OFF (0V)';
+                right.style.color = lst?.lit ? '#37e0a1' : lst?.reason === 'open_cathode' ? '#f6b944' : lst?.reason === 'reverse_bias' ? '#ff5a52' : '#8fa0b5';
+                row.append(left, right);
                 row.style.cursor = 'pointer';
                 row.addEventListener('click', () => {
                     selected = { kind: 'comp', id: lamp.id };
@@ -6574,6 +7234,7 @@
                     scheduleRender();
                 });
                 wrap.appendChild(row);
+                _summaryRows.push(right);
             }
         }
 
@@ -6618,15 +7279,66 @@
             }
         }
 
-        // Hit-testing helpers
+        // Spatial-indexed O(1) hit-testing helpers (smooth at 256-512+ wires & 1000+ pins!)
+        const PIN_CELL = 64;
+        let _pinGridRef = null;
+        let _pinGridMap = null;
+        let _wireMapDocRef = null;
+        let _wireMapLen = -1;
+        let _wireMapCache = null;
+
+        function getPinSpatialGrid() {
+            if (_pinGridRef === evalData.pins && _pinGridMap) return _pinGridMap;
+            const grid = new Map();
+            for (const p of evalData.pins.values()) {
+                const ck = spatialKey(Math.floor(p.x / PIN_CELL), Math.floor(p.y / PIN_CELL));
+                let list = grid.get(ck);
+                if (!list) {
+                    list = [];
+                    grid.set(ck, list);
+                }
+                list.push(p);
+            }
+            _pinGridRef = evalData.pins;
+            _pinGridMap = grid;
+            return grid;
+        }
+
+        function getWireLookupMap() {
+            if (_wireMapDocRef === currentDoc.wires && _wireMapLen === currentDoc.wires.length && _wireMapCache) {
+                return _wireMapCache;
+            }
+            const map = new Map();
+            for (let i = 0; i < currentDoc.wires.length; i++) {
+                map.set(currentDoc.wires[i].id, currentDoc.wires[i]);
+            }
+            _wireMapDocRef = currentDoc.wires;
+            _wireMapLen = currentDoc.wires.length;
+            _wireMapCache = map;
+            return map;
+        }
+
         function findNearestPin(worldPt, maxDist = 16 / renderer.view.zoom) {
+            const grid = getPinSpatialGrid();
+            const r = Math.max(1, maxDist);
+            const cx1 = Math.floor((worldPt.x - r) / PIN_CELL);
+            const cx2 = Math.floor((worldPt.x + r) / PIN_CELL);
+            const cy1 = Math.floor((worldPt.y - r) / PIN_CELL);
+            const cy2 = Math.floor((worldPt.y + r) / PIN_CELL);
             let best = null;
             let bestDist = maxDist;
-            for (const p of evalData.pins.values()) {
-                const d = Math.hypot(p.x - worldPt.x, p.y - worldPt.y);
-                if (d < bestDist) {
-                    bestDist = d;
-                    best = p;
+            for (let cx = cx1; cx <= cx2; cx++) {
+                for (let cy = cy1; cy <= cy2; cy++) {
+                    const list = grid.get(spatialKey(cx, cy));
+                    if (!list) continue;
+                    for (let i = 0; i < list.length; i++) {
+                        const p = list[i];
+                        const d = Math.hypot(p.x - worldPt.x, p.y - worldPt.y);
+                        if (d < bestDist) {
+                            bestDist = d;
+                            best = p;
+                        }
+                    }
                 }
             }
             return best;
@@ -6654,6 +7366,41 @@
 
         function findHitWire(worldPt, tol = Math.min(10, 7 / renderer.view.zoom)) {
             const wireGeom = renderer.getWireGeometry(currentDoc, evalData);
+            if (wireGeom.wireGrid) {
+                const wireById = getWireLookupMap();
+                const seen = new Set();
+                const cx1 = Math.floor((worldPt.x - tol) / WIRE_CELL);
+                const cx2 = Math.floor((worldPt.x + tol) / WIRE_CELL);
+                const cy1 = Math.floor((worldPt.y - tol) / WIRE_CELL);
+                const cy2 = Math.floor((worldPt.y + tol) / WIRE_CELL);
+                for (let cx = cx1; cx <= cx2; cx++) {
+                    for (let cy = cy1; cy <= cy2; cy++) {
+                        const ids = wireGeom.wireGrid.get(spatialKey(cx, cy));
+                        if (!ids) continue;
+                        for (let k = 0; k < ids.length; k++) {
+                            const wid = ids[k];
+                            if (seen.has(wid)) continue;
+                            seen.add(wid);
+                            const w = wireById.get(wid);
+                            if (!w) continue;
+                            const pts = wireGeom.routes.get(wid) || [];
+                            for (let i = 1; i < pts.length; i++) {
+                                const a = pts[i - 1];
+                                const b = pts[i];
+                                if (distToSegment(worldPt, a, b) <= tol) {
+                                    return {
+                                        wire: w,
+                                        segA: { ...a },
+                                        segB: { ...b },
+                                        verticalSegment: Math.abs(a.x - b.x) < 1e-4
+                                    };
+                                }
+                            }
+                        }
+                    }
+                }
+                return null;
+            }
             for (const w of currentDoc.wires) {
                 const pts = wireGeom.routes.get(w.id) || [];
                 for (let i = 1; i < pts.length; i++) {
@@ -6674,7 +7421,7 @@
         }
 
         const isPlacementTool = t => Boolean(IC_CATALOG[t] || [
-            'battery', 'vcc', 'switch', 'pushbutton', 'spdt', 'dip4', 'probe', 'resistor', 'lamp',
+            'battery', 'vcc', 'switch', 'pushbutton', 'spdt', 'dip4', 'probe', 'resistor', 'capacitor', 'lamp',
             'buzzer', 'traffic_led', 'gnd', 'clock', 'seg7', 'logic_state', 'pulser', 'hex_input', 'logic_bar'
         ].includes(t));
 
@@ -7109,13 +7856,27 @@
             }
         }
 
-        canvas.addEventListener('pointerup', finishPointer);
-        canvas.addEventListener('pointercancel', () => {
+        function abandonCanvasDrag() {
             activePointers.clear();
             pinchState = null;
-            dragState = null;
-            scheduleRender();
+            if (dragState) {
+                if (dragState.heldButton) {
+                    const comp = currentDoc.components.find(c => c.id === dragState.id);
+                    if (comp && comp.kind === 'pushbutton' && comp.pressed) {
+                        comp.pressed = false;
+                        recompute({ signalOnly: true });
+                    }
+                }
+                dragState = null;
+                scheduleRender();
+            }
+        }
+        canvas.addEventListener('pointerup', finishPointer);
+        window.addEventListener('pointerup', e => {
+            if (dragState && dragState.type !== 'toolbarDrag') finishPointer(e);
         });
+        canvas.addEventListener('pointercancel', abandonCanvasDrag);
+        canvas.addEventListener('lostpointercapture', abandonCanvasDrag);
         canvas.addEventListener('dblclick', e => {
             const worldPt = renderer.world(e.clientX, e.clientY);
             const hitW = findHitWire(worldPt);
@@ -7278,16 +8039,22 @@
         let clockTimerId = null;
 
         function tickBenchClocks() {
-            if (dragState) return;
+            // Only pause clocks while actively dragging a component/wire — never when holding push buttons or clicking controls!
+            if (dragState && dragState.moved) return;
             const clocks = currentDoc.components.filter(c => c.kind === 'clock' && c.running !== false);
             const timers555 = currentDoc.components.filter(c => {
                 if (c.kind !== 'ic' || c.model !== 'NE555') return false;
                 if (evalData && !evalData.icStates?.get(c.id)?.powered) return false;
-                const driven = currentDoc.wires.some(w =>
-                    w.from === `${c.id}:2` || w.to === `${c.id}:2` ||
-                    w.from === `${c.id}:6` || w.to === `${c.id}:6`
-                );
-                return !driven;
+                if (evalData && evalData.pinValues?.get(`${c.id}:4`) === 0) return false; // RST' held LOW
+                const k2 = `${c.id}:2`, k6 = `${c.id}:6`;
+                const w2 = currentDoc.wires.some(w => w.from === k2 || w.to === k2);
+                const w6 = currentDoc.wires.some(w => w.from === k6 || w.to === k6);
+                if (!w2 && !w6) return true; // default astable mode
+                // Classic astable RC wiring ties Pin 2 (TRIG') and Pin 6 (THRS) onto the same net!
+                if (w2 && w6 && evalData?.pinToNet && evalData.pinToNet.get(k2) === evalData.pinToNet.get(k6)) {
+                    return true;
+                }
+                return false;
             });
             if (!clocks.length && !timers555.length) return;
             for (const clk of clocks) {
@@ -7297,7 +8064,7 @@
                 if (!t.state) t.state = {};
                 t.state.q555 = t.state.q555 ? 0 : 1;
             }
-            recompute();
+            recompute({ signalOnly: true });
         }
 
         function restartClockInterval() {
@@ -7333,7 +8100,7 @@
                 if (!t.state) t.state = {};
                 t.state.q555 = t.state.q555 ? 0 : 1;
             }
-            recompute();
+            recompute({ signalOnly: true });
         });
         const clkFreqEl = $('icClkFreqSelect');
         if (clkFreqEl) {
@@ -7414,6 +8181,7 @@
         connectICWire,
         routeICWire,
         computeICWireGeometry,
+        patchICWireGeometry,
         evaluateICBench,
         ICRenderer
     };

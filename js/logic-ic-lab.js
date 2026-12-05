@@ -69,7 +69,7 @@
 
     function getDipPinLocal(pinNumber, pinCount = 14) {
         const half = pinCount / 2;
-        const startX = pinCount === 16 ? -126 : -108;
+        const startX = -((half - 1) * 36) / 2;
         if (pinNumber >= 1 && pinNumber <= half) {
             return {
                 pin: pinNumber,
@@ -675,6 +675,13 @@
         }
     };
 
+    const extra74xxPack = (typeof module !== 'undefined' && module.exports && typeof require === 'function')
+        ? (() => { try { return require('./logic-ic-74xx-pack.js'); } catch (_) { return null; } })()
+        : (root.LogicIC74xxPack || null);
+    if (extra74xxPack && extra74xxPack.EXTRA_74XX_CATALOG) {
+        Object.assign(IC_CATALOG, extra74xxPack.EXTRA_74XX_CATALOG);
+    }
+
     // =========================================================================
     // 2. DOCUMENT MODEL & COMPONENT HELPERS
     // =========================================================================
@@ -740,7 +747,8 @@
         if (!comp || comp.kind === 'breadboard') return null;
         if (comp.kind === 'ic') {
             const spec = IC_CATALOG[comp.model];
-            const hw = (spec?.pinCount === 16) ? 150 : 132;
+            const pc = spec?.pinCount || 14;
+            const hw = (pc / 2) * 18 + 6;
             return { left: -hw, right: hw, top: -76, bottom: 76 };
         }
         if (comp.kind === 'ic555' || comp.kind === 'opamp' || comp.kind === 'dip4_bb') return { left: -74, right: 74, top: -76, bottom: 76 };
@@ -806,10 +814,17 @@
 
     function findClosestWire(doc, evalData, worldPt, tol = 10) {
         if (!doc || !evalData || !Array.isArray(doc.wires) || !doc.wires.length) return null;
-        const wireGeom = computeICWireGeometry(doc, evalData.pins, evalData.pinToNet);
+        const wireGeom = getCachedICWireGeometry(doc, evalData.pins, evalData.pinToNet);
         let best = null;
         let bestDist = tol;
+        const wireBBoxes = wireGeom.wireBBoxes;
         for (const w of doc.wires) {
+            if (wireBBoxes) {
+                const bb = wireBBoxes.get(w.id);
+                if (bb && (worldPt.x < bb.minX - bestDist || worldPt.x > bb.maxX + bestDist || worldPt.y < bb.minY - bestDist || worldPt.y > bb.maxY + bestDist)) {
+                    continue;
+                }
+            }
             const pts = wireGeom.routes.get(w.id) || [];
             for (let i = 1; i < pts.length; i++) {
                 const a = pts[i - 1];
@@ -1961,7 +1976,8 @@
         let w = 84, h = 52;
         if (comp.kind === 'ic') {
             const spec = IC_CATALOG[comp.model];
-            w = (spec?.pinCount === 16) ? 300 : 264;
+            const pc = spec?.pinCount || 14;
+            w = (pc / 2) * 36 + 12;
             h = 148;
         } else if (comp.kind === 'breadboard') {
             const solverMod = getSolverMod();
@@ -2487,7 +2503,8 @@
             summary = `A(${a}) ${sym} B(${b})`;
         } else if (comp.model === '74595') {
             const ser = P(14, 0), srclk = P(11, 0), rclk = P(12, 0), srclr = P(10, 1), oeN = P(13, 0);
-            let shift = (st.shift595 || 0) & 0xFF;
+            const prevShift = (st.shift595 || 0) & 0xFF;
+            let shift = prevShift;
             let latch = (st.latch595 || 0) & 0xFF;
             if (srclr === 0) {
                 shift = 0;
@@ -2495,7 +2512,7 @@
                 shift = ((shift << 1) | ser) & 0xFF;
             }
             if (isCommit && st.prevRClk595 === 0 && rclk === 1) {
-                latch = shift;
+                latch = srclr === 0 ? 0 : prevShift;
             }
             if (isCommit) {
                 st.shift595 = shift;
@@ -2629,6 +2646,9 @@
             for (let i = 0; i < 10; i++) outPins.set(qPins[i], i === step ? 1 : 0);
             outPins.set(12, step < 5 ? 1 : 0);
             summary = `ACTIVE=Q${step}`;
+        } else if (extra74xxPack && typeof extra74xxPack.evalExtra74xxIC === 'function') {
+            const extraRes = extra74xxPack.evalExtra74xxIC(comp, spec, P, st, isCommit);
+            if (extraRes) return extraRes;
         }
 
         return { outPins, summary };
@@ -3337,10 +3357,52 @@
         return simplifyPath([{ x: p1.x, y: p1.y }, ...best, { x: p2.x, y: p2.y }]);
     }
 
+    let _elWireGeomKey = '';
+    let _elWireGeomCache = null;
+
+    function buildELWireGeomKey(doc) {
+        let key = `${doc.components.length}|${doc.wires.length}|`;
+        for (let i = 0; i < doc.components.length; i++) {
+            const c = doc.components[i];
+            key += `${c.id}:${c.position.x},${c.position.y},${c.rotation || 0};`;
+        }
+        key += '#';
+        for (let i = 0; i < doc.wires.length; i++) {
+            const w = doc.wires[i];
+            key += `${w.id}:${w.from}>${w.to}`;
+            if (w.waypoints && w.waypoints.length) {
+                for (let j = 0; j < w.waypoints.length; j++) {
+                    key += `@${w.waypoints[j].x},${w.waypoints[j].y}`;
+                }
+            }
+            key += ';';
+        }
+        return key;
+    }
+
+    function getCachedICWireGeometry(doc, pins, pinToNet = null) {
+        if (!doc || !pins) {
+            return { routes: new Map(), crossingsByWire: new Map(), junctions: [], horizSegs: [], vertSegs: [], wireBBoxes: new Map() };
+        }
+        const key = buildELWireGeomKey(doc);
+        if (_elWireGeomCache && _elWireGeomKey === key) {
+            return _elWireGeomCache;
+        }
+        const geom = computeICWireGeometry(doc, pins, pinToNet);
+        _elWireGeomKey = key;
+        _elWireGeomCache = geom;
+        return geom;
+    }
+
     function computeICWireGeometry(doc, pins, pinToNet = null) {
         const routes = new Map();
+        const wireBBoxes = new Map();
         const horizSegs = [];
         const vertSegs = [];
+        const vertBuckets = new Map();
+        const horizBuckets = new Map();
+        const LANE_B = 10;
+        const shifts = [0, 14, -14, 28, -28, 42, -42, 56, -56, 70, -70];
 
         for (const w of doc.wires) {
             const p1 = pins.get(w.from);
@@ -3348,10 +3410,10 @@
             const netId = pinToNet ? pinToNet.get(w.from) : w.from;
             let pts = routeICWire(p1, p2, w.waypoints, doc, 0);
 
-            // Auto-separate overlapping parallel vertical or horizontal lanes on different nets with generous 14px spacing
+            // Auto-separate overlapping parallel vertical or horizontal lanes on different nets via O(1) spatial buckets
             if (!w.waypoints || !w.waypoints.length) {
-                const shifts = [0, 14, -14, 28, -28, 42, -42, 56, -56, 70, -70];
-                for (const sh of shifts) {
+                for (let si = 0; si < shifts.length; si++) {
+                    const sh = shifts[si];
                     const tryPts = sh === 0 ? pts : routeICWire(p1, p2, null, doc, sh);
                     let overlap = false;
                     for (let i = 1; i < tryPts.length - 1; i++) {
@@ -3360,17 +3422,35 @@
                         if (Math.abs(a.x - b.x) < 1e-4 && Math.abs(a.y - b.y) > 4) {
                             const minY = Math.min(a.y, b.y);
                             const maxY = Math.max(a.y, b.y);
-                            if (vertSegs.some(v => v.netId !== netId && Math.abs(v.x - a.x) < 8 && Math.min(maxY, v.y2) - Math.max(minY, v.y1) > 4)) {
-                                overlap = true;
-                                break;
+                            const bx = Math.round(a.x / LANE_B);
+                            for (let dx = -1; dx <= 1 && !overlap; dx++) {
+                                const list = vertBuckets.get(bx + dx);
+                                if (!list) continue;
+                                for (let vi = 0; vi < list.length; vi++) {
+                                    const v = list[vi];
+                                    if (v.netId !== netId && Math.abs(v.x - a.x) < 8 && Math.min(maxY, v.y2) - Math.max(minY, v.y1) > 4) {
+                                        overlap = true;
+                                        break;
+                                    }
+                                }
                             }
+                            if (overlap) break;
                         } else if (Math.abs(a.y - b.y) < 1e-4 && Math.abs(a.x - b.x) > 4) {
                             const minX = Math.min(a.x, b.x);
                             const maxX = Math.max(a.x, b.x);
-                            if (horizSegs.some(h => h.netId !== netId && Math.abs(h.y - a.y) < 8 && Math.min(maxX, h.x2) - Math.max(minX, h.x1) > 4)) {
-                                overlap = true;
-                                break;
+                            const by = Math.round(a.y / LANE_B);
+                            for (let dy = -1; dy <= 1 && !overlap; dy++) {
+                                const list = horizBuckets.get(by + dy);
+                                if (!list) continue;
+                                for (let hi = 0; hi < list.length; hi++) {
+                                    const h = list[hi];
+                                    if (h.netId !== netId && Math.abs(h.y - a.y) < 8 && Math.min(maxX, h.x2) - Math.max(minX, h.x1) > 4) {
+                                        overlap = true;
+                                        break;
+                                    }
+                                }
                             }
+                            if (overlap) break;
                         }
                     }
                     if (!overlap) {
@@ -3381,12 +3461,22 @@
             }
 
             routes.set(w.id, pts);
+            if (pts && pts.length) {
+                let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
+                for (let i = 0; i < pts.length; i++) {
+                    if (pts[i].x < minX) minX = pts[i].x;
+                    if (pts[i].x > maxX) maxX = pts[i].x;
+                    if (pts[i].y < minY) minY = pts[i].y;
+                    if (pts[i].y > maxY) maxY = pts[i].y;
+                }
+                wireBBoxes.set(w.id, { minX, maxX, minY, maxY });
+            }
 
             for (let i = 1; i < pts.length; i++) {
                 const a = pts[i - 1];
                 const b = pts[i];
                 if (Math.abs(a.y - b.y) < 1e-4 && Math.abs(a.x - b.x) > 1) {
-                    horizSegs.push({
+                    const seg = {
                         wireId: w.id,
                         netId,
                         segIndex: i - 1,
@@ -3395,9 +3485,14 @@
                         y: a.y,
                         x1: Math.min(a.x, b.x),
                         x2: Math.max(a.x, b.x)
-                    });
+                    };
+                    horizSegs.push(seg);
+                    const by = Math.round(seg.y / LANE_B);
+                    let list = horizBuckets.get(by);
+                    if (!list) { list = []; horizBuckets.set(by, list); }
+                    list.push(seg);
                 } else if (Math.abs(a.x - b.x) < 1e-4 && Math.abs(a.y - b.y) > 1) {
-                    vertSegs.push({
+                    const seg = {
                         wireId: w.id,
                         netId,
                         segIndex: i - 1,
@@ -3406,7 +3501,12 @@
                         x: a.x,
                         y1: Math.min(a.y, b.y),
                         y2: Math.max(a.y, b.y)
-                    });
+                    };
+                    vertSegs.push(seg);
+                    const bx = Math.round(seg.x / LANE_B);
+                    let list = vertBuckets.get(bx);
+                    if (!list) { list = []; vertBuckets.set(bx, list); }
+                    list.push(seg);
                 }
             }
         }
@@ -3422,8 +3522,22 @@
             junctions.push({ x, y, netId });
         }
 
-        for (const h of horizSegs) {
-            for (const v of vertSegs) {
+        // Binary-search crossing/junction pass over X-sorted vertical segments
+        const sortedV = vertSegs.slice().sort((a, b) => a.x - b.x);
+        const vLen = sortedV.length;
+        for (let hi = 0; hi < horizSegs.length; hi++) {
+            const h = horizSegs[hi];
+            const minX = h.x1 - 1;
+            const maxX = h.x2 + 1;
+            let lo = 0, hiIdx = vLen;
+            while (lo < hiIdx) {
+                const mid = (lo + hiIdx) >>> 1;
+                if (sortedV[mid].x < minX) lo = mid + 1;
+                else hiIdx = mid;
+            }
+            for (let vi = lo; vi < vLen; vi++) {
+                const v = sortedV[vi];
+                if (v.x > maxX) break;
                 if (h.wireId === v.wireId) continue;
                 const sameNet = h.netId !== undefined && h.netId === v.netId;
                 if (!sameNet) {
@@ -3436,7 +3550,6 @@
                         });
                     }
                 } else {
-                    // Same signal net: T-junction or shared branch dot!
                     if (v.x >= h.x1 - 1 && v.x <= h.x2 + 1 && h.y >= v.y1 - 1 && h.y <= v.y2 + 1) {
                         const atEndH = Math.abs(v.x - h.x1) < 2 || Math.abs(v.x - h.x2) < 2;
                         const atEndV = Math.abs(h.y - v.y1) < 2 || Math.abs(h.y - v.y2) < 2;
@@ -3448,7 +3561,7 @@
             }
         }
 
-        return { routes, crossingsByWire, junctions, horizSegs, vertSegs };
+        return { routes, crossingsByWire, junctions, horizSegs, vertSegs, wireBBoxes };
     }
 
     // =========================================================================
@@ -4726,7 +4839,7 @@
                 ctx.rotate((comp.rotation * Math.PI) / 180);
             }
 
-            const bodyW = pinCount === 16 ? 296 : 260;
+            const bodyW = (pinCount / 2) * 36 + 8;
             const bodyH = 114;
             const halfW = bodyW / 2;
             const halfH = bodyH / 2;
@@ -5680,7 +5793,7 @@
             }
 
             // 3. Draw Glossy 3-Layer Jumper Wires ON TOP of breadboards & components so wires NEVER hide behind parts!
-            const wireGeom = computeICWireGeometry(doc, evalData.pins, evalData.pinToNet);
+            const wireGeom = getCachedICWireGeometry(doc, evalData.pins, evalData.pinToNet);
             const wiredPinSet = new Set();
             for (const w of doc.wires) {
                 wiredPinSet.add(w.from);
@@ -6196,7 +6309,9 @@
         }
 
         function recompute(opts = {}) {
-            evalData = evaluateICBench(currentDoc);
+            // Preserve capacitor/inductor/NE555 transient state across clicks & edits instead of jumping to dt=0 DC open-circuit!
+            const simOpts = hasTransientParts(currentDoc) ? { dt: 0.0005, recordWave: false } : undefined;
+            evalData = evaluateICBench(currentDoc, simOpts);
             $('icUndoBtn').disabled = undoStack.length === 0;
             $('icRedoBtn').disabled = redoStack.length === 0;
             if ($('icAutoPowerToggle')) $('icAutoPowerToggle').checked = Boolean(currentDoc.autoPower);
@@ -8477,7 +8592,7 @@
                             }
                         }
                     }
-                    evalData = evaluateICBench(currentDoc);
+                    evalData = evaluateICBench(currentDoc, hasTransientParts(currentDoc) ? { dt: 0.0005, recordWave: false } : undefined);
                     scheduleRender();
                 }
                 return;
@@ -8674,13 +8789,22 @@
             }
         }
 
-        canvas.addEventListener('pointerup', finishPointer);
-        canvas.addEventListener('pointercancel', () => {
+        const abandonELDrag = () => {
             activePointers.clear();
             pinchState = null;
-            dragState = null;
-            scheduleRender();
+            if (dragState) {
+                dragState = null;
+                scheduleRender();
+            }
+        };
+        canvas.addEventListener('pointerup', finishPointer);
+        window.addEventListener('pointerup', e => {
+            if (dragState && dragState.type !== 'toolbarDrag') finishPointer(e);
         });
+        canvas.addEventListener('pointercancel', abandonELDrag);
+        canvas.addEventListener('lostpointercapture', abandonELDrag);
+        window.addEventListener('pointercancel', abandonELDrag);
+        window.addEventListener('blur', abandonELDrag);
         canvas.addEventListener('dblclick', e => {
             const worldPt = renderer.world(e.clientX, e.clientY);
             const hitW = findHitWire(worldPt);
@@ -8829,7 +8953,7 @@
 
         // 1 Hz Clock Interval
         setInterval(() => {
-            if (icMain.hidden || dragState) return;
+            if (icMain.hidden || (dragState && dragState.moved)) return;
             const clocks = currentDoc.components.filter(c => c.kind === 'clock' && c.running !== false);
             if (!clocks.length) return;
             for (const clk of clocks) {

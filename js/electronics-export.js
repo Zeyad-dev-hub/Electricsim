@@ -424,7 +424,7 @@
             const spec = IC_CATALOG[comp.model];
             if (spec) {
                 const pinCount = spec.pinCount || 14;
-                const halfW = pinCount === 16 ? 150 : 132;
+                const halfW = (pinCount / 2) * 18 + 6;
                 const halfH = 56;
                 ctx.fillStyle = '#ffffff';
                 ctx.fillRect(-halfW, -halfH, halfW * 2, halfH * 2);

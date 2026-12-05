@@ -662,13 +662,13 @@
                 gate.running = true;
                 gate.state = { q: 0, mode: 'ASTABLE', ticks: 0 };
             } else if (upper === 'CNT4' || upper === 'BCD_CNT') {
-                gate.state = { count: 0, prevClk: 0, mode: 'HOLD' };
+                gate.state = { count: 0, prevClk: null, mode: 'HOLD' };
             } else if (upper === 'RING4') {
-                gate.state = { bits: [1, 0, 0, 0], prevClk: 0, mode: 'RING' };
+                gate.state = { bits: [1, 0, 0, 0], prevClk: null, mode: 'RING' };
             } else if (upper === 'REG4' || upper === 'SREG4' || upper === 'SISO4' || upper === 'PISO4' || upper === 'USR4' || upper === 'JOHN4') {
-                gate.state = { bits: [0, 0, 0, 0], prevClk: 0, mode: 'HOLD' };
+                gate.state = { bits: [0, 0, 0, 0], prevClk: null, mode: 'HOLD' };
             } else {
-                gate.state = { q: 0, qBar: 1, prevClk: 0, invalid: false, mode: 'HOLD' };
+                gate.state = { q: 0, qBar: 1, prevClk: null, invalid: false, mode: 'HOLD' };
             }
         }
         return gate;
@@ -936,6 +936,52 @@
         return true;
     }
 
+    function repairDocument(doc) {
+        if (!doc || typeof doc !== 'object' || doc.schemaVersion !== 1) return doc;
+        if (!Array.isArray(doc.inputs) || !Array.isArray(doc.outputs) || !Array.isArray(doc.gates) || !Array.isArray(doc.wires)) {
+            return doc;
+        }
+        if (!Array.isArray(doc.consts)) doc.consts = [];
+
+        // Normalize gate fanIn against current block specs & basic gate limits
+        for (const g of doc.gates) {
+            if (!g || typeof g !== 'object') continue;
+            if (GATE_TYPES.includes(g.type)) {
+                g.fanIn = normalizeFanIn(g.type, g.fanIn);
+            }
+        }
+
+        // Deduplicate wire IDs & drop dangling / duplicate-input wires so legacy exports always open cleanly
+        const usedIds = new Set();
+        for (const n of [...doc.inputs, ...doc.outputs, ...doc.gates, ...doc.consts]) {
+            if (n && typeof n.id === 'string' && n.id) usedIds.add(n.id);
+        }
+        const pins = allPins(doc);
+        const keptWires = [];
+        const inputWireIndex = new Map();
+        for (const w of doc.wires) {
+            if (!w || typeof w !== 'object') continue;
+            const fk = pinKey(w.from?.nodeId, w.from?.pin);
+            const tk = pinKey(w.to?.nodeId, w.to?.pin);
+            const fp = pins.get(fk);
+            const tp = pins.get(tk);
+            if (!fp || fp.role !== 'out' || !tp || tp.role !== 'in') continue;
+            if (!w.id || typeof w.id !== 'string' || usedIds.has(w.id)) {
+                w.id = uid('wire');
+                while (usedIds.has(w.id)) w.id = uid('wire');
+            }
+            usedIds.add(w.id);
+            if (inputWireIndex.has(tk)) {
+                keptWires[inputWireIndex.get(tk)] = w;
+            } else {
+                inputWireIndex.set(tk, keptWires.length);
+                keptWires.push(w);
+            }
+        }
+        doc.wires = keptWires;
+        return doc;
+    }
+
     function validateDocument(doc) {
         const errors = [];
         if (!doc || doc.schemaVersion !== 1) return ['Invalid logic document schemaVersion.'];
@@ -1061,6 +1107,7 @@
         removeWire,
         setGateFanIn,
         setGateType,
+        repairDocument,
         validateDocument,
         History
     });

@@ -185,9 +185,18 @@
             c.save();c.translate(this.width/2+this.view.panX,this.height/2+this.view.panY);c.scale(z,z);this.labelBoxes=[];
             const left=(-this.width/2-this.view.panX)/z,right=(this.width/2-this.view.panX)/z,top=(-this.height/2-this.view.panY)/z,bottom=(this.height/2-this.view.panY)/z;
             this.bounds={left,right,top,bottom};
+            const cull=!this.bw,cullPad=130/Math.max(0.1,z);
+            const viewLeft=left-cullPad,viewRight=right+cullPad,viewTop=top-cullPad,viewBottom=bottom+cullPad;
+            const inViewPt=(x,y)=>!cull||(x>=viewLeft&&x<=viewRight&&y>=viewTop&&y<=viewBottom);
+            const inViewPath=path=>{
+                if(!cull||!path||!path.length)return true;
+                let minX=Infinity,maxX=-Infinity,minY=Infinity,maxY=-Infinity;
+                for(let i=0;i<path.length;i++){const pt=path[i];if(pt.x<minX)minX=pt.x;if(pt.x>maxX)maxX=pt.x;if(pt.y<minY)minY=pt.y;if(pt.y>maxY)maxY=pt.y;}
+                return !(maxX<viewLeft||minX>viewRight||maxY<viewTop||minY>viewBottom);
+            };
             for(const comp of doc.components){const vertical=Math.abs(Math.sin(comp.rotation*Math.PI/180))>.5;this.labelBoxes.push({x:comp.position.x-(vertical?24:50),y:comp.position.y-(vertical?50:24),width:vertical?48:100,height:vertical?100:48});}
             const {ends,paths,metrics,crossings}=this.geometry(doc);
-            for(const w of doc.wires){const path=paths.get(w.id),i=solution?.wireResults[w.id]?.current;this.stroke(path,(!this.bw&&selected?.id===w.id)?P.accent:P.wire,(!this.bw&&selected?.id===w.id)?3/z:(this.bw?2/z:1.8/z));
+            for(const w of doc.wires){const path=paths.get(w.id);if(!inViewPath(path))continue;const i=solution?.wireResults[w.id]?.current;this.stroke(path,(!this.bw&&selected?.id===w.id)?P.accent:P.wire,(!this.bw&&selected?.id===w.id)?3/z:(this.bw?2/z:1.8/z));
                 if(!this.bw&&options.markers&&motion&&Number.isFinite(i)&&Math.abs(i)>=1e-14){
                     const m=metrics.get(w.id),ratio=Math.min(1,Math.abs(i)/Math.max(1e-12,motion.reference));
                     const alpha=.35+.65*Math.sqrt(ratio),r=(1.8+1.0*ratio)/z;
@@ -199,6 +208,7 @@
             }
             // Unconnected crossings: the horizontal wire hops over the vertical one with a semicircular bridge arc (no junction dot = no connection).
             for(const p of crossings){
+                if(!inViewPt(p.x,p.y))continue;
                 const r=Math.max(1.5/z,Math.min(6/z,p.room*.45)),selOver=!this.bw&&selected?.id===p.over,selUnder=!this.bw&&selected?.id===p.under;
                 const overColor=selOver?P.accent:P.wire,overWidth=selOver?3/z:(this.bw?2/z:1.8/z);
                 c.save();c.lineCap='butt';
@@ -209,8 +219,9 @@
                 c.restore();
             }
             const simTime=options.time||0;
-            for(const comp of doc.components)this.symbol(comp,this.bw?null:solution?.componentResults[comp.id],!this.bw&&selected?.id===comp.id,!this.bw&&highlights.includes(comp.id),!this.bw&&errors.includes(comp.id),simTime);
+            for(const comp of doc.components){if(!inViewPt(comp.position.x,comp.position.y))continue;this.symbol(comp,this.bw?null:solution?.componentResults[comp.id],!this.bw&&selected?.id===comp.id,!this.bw&&highlights.includes(comp.id),!this.bw&&errors.includes(comp.id),simTime);}
             if(!this.bw&&options.simple)for(const comp of doc.components){
+                if(!inViewPt(comp.position.x,comp.position.y))continue;
                 const r=options.readings?.componentResults[comp.id],shown=comp.type==='transformer'?null:D.presentResult(comp,r);
                 const readingText=comp.type==='transformer'
                     ?(r?.configured?`Vp ${D.reading(r.primaryVoltage,'V')} · Vs ${D.reading(r.secondaryVoltage,'V')}`:'Unconfigured · set Np:Ns')
@@ -219,7 +230,7 @@
                 this.label(readingText,anchors.reading,r?P.cyan:P.muted,`${comp.id}:readings`,anchors.side);
                 comp.terminals.forEach((id,i)=>{const p=ends.get(id);this.text(D.terminalName(comp,i),p.x,p.y+13/z,P.muted,9);});
             }
-            for(const end of ends.values()){const active=!this.bw&&connection===end.id;this.dot(end,end.kind==='junction'?4/z:(this.bw?2.3/z:3/z),this.bw?'#000000':(active?P.amber:end.kind==='junction'?'#9caec4':'#536781'));if(active)this.dot(end,8/z,P.amber,true);}
+            for(const end of ends.values()){if(!inViewPt(end.x,end.y))continue;const active=!this.bw&&connection===end.id;this.dot(end,end.kind==='junction'?4/z:(this.bw?2.3/z:3/z),this.bw?'#000000':(active?P.amber:end.kind==='junction'?'#9caec4':'#536781'));if(active)this.dot(end,8/z,P.amber,true);}
             for(const id of doc.referenceEndpoints){const p=ends.get(id);if(!p)continue;const fill=this.bw?'#000000':(selected?.kind==='ground'&&selected.id===id?P.amber:P.accent);this.stroke([{x:p.x,y:p.y+5/z},{x:p.x,y:p.y+24/z}],fill,1.5/z);for(let j=0;j<3;j++)this.stroke([{x:p.x-(10-j*3)/z,y:p.y+(24+j*4)/z},{x:p.x+(10-j*3)/z,y:p.y+(24+j*4)/z}],fill,1.5/z);this.text('0 V',p.x+25/z,p.y+28/z,fill,10);}
             if(!this.bw&&snap)this.dot(snap.point,9/z,P.amber,true);
             if(!this.bw&&options.nodeLabel&&ends.has(options.nodeLabel.id)){const p=ends.get(options.nodeLabel.id);this.dot(p,7/z,P.cyan,true);this.label(options.nodeLabel.text,{x:p.x,y:p.y-22/z},P.cyan,`${options.nodeLabel.id}:node`);}
