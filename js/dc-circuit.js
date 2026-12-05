@@ -1016,7 +1016,7 @@
         $('selectedReadings').replaceChildren(...details);
     }
     function frame(now){
-        scheduled=false;const dt=Math.max(0,(now-lastFrame)/1000);lastFrame=now;
+        scheduled=false;const dt=Math.min(0.25,Math.max(0,(now-lastFrame)/1000));lastFrame=now;
         if(!document.hidden&&(running||stepTarget!==null)&&!simulation.error&&simulation.state){
             if(running)targetTime+=dt*Number($('timeScale').value);
             const previous=simulation.state;

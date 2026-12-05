@@ -992,12 +992,36 @@
 
     // Save / Open / B&W Schematic Image Export + Drag-and-Drop
     const IO = window.ElectricsimIO;
+    function sanitizeLogicDocForExport(rawDoc) {
+        const clean = L.clone(rawDoc);
+        for (const g of (clean.gates || [])) {
+            delete g._lastToggleMs;
+            delete g._lastLive;
+        }
+        return clean;
+    }
+
     function loadSavedLogicDoc(loadedDoc, meta) {
-        history.commit(loadedDoc);
+        const clean = sanitizeLogicDocForExport(loadedDoc);
+        // Reset transient session timestamps so clocks/555s run immediately after loading any saved JSON/PNG
+        for (const g of (clean.gates || [])) {
+            if (g.type === 'CLOCK' || g.type === 'TIMER555') {
+                delete g._lastToggleMs;
+                if (g.running === undefined) g.running = true;
+            }
+        }
+        history.commit(clean);
         selected = null;
         clearWireDraft();
         activeKmapGroup = null;
         if (exampleSelect) exampleSelect.value = '';
+        const loadedClk = doc().gates.find(g => g.type === 'CLOCK' || g.type === 'TIMER555');
+        if (loadedClk && $('clkFreqSelect')) {
+            const hz = String(Number(loadedClk.hz) || 1);
+            if ([...$('clkFreqSelect').options].some(o => o.value === hz)) {
+                $('clkFreqSelect').value = hz;
+            }
+        }
         renderer.fit(doc());
         recomputeAll();
         const label = (meta && (meta.sourceFilename || meta.name)) || 'saved logic circuit';
@@ -1006,7 +1030,7 @@
 
     function saveLogicFile() {
         if (!IO) return;
-        const filename = IO.downloadSavedJson('logic', L.clone(doc()));
+        const filename = IO.downloadSavedJson('logic', sanitizeLogicDocForExport(doc()));
         setHint(`Saved "${filename}" — drag & drop it back here anytime to restore.`);
     }
 
@@ -1018,7 +1042,7 @@
             return;
         }
         try {
-            const filename = await IO.downloadBWImage(bwCanvas, 'logic', L.clone(doc()));
+            const filename = await IO.downloadBWImage(bwCanvas, 'logic', sanitizeLogicDocForExport(doc()));
             setHint(`Exported B&W schematic "${filename}" (drag & drop this PNG back anytime to reload).`);
         } catch (err) {
             setHint(`Could not export B&W schematic: ${err.message}`);
@@ -2004,8 +2028,8 @@
     };
 
     // Live Clock Generator Engine + Transport Controls
-    let lastClockTickMs = performance.now();
     function stepAllClocks(force = false) {
+        if (!force && dragState) return;
         const current = doc();
         const clocks = current.gates.filter(g => g.type === 'CLOCK' || g.type === 'TIMER555');
         if (!clocks.length) return;
@@ -2014,13 +2038,16 @@
         for (const clk of clocks) {
             if (!force && clk.running === false) continue;
             if (clk.type === 'TIMER555') {
-                // Only auto-oscillate in astable mode when TRIG' & THRS are not externally driven
+                // Only auto-oscillate in astable mode when TRIG' & THRS are not externally driven and RST' is not held LOW
                 const driven = current.wires.some(w => w.to?.nodeId === clk.id && (w.to.pin === 'in0' || w.to.pin === 'in1'));
-                if (driven && !force) continue;
+                const rstHeldLow = evaluation?.nodes?.get(clk.id)?.inputValues?.[2] === 0;
+                if ((driven || rstHeldLow) && !force) continue;
             }
             const hz = Math.max(0.25, Math.min(8, Number(clk.hz) || 1));
             const halfPeriodMs = 500 / hz;
-            if (force || !clk._lastToggleMs || (now - clk._lastToggleMs) >= halfPeriodMs) {
+            const elapsed = clk._lastToggleMs ? (now - clk._lastToggleMs) : Infinity;
+            // Also recover immediately if _lastToggleMs came from a longer-running saved session (elapsed < 0)
+            if (force || !clk._lastToggleMs || elapsed < 0 || elapsed >= halfPeriodMs) {
                 clk._lastToggleMs = now;
                 const nextQ = clk.state?.q ? 0 : 1;
                 clk.state = { ...(clk.state || {}), q: nextQ, mode: clk.type === 'TIMER555' ? 'ASTABLE' : undefined, ticks: (clk.state?.ticks || 0) + 1 };

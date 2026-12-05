@@ -933,15 +933,17 @@
                     ];
                     res = logicOps[s] & 0x0F;
                 } else {
+                    // Authentic unsigned 4-bit SN74LS181 arithmetic equations so carry/borrow-out (Cn+4')
+                    // matches the TI datasheet across all 16 ops (e.g. S=6 A-B-1 = A + ~B + cin).
                     const arithBase = [
                         a, a | b, a | nb, 0x0F,
-                        a + (a & nb), (a | b) + (a & nb), a - b - 1, (a & nb) - 1,
-                        a + (a & b), a + b, (a | nb) + (a & b), (a & b) - 1,
-                        a + a, (a | b) + a, (a | nb) + a, a - 1
+                        a + (a & nb), (a | b) + (a & nb), a + nb, (a & nb) + 0x0F,
+                        a + (a & b), a + b, (a | nb) + (a & b), (a & b) + 0x0F,
+                        a + a, (a | b) + a, (a | nb) + a, a + 0x0F
                     ];
                     const full = arithBase[s] + cin;
-                    res = ((full % 16) + 16) % 16;
-                    cout = full >= 16 || full < 0 ? 1 : 0;
+                    res = full & 0x0F;
+                    cout = full >= 16 ? 1 : 0;
                 }
                 outPins.set(9, (res >> 0) & 1);
                 outPins.set(10, (res >> 1) & 1);

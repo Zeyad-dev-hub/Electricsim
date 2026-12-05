@@ -341,9 +341,9 @@
                     count = up === 1 ? ((count + 1) & 0x0f) : ((count - 1) & 0x0f);
                     mode = up === 1 ? 'COUNT UP' : 'COUNT DN';
                 }
-                if (updateState && gateObj) gateObj.state = { count, prevClk: clk, mode };
                 const b0 = count & 1, b1 = (count >> 1) & 1, b2 = (count >> 2) & 1, b3 = (count >> 3) & 1;
                 const rco = en === 1 && ((up === 1 && count === 15) || (up === 0 && count === 0)) ? 1 : 0;
+                if (updateState && gateObj) gateObj.state = { count, prevClk: clk, mode, rco };
                 pinLives.out = b0; pinLives.out1 = b1; pinLives.out2 = b2; pinLives.out3 = b3; pinLives.out4 = rco;
                 pinMasks.out = b0 ? FULL_MASK : 0; pinMasks.out1 = b1 ? FULL_MASK : 0;
                 pinMasks.out2 = b2 ? FULL_MASK : 0; pinMasks.out3 = b3 ? FULL_MASK : 0; pinMasks.out4 = rco ? FULL_MASK : 0;
@@ -496,9 +496,9 @@
                     count = (count + 1) % 10;
                     mode = 'BCD';
                 }
-                if (updateState && gateObj) gateObj.state = { count, prevClk: clk, mode };
                 const b0 = count & 1, b1 = (count >> 1) & 1, b2 = (count >> 2) & 1, b3 = (count >> 3) & 1;
                 const rco = (en === 1 && count === 9) ? 1 : 0;
+                if (updateState && gateObj) gateObj.state = { count, prevClk: clk, mode, rco };
                 pinLives.out = b0; pinLives.out1 = b1; pinLives.out2 = b2; pinLives.out3 = b3; pinLives.out4 = rco;
                 pinMasks.out = b0 ? FULL_MASK : 0; pinMasks.out1 = b1 ? FULL_MASK : 0;
                 pinMasks.out2 = b2 ? FULL_MASK : 0; pinMasks.out3 = b3 ? FULL_MASK : 0; pinMasks.out4 = rco ? FULL_MASK : 0;
@@ -582,7 +582,7 @@
                 setPin('out1', (count >> 1) & 1);
                 setPin('out2', (count >> 2) & 1);
                 setPin('out3', (count >> 3) & 1);
-                setPin('out4', 0);
+                setPin('out4', st?.rco ? 1 : 0);
                 break;
             }
             case 'REG4':

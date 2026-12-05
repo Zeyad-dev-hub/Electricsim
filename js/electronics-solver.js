@@ -1740,10 +1740,19 @@
                     if (spec.msi && typeof helpers.evalMsiIC === 'function') {
                         const msiRes = helpers.evalMsiIC(comp, spec, getLogicPinByKey, 'settle');
                         msiSummary = msiRes.summary;
-                        const entries = msiRes.outPins instanceof Map
-                            ? msiRes.outPins.entries()
-                            : Object.entries(msiRes.outputs || {});
-                        for (const [pNum, val] of entries) {
+                        const outMap = msiRes.outPins instanceof Map
+                            ? msiRes.outPins
+                            : new Map(Object.entries(msiRes.outputs || {}).map(([k, v]) => [Number(k), v]));
+                        for (const pNum of (spec.outputs || [])) {
+                            if (!outMap.has(pNum)) {
+                                const outKey = `${comp.id}:${pNum}`;
+                                if (icOutputDrivers.has(outKey)) {
+                                    icOutputDrivers.delete(outKey);
+                                    stateChanged = true;
+                                }
+                            }
+                        }
+                        for (const [pNum, val] of outMap.entries()) {
                             const outKey = `${comp.id}:${pNum}`;
                             if (val === 0 || val === 1) {
                                 const prev = icOutputDrivers.get(outKey);
@@ -1826,10 +1835,19 @@
                 };
                 const msiRes = helpers.evalMsiIC(comp, spec, getLogicPinByKey, 'commit');
                 st.msiSummary = msiRes.summary;
-                const entries = msiRes.outPins instanceof Map
-                    ? msiRes.outPins.entries()
-                    : Object.entries(msiRes.outputs || {});
-                for (const [pNum, val] of entries) {
+                const outMap = msiRes.outPins instanceof Map
+                    ? msiRes.outPins
+                    : new Map(Object.entries(msiRes.outputs || {}).map(([k, v]) => [Number(k), v]));
+                for (const pNum of (spec.outputs || [])) {
+                    if (!outMap.has(pNum)) {
+                        const outKey = `${comp.id}:${pNum}`;
+                        if (icOutputDrivers.has(outKey)) {
+                            icOutputDrivers.delete(outKey);
+                            msiCommittedChanged = true;
+                        }
+                    }
+                }
+                for (const [pNum, val] of outMap.entries()) {
                     const outKey = `${comp.id}:${pNum}`;
                     if (val === 0 || val === 1) {
                         const prev = icOutputDrivers.get(outKey);
@@ -1837,6 +1855,9 @@
                             icOutputDrivers.set(outKey, { val, vHigh: vVcc, vLow: (vGnd || 0) + 0.1 });
                             msiCommittedChanged = true;
                         }
+                    } else if (icOutputDrivers.has(outKey)) {
+                        icOutputDrivers.delete(outKey);
+                        msiCommittedChanged = true;
                     }
                 }
             }

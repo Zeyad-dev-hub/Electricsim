@@ -716,6 +716,24 @@
             ctx.globalAlpha = alpha;
             ctx.translate(x, y);
             ctx.rotate(((gate.rotation || 0) * Math.PI) / 180);
+            const blockRot = ((gate.rotation || 0) % 360 + 360) % 360;
+            const origBlockFillText = ctx.fillText;
+            if (blockRot !== 0) {
+                const invRad = (-blockRot * Math.PI) / 180;
+                const flipAlign = blockRot === 180;
+                ctx.fillText = function (text, lx, ly, maxW) {
+                    ctx.save();
+                    ctx.translate(lx, ly);
+                    ctx.rotate(invRad);
+                    if (flipAlign) {
+                        if (ctx.textAlign === 'left') ctx.textAlign = 'right';
+                        else if (ctx.textAlign === 'right') ctx.textAlign = 'left';
+                    }
+                    if (maxW !== undefined) origBlockFillText.call(ctx, text, 0, 0, maxW);
+                    else origBlockFillText.call(ctx, text, 0, 0);
+                    ctx.restore();
+                };
+            }
 
             const isMux = spec.shape === 'mux' || gate.type === 'MUX2' || gate.type === 'MUX4';
             const isDemux = spec.shape === 'demux' || gate.type === 'DEMUX4';
@@ -1080,6 +1098,7 @@
                 ctx.fillText(`D→Y${selIdx}`, -2, halfHLeft - 22);
             }
 
+            ctx.fillText = origBlockFillText;
             ctx.restore();
         }
 

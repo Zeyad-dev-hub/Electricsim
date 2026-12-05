@@ -104,7 +104,7 @@
               <button type="button" data-ic-tool="vcc" class="ic-bench-btn" aria-pressed="false" data-keywords="vcc +5v power supply rail source" title="+5V Regulated VCC Power Rail Terminal">▲ +5V VCC</button>
               <button type="button" data-ic-tool="gnd" class="ic-bench-btn" aria-pressed="false" data-keywords="ground gnd 0v reference" title="Ground Reference Terminal (0V)">⏚ GND</button>
               <button type="button" data-ic-tool="battery" class="ic-bench-btn" aria-pressed="false" data-keywords="5v battery vcc power supply" title="5V DC Battery (+5V VCC and 0V GND)">🔋 5V Supply</button>
-              <button type="button" data-ic-tool="resistor" class="ic-bench-btn" aria-pressed="false" data-keywords="resistor 220 ohm series limiter" title="220 Ω Series Current-Limiting Resistor">〰 220Ω Res</button>
+              <button type="button" data-ic-tool="resistor" class="ic-bench-btn" aria-pressed="false" data-keywords="resistor 100 220 330 1k 3k3 10k ohm pullup pulldown series limiter" title="Axial Resistor (100Ω, 220Ω, 330Ω, 1kΩ, 3k3, 10kΩ · Series, Pull-Up &amp; Pull-Down)">〰 Resistor</button>
             </div>
           </div>
 
@@ -255,6 +255,18 @@
             </select>
           </div>
 
+          <div id="icResistorWrap" class="logic-inspector-grid" hidden>
+            <label for="icResistorOhmsSelect">Resistance</label>
+            <select id="icResistorOhmsSelect">
+              <option value="100">100 Ω</option>
+              <option value="220" selected>220 Ω</option>
+              <option value="330">330 Ω</option>
+              <option value="1000">1 kΩ</option>
+              <option value="3300">3k3 (3.3 kΩ)</option>
+              <option value="10000">10 kΩ</option>
+            </select>
+          </div>
+
           <button id="icToggleSelectedBtn" type="button" class="logic-toggle-val-btn" hidden>Flip Switch (ON ↔ OFF)</button>
 
           <!-- Live Pin State Monitor when an IC is selected -->
@@ -290,8 +302,8 @@
   </main>
 
   <script src="../js/schematic-io.js?v=2"></script>
-  <script src="../js/logic-ic-74xx-pack.js?v=1"></script>
-  <script src="../js/logic-ic-classic.js?v=8"></script>
+  <script src="../js/logic-ic-74xx-pack.js?v=2"></script>
+  <script src="../js/logic-ic-classic.js?v=13"></script>
   <script src="../js/shared-bg.js"></script>
 </body>
 </html>

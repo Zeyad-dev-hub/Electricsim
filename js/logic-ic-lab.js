@@ -683,6 +683,35 @@
         return `${prefix}_${nextUid++}`;
     }
 
+    function syncNextUidFromDoc(doc) {
+        if (!doc || typeof doc !== 'object') return;
+        const bump = id => {
+            if (typeof id !== 'string') return;
+            const m = /_(\d+)$/.exec(id);
+            if (m) {
+                const n = Number(m[1]);
+                if (Number.isFinite(n) && n >= nextUid) nextUid = n + 1;
+            }
+        };
+        for (const c of (doc.components || [])) bump(c?.id);
+        for (const w of (doc.wires || [])) bump(w?.id);
+    }
+
+    function repairDuplicateWireIds(doc) {
+        if (!doc || !Array.isArray(doc.wires)) return;
+        syncNextUidFromDoc(doc);
+        const seen = new Set();
+        for (const w of doc.wires) {
+            if (!w || typeof w !== 'object') continue;
+            if (!w.id || seen.has(w.id)) {
+                let fresh = uid('w');
+                while (seen.has(fresh)) fresh = uid('w');
+                w.id = fresh;
+            }
+            seen.add(w.id);
+        }
+    }
+
     function blankICDoc() {
         return {
             autoPower: false,
@@ -2084,8 +2113,11 @@
         const chosenColor = (extra && extra.color && extra.color !== 'auto')
             ? extra.color
             : inferWireColor(doc, pinAKey, pinBKey);
+        syncNextUidFromDoc(doc);
+        let wireId = (extra && extra.id) || uid('w');
+        while (doc.wires.some(w => w.id === wireId)) wireId = uid('w');
         const wireObj = {
-            id: (extra && extra.id) || uid('w'),
+            id: wireId,
             from: pinAKey,
             to: pinBKey,
             waypoints: Array.isArray(waypoints) ? waypoints : []
@@ -6157,7 +6189,9 @@
             undoStack.push(cloneICDoc(currentDoc));
             if (undoStack.length > 60) undoStack.shift();
             redoStack.length = 0;
+            repairDuplicateWireIds(nextDoc);
             currentDoc = nextDoc;
+            syncNextUidFromDoc(currentDoc);
             recompute();
         }
 
@@ -6450,6 +6484,11 @@
 
         function applyLoadedElectronicsDoc(docObj, meta = {}) {
             const loaded = cloneICDoc(docObj);
+            for (const c of (loaded.components || [])) {
+                if (c.kind === 'pushbutton' && !c.latched) c.pressed = false;
+                if (c.kind === 'clock' && c.running === undefined) c.running = true;
+            }
+            syncNextUidFromDoc(loaded);
             commitDoc(loaded);
             selected = null;
             wireStartPin = null;
@@ -8790,7 +8829,7 @@
 
         // 1 Hz Clock Interval
         setInterval(() => {
-            if (icMain.hidden) return;
+            if (icMain.hidden || dragState) return;
             const clocks = currentDoc.components.filter(c => c.kind === 'clock' && c.running !== false);
             if (!clocks.length) return;
             for (const clk of clocks) {
@@ -8822,6 +8861,7 @@
         WIRE_PALETTE,
         blankICDoc,
         cloneICDoc,
+        syncNextUidFromDoc,
         createICComponent,
         getComponentPins,
         getComponentBounds,
