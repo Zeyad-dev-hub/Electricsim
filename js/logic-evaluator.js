@@ -551,41 +551,139 @@
         return row;
     }
 
+    function getStatefulSeedOutputs(gateObj) {
+        const type = gateObj?.type;
+        const st = gateObj?.state;
+        const pinLives = {};
+        const pinMasks = {};
+        const setPin = (k, bit) => {
+            const v = bit ? 1 : 0;
+            pinLives[k] = v;
+            pinMasks[k] = v ? FULL_MASK : 0;
+        };
+
+        switch (type) {
+            case 'SR_LATCH':
+            case 'D_LATCH':
+            case 'SR_FF':
+            case 'D_FF':
+            case 'JK_FF':
+            case 'T_FF': {
+                const q = st?.q ? 1 : 0;
+                const qBar = st && st.qBar !== undefined ? (st.qBar ? 1 : 0) : (q ? 0 : 1);
+                setPin('out', q);
+                setPin('out1', qBar);
+                break;
+            }
+            case 'CNT4':
+            case 'BCD_CNT': {
+                const count = st ? (Number(st.count) || 0) : 0;
+                setPin('out', count & 1);
+                setPin('out1', (count >> 1) & 1);
+                setPin('out2', (count >> 2) & 1);
+                setPin('out3', (count >> 3) & 1);
+                setPin('out4', 0);
+                break;
+            }
+            case 'REG4':
+            case 'SREG4':
+            case 'USR4':
+            case 'RING4':
+            case 'JOHN4': {
+                const def = type === 'RING4' ? [1, 0, 0, 0] : [0, 0, 0, 0];
+                const bits = Array.isArray(st?.bits) ? st.bits : def;
+                setPin('out', bits[0]);
+                setPin('out1', bits[1]);
+                setPin('out2', bits[2]);
+                setPin('out3', bits[3]);
+                break;
+            }
+            case 'SISO4':
+            case 'PISO4': {
+                const bits = Array.isArray(st?.bits) ? st.bits : [0, 0, 0, 0];
+                setPin('out', bits[3]);
+                break;
+            }
+            case 'TIMER555': {
+                const q = st?.q ? 1 : 0;
+                setPin('out', q);
+                setPin('out1', q);
+                break;
+            }
+            case 'CLOCK': {
+                const q = st?.q ? 1 : 0;
+                setPin('out', q);
+                break;
+            }
+            default: {
+                setPin('out', 0);
+                break;
+            }
+        }
+        return { pinMasks, pinLives };
+    }
+
+    function nodeOutputsEqual(a, b) {
+        if (!a || !b) return false;
+        if (a.valid !== b.valid || a.floating !== b.floating || a.loop !== b.loop) return false;
+        if (a.live !== b.live) return false;
+        const aPins = a.pinLives || {};
+        const bPins = b.pinLives || {};
+        const keys = new Set([...Object.keys(aPins), ...Object.keys(bPins)]);
+        for (const k of keys) {
+            if ((aPins[k] ?? null) !== (bPins[k] ?? null)) return false;
+        }
+        return true;
+    }
+
     function evaluateCircuit(doc, opts = {}) {
         const updateStateful = opts.updateStateful !== false;
         const { maskById } = getInputShiftMap(doc);
         const allIds = [];
         const nodeKindById = new Map();
         const nodeObjById = new Map();
+        const clockedIds = new Set();
 
         for (const n of doc.inputs) { allIds.push(n.id); nodeKindById.set(n.id, 'input'); nodeObjById.set(n.id, n); }
         for (const n of doc.consts) { allIds.push(n.id); nodeKindById.set(n.id, 'const'); nodeObjById.set(n.id, n); }
-        for (const n of doc.gates) { allIds.push(n.id); nodeKindById.set(n.id, 'gate'); nodeObjById.set(n.id, n); }
+        for (const n of doc.gates) {
+            allIds.push(n.id);
+            nodeKindById.set(n.id, 'gate');
+            nodeObjById.set(n.id, n);
+            if (L.BLOCK_SPECS && L.BLOCK_SPECS[n.type]?.clocked) {
+                clockedIds.add(n.id);
+            }
+        }
         for (const n of doc.outputs) { allIds.push(n.id); nodeKindById.set(n.id, 'output'); nodeObjById.set(n.id, n); }
 
-        const outgoing = new Map(allIds.map(id => [id, []]));
+        const combIds = allIds.filter(id => !clockedIds.has(id));
+        const outgoing = new Map(combIds.map(id => [id, []]));
         const incomingByPin = new Map();
-        const inDegree = new Map(allIds.map(id => [id, 0]));
+        const inDegree = new Map(combIds.map(id => [id, 0]));
 
         for (const w of doc.wires) {
             const u = w.from?.nodeId;
             const v = w.to?.nodeId;
             if (!nodeKindById.has(u) || !nodeKindById.has(v)) continue;
-            outgoing.get(u).push({ toId: v, wire: w });
             incomingByPin.set(L.pinKey(v, w.to.pin), w);
-            inDegree.set(v, (inDegree.get(v) || 0) + 1);
+            // Clocked sequential blocks break combinational cycles at their register boundary:
+            // their pre-edge outputs come from stored state, not combinationally from their inputs.
+            if (!clockedIds.has(u) && !clockedIds.has(v)) {
+                outgoing.get(u).push({ toId: v, wire: w });
+                inDegree.set(v, (inDegree.get(v) || 0) + 1);
+            }
         }
 
-        // Kahn's topological sort
+        // Kahn's topological sort over combinational & unclocked nodes
         const queue = [];
-        for (const id of allIds) {
+        for (const id of combIds) {
             if (inDegree.get(id) === 0) queue.push(id);
         }
 
-        const order = [];
+        const combOrder = [];
         for (let i = 0; i < queue.length; i++) {
             const u = queue[i];
-            order.push(u);
+            combOrder.push(u);
             for (const edge of outgoing.get(u)) {
                 const nextDeg = inDegree.get(edge.toId) - 1;
                 inDegree.set(edge.toId, nextDeg);
@@ -593,8 +691,8 @@
             }
         }
 
-        const visited = new Set(order);
-        const loopNodeIds = new Set(allIds.filter(id => !visited.has(id)));
+        const visited = new Set(combOrder);
+        const loopNodeIds = new Set(combIds.filter(id => !visited.has(id)));
         let hasLoop = loopNodeIds.size > 0;
         let hasFeedback = false;
 
@@ -602,7 +700,26 @@
         const nodes = new Map();
         const wires = new Map();
 
-        // Initialize loop nodes
+        // Pre-seed clocked sequential blocks from their true stored state before combinational settle
+        for (const id of clockedIds) {
+            const g = nodeObjById.get(id);
+            const { pinMasks, pinLives } = getStatefulSeedOutputs(g);
+            nodes.set(id, {
+                id,
+                kind: 'gate',
+                valid: true,
+                floating: false,
+                loop: false,
+                mask: pinMasks.out ?? 0,
+                live: pinLives.out ?? 0,
+                pinMasks,
+                pinLives,
+                state: g.state ? { ...g.state } : null,
+                depth: 0
+            });
+        }
+
+        // Initialize combinational loop nodes
         for (const id of loopNodeIds) {
             nodes.set(id, {
                 id,
@@ -616,13 +733,13 @@
             });
         }
 
-        function evalSingleNode(id, allowFeedback = false) {
+        function computeNodeResult(id, allowFeedback = false) {
             const kind = nodeKindById.get(id);
             const obj = nodeObjById.get(id);
 
             if (kind === 'input') {
                 const mask = maskById.get(id) ?? (VAR_MASKS[obj.name] ?? (obj.value ? FULL_MASK : 0));
-                nodes.set(id, {
+                return {
                     id,
                     kind,
                     valid: true,
@@ -631,10 +748,11 @@
                     mask,
                     live: obj.value ? 1 : 0,
                     depth: 0
-                });
-            } else if (kind === 'const') {
+                };
+            }
+            if (kind === 'const') {
                 const mask = obj.value ? FULL_MASK : 0;
-                nodes.set(id, {
+                return {
                     id,
                     kind,
                     valid: true,
@@ -643,8 +761,9 @@
                     mask,
                     live: obj.value ? 1 : 0,
                     depth: 0
-                });
-            } else if (kind === 'gate') {
+                };
+            }
+            if (kind === 'gate') {
                 const fanIn = L.normalizeFanIn(obj.type, obj.fanIn);
                 const spec = L.BLOCK_SPECS && L.BLOCK_SPECS[obj.type];
                 const inMasks = [];
@@ -679,7 +798,7 @@
                 }
 
                 if (loopTainted) {
-                    nodes.set(id, {
+                    return {
                         id,
                         kind,
                         valid: false,
@@ -688,9 +807,10 @@
                         mask: 0,
                         live: null,
                         depth: maxParentDepth + 1
-                    });
-                } else if (floating || inMasks.length < fanIn) {
-                    nodes.set(id, {
+                    };
+                }
+                if (floating || inMasks.length < fanIn) {
+                    return {
                         id,
                         kind,
                         valid: false,
@@ -699,10 +819,11 @@
                         mask: 0,
                         live: null,
                         depth: maxParentDepth + 1
-                    });
-                } else if (spec) {
+                    };
+                }
+                if (spec) {
                     const { pinMasks, pinLives } = evalBlockOutputs(obj.type, inMasks, inLives, obj, updateStateful);
-                    nodes.set(id, {
+                    return {
                         id,
                         kind,
                         valid: true,
@@ -715,28 +836,28 @@
                         inputValues: inLives.slice(),
                         state: obj.state ? { ...obj.state } : null,
                         depth: maxParentDepth + 1
-                    });
-                } else {
-                    const mask = evalGateMask(obj.type, inMasks);
-                    const live = evalGateLive(obj.type, inLives);
-                    if (updateStateful) obj._lastLive = live;
-                    nodes.set(id, {
-                        id,
-                        kind,
-                        valid: true,
-                        floating: false,
-                        loop: false,
-                        mask,
-                        live,
-                        pinMasks: { out: mask },
-                        pinLives: { out: live },
-                        depth: maxParentDepth + 1
-                    });
+                    };
                 }
-            } else if (kind === 'output') {
+                const mask = evalGateMask(obj.type, inMasks);
+                const live = evalGateLive(obj.type, inLives);
+                if (updateStateful) obj._lastLive = live;
+                return {
+                    id,
+                    kind,
+                    valid: true,
+                    floating: false,
+                    loop: false,
+                    mask,
+                    live,
+                    pinMasks: { out: mask },
+                    pinLives: { out: live },
+                    depth: maxParentDepth + 1
+                };
+            }
+            if (kind === 'output') {
                 const w = incomingByPin.get(L.pinKey(id, 'in0'));
                 if (!w) {
-                    nodes.set(id, {
+                    return {
                         id,
                         kind,
                         valid: false,
@@ -745,123 +866,177 @@
                         mask: 0,
                         live: null,
                         depth: 0
-                    });
-                } else {
-                    const src = nodes.get(w.from.nodeId);
-                    if (!src || (src.loop && !allowFeedback)) {
-                        nodes.set(id, {
-                            id,
-                            kind,
-                            valid: false,
-                            floating: false,
-                            loop: true,
-                            mask: 0,
-                            live: null,
-                            depth: 0
-                        });
-                    } else if (!src.valid) {
-                        nodes.set(id, {
-                            id,
-                            kind,
-                            valid: false,
-                            floating: true,
-                            loop: false,
-                            mask: 0,
-                            live: null,
-                            depth: src.depth
-                        });
-                    } else {
-                        const outMask = getSourcePinMask(src, w.from.pin);
-                        const outLive = getSourcePinLive(src, w.from.pin);
-                        nodes.set(id, {
-                            id,
-                            kind,
-                            valid: true,
-                            floating: false,
-                            loop: false,
-                            mask: outMask,
-                            live: outLive,
-                            depth: src.depth
-                        });
-                    }
+                    };
                 }
-            }
-        }
-
-        // Evaluate visited nodes in topological order
-        for (const id of order) {
-            evalSingleNode(id, false);
-        }
-
-        // Iterative sequential relaxation for gate-level feedback loops (e.g. cross-coupled NOR/NAND SR latches)
-        if (loopNodeIds.size > 0) {
-            const loopGates = [...loopNodeIds].filter(id => nodeKindById.get(id) === 'gate');
-            const loopOutputs = [...loopNodeIds].filter(id => nodeKindById.get(id) === 'output');
-            if (loopGates.length >= 2) {
-                loopGates.forEach((id, idx) => {
-                    const g = nodeObjById.get(id);
-                    const seed = g._lastLive !== undefined ? g._lastLive : (idx % 2);
-                    const seedMask = seed ? FULL_MASK : 0;
-                    nodes.set(id, {
+                const src = nodes.get(w.from.nodeId);
+                if (!src || (src.loop && !allowFeedback)) {
+                    return {
                         id,
-                        kind: 'gate',
-                        valid: true,
+                        kind,
+                        valid: false,
                         floating: false,
+                        loop: true,
+                        mask: 0,
+                        live: null,
+                        depth: 0
+                    };
+                }
+                if (!src.valid) {
+                    return {
+                        id,
+                        kind,
+                        valid: false,
+                        floating: true,
                         loop: false,
-                        feedback: true,
-                        mask: seedMask,
-                        live: seed,
-                        pinMasks: { out: seedMask },
-                        pinLives: { out: seed },
-                        depth: 1
-                    });
-                });
+                        mask: 0,
+                        live: null,
+                        depth: src.depth
+                    };
+                }
+                const outMask = getSourcePinMask(src, w.from.pin);
+                const outLive = getSourcePinLive(src, w.from.pin);
+                return {
+                    id,
+                    kind,
+                    valid: true,
+                    floating: false,
+                    loop: false,
+                    mask: outMask,
+                    live: outLive,
+                    depth: src.depth
+                };
+            }
+            return null;
+        }
 
-                let converged = false;
-                let anyFloatingInLoop = false;
-                for (let iter = 0; iter < 16; iter++) {
-                    let changed = false;
-                    anyFloatingInLoop = false;
-                    for (const id of loopGates) {
-                        const prevLive = nodes.get(id)?.live;
-                        evalSingleNode(id, true);
-                        const curr = nodes.get(id);
-                        if (!curr.valid || curr.floating) {
-                            anyFloatingInLoop = true;
+        function evalSingleNode(id, allowFeedback = false) {
+            const res = computeNodeResult(id, allowFeedback);
+            if (res) nodes.set(id, res);
+        }
+
+        function evalCombinationalPass() {
+            // Evaluate acyclic combinational nodes in topological order
+            for (const id of combOrder) {
+                evalSingleNode(id, false);
+            }
+
+            // Iterative sequential relaxation for genuine unclocked feedback loops (e.g. cross-coupled NOR/NAND SR latches)
+            hasLoop = loopNodeIds.size > 0;
+            hasFeedback = false;
+            if (loopNodeIds.size > 0) {
+                const loopGates = [...loopNodeIds].filter(id => nodeKindById.get(id) === 'gate');
+                const loopOutputs = [...loopNodeIds].filter(id => nodeKindById.get(id) === 'output');
+                const hasStatefulInLoop = loopGates.some(id => Boolean(L.BLOCK_SPECS?.[nodeObjById.get(id).type]?.stateful));
+                if (loopGates.length >= 2 || (loopGates.length >= 1 && hasStatefulInLoop)) {
+                    loopGates.forEach((id, idx) => {
+                        const g = nodeObjById.get(id);
+                        const spec = L.BLOCK_SPECS?.[g.type];
+                        if (spec && spec.stateful) {
+                            const { pinMasks, pinLives } = getStatefulSeedOutputs(g);
+                            nodes.set(id, {
+                                id,
+                                kind: 'gate',
+                                valid: true,
+                                floating: false,
+                                loop: false,
+                                feedback: true,
+                                mask: pinMasks.out ?? 0,
+                                live: pinLives.out ?? 0,
+                                pinMasks,
+                                pinLives,
+                                state: g.state ? { ...g.state } : null,
+                                depth: 1
+                            });
+                        } else {
+                            const seed = g._lastLive !== undefined ? g._lastLive : (idx % 2);
+                            const seedMask = seed ? FULL_MASK : 0;
+                            nodes.set(id, {
+                                id,
+                                kind: 'gate',
+                                valid: true,
+                                floating: false,
+                                loop: false,
+                                feedback: true,
+                                mask: seedMask,
+                                live: seed,
+                                pinMasks: { out: seedMask },
+                                pinLives: { out: seed },
+                                depth: 1
+                            });
+                        }
+                    });
+
+                    let converged = false;
+                    let anyFloatingInLoop = false;
+                    for (let iter = 0; iter < 16; iter++) {
+                        let changed = false;
+                        anyFloatingInLoop = false;
+                        for (const id of loopGates) {
+                            const prevNode = nodes.get(id);
+                            evalSingleNode(id, true);
+                            const curr = nodes.get(id);
+                            if (!curr.valid || curr.floating) {
+                                anyFloatingInLoop = true;
+                                break;
+                            }
+                            curr.feedback = true;
+                            if (!nodeOutputsEqual(prevNode, curr)) changed = true;
+                        }
+                        if (anyFloatingInLoop) break;
+                        if (!changed) {
+                            converged = true;
                             break;
                         }
-                        curr.feedback = true;
-                        if (curr.live !== prevLive) changed = true;
                     }
-                    if (anyFloatingInLoop) break;
-                    if (!changed) {
-                        converged = true;
-                        break;
-                    }
-                }
 
-                if (converged && !anyFloatingInLoop) {
-                    hasLoop = false;
-                    hasFeedback = true;
-                    for (const id of loopOutputs) {
-                        evalSingleNode(id, true);
-                    }
-                } else {
-                    for (const id of loopNodeIds) {
-                        nodes.set(id, {
-                            id,
-                            kind: nodeKindById.get(id),
-                            valid: false,
-                            floating: anyFloatingInLoop,
-                            loop: !anyFloatingInLoop,
-                            mask: 0,
-                            live: null,
-                            depth: 0
-                        });
+                    if (converged && !anyFloatingInLoop) {
+                        hasLoop = false;
+                        hasFeedback = true;
+                        for (const id of loopOutputs) {
+                            evalSingleNode(id, true);
+                        }
+                    } else {
+                        for (const id of loopNodeIds) {
+                            nodes.set(id, {
+                                id,
+                                kind: nodeKindById.get(id),
+                                valid: false,
+                                floating: anyFloatingInLoop,
+                                loop: !anyFloatingInLoop,
+                                mask: 0,
+                                live: null,
+                                depth: 0
+                            });
+                        }
                     }
                 }
             }
         }
+
+        // Phase A: Pre-edge combinational settle using stored clocked states
+        evalCombinationalPass();
+
+        // Phase B: Synchronous master-slave clocked commit (simultaneous sampling prevents shoot-through,
+        // while up to 4 passes allow genuine asynchronous ripple-clock cascades like FF1.Q -> FF2.CLK)
+        if (clockedIds.size > 0) {
+            for (let pass = 0; pass < 4; pass++) {
+                const nextClocked = new Map();
+                for (const id of clockedIds) {
+                    nextClocked.set(id, computeNodeResult(id, false));
+                }
+                let clockedChanged = false;
+                for (const [id, nextNode] of nextClocked.entries()) {
+                    if (!nodeOutputsEqual(nodes.get(id), nextNode)) {
+                        clockedChanged = true;
+                    }
+                    nodes.set(id, nextNode);
+                }
+                if (!clockedChanged) break;
+                evalCombinationalPass();
+            }
+        }
+
+        const order = [...combOrder, ...clockedIds];
 
         // Populate wire live state
         for (const w of doc.wires) {

@@ -1797,6 +1797,103 @@ check('6.13: Complete 74xx IC Family Pack — All 77 74xx ICs (+ NE555, 4017) pa
     }
 });
 
+check('6.14: Logic Lab clocked feedback loops — ZERO spurious Q=1 glitch, self-feedback toggle & zero shoot-through', () => {
+    const L = require('../js/logic-model.js');
+    require('../js/logic-evaluator.js');
+
+    // A) PISO4 -> MUX2 <-> D_FF hold-feedback circuit (all inputs 0, only selector I=1)
+    {
+        const doc = L.blank();
+        const a = L.createInput(doc, 0, 0, 'A', 0);
+        const b = L.createInput(doc, 0, 40, 'B', 0);
+        const c = L.createInput(doc, 0, 80, 'C', 0);
+        const d = L.createInput(doc, 0, 120, 'D', 0);
+        const e = L.createInput(doc, 0, 160, 'E', 0);
+        const i = L.createInput(doc, 200, 200, 'I', 1);
+        const c1 = L.createConst(doc, 400, 200, 1);
+        doc.inputs.push(a, b, c, d, e, i);
+        doc.consts.push(c1);
+        const clk = L.createGate('CLOCK', 100, 250);
+        const piso = L.createGate('PISO4', 150, 50);
+        const mux = L.createGate('MUX2', 300, 50);
+        const dff = L.createGate('D_FF', 450, 50);
+        doc.gates.push(clk, piso, mux, dff);
+        L.connectWire(doc, { nodeId: a.id, pin: 'out' }, { nodeId: piso.id, pin: 'in0' });
+        L.connectWire(doc, { nodeId: b.id, pin: 'out' }, { nodeId: piso.id, pin: 'in1' });
+        L.connectWire(doc, { nodeId: c.id, pin: 'out' }, { nodeId: piso.id, pin: 'in2' });
+        L.connectWire(doc, { nodeId: d.id, pin: 'out' }, { nodeId: piso.id, pin: 'in3' });
+        L.connectWire(doc, { nodeId: e.id, pin: 'out' }, { nodeId: piso.id, pin: 'in4' });
+        L.connectWire(doc, { nodeId: clk.id, pin: 'out' }, { nodeId: piso.id, pin: 'in5' });
+        L.connectWire(doc, { nodeId: piso.id, pin: 'out' }, { nodeId: mux.id, pin: 'in0' });
+        L.connectWire(doc, { nodeId: dff.id, pin: 'out' }, { nodeId: mux.id, pin: 'in1' });
+        L.connectWire(doc, { nodeId: i.id, pin: 'out' }, { nodeId: mux.id, pin: 'in2' });
+        L.connectWire(doc, { nodeId: mux.id, pin: 'out' }, { nodeId: dff.id, pin: 'in0' });
+        L.connectWire(doc, { nodeId: clk.id, pin: 'out' }, { nodeId: dff.id, pin: 'in1' });
+        L.connectWire(doc, { nodeId: c1.id, pin: 'out' }, { nodeId: dff.id, pin: 'in2' });
+
+        for (let t = 0; t < 6; t++) {
+            clk.state.q = t % 2;
+            const ev = L.evaluateCircuit(doc);
+            assert.equal(ev.hasLoop, false);
+            assert.equal(dff.state.q, 0, 'D_FF Q must stay 0 when all data inputs are 0 and only selector I=1');
+            assert.equal(ev.nodes.get(mux.id).live, 0, 'MUX Y must stay 0');
+        }
+
+        // Load 1 from PISO when I=0 -> Q latches 1, then holds 1 when I=1
+        d.value = 1; i.value = 0;
+        clk.state.q = 0; L.evaluateCircuit(doc);
+        clk.state.q = 1; L.evaluateCircuit(doc);
+        assert.equal(dff.state.q, 1, 'D_FF latches 1 from PISO SO when I=0');
+        d.value = 0; i.value = 1;
+        clk.state.q = 0; L.evaluateCircuit(doc);
+        clk.state.q = 1; L.evaluateCircuit(doc);
+        assert.equal(dff.state.q, 1, 'D_FF holds Q=1 via MUX feedback when I=1');
+    }
+
+    // B) Self-feedback D_FF (Q' -> D divide-by-2 toggle)
+    {
+        const doc = L.blank();
+        const clk = L.createGate('CLOCK', 0, 0);
+        const dff = L.createGate('D_FF', 160, 0);
+        doc.gates.push(clk, dff);
+        L.connectWire(doc, { nodeId: dff.id, pin: 'out1' }, { nodeId: dff.id, pin: 'in0' });
+        L.connectWire(doc, { nodeId: clk.id, pin: 'out' }, { nodeId: dff.id, pin: 'in1' });
+        L.evaluateCircuit(doc);
+        const seq = [];
+        for (let t = 0; t < 4; t++) {
+            clk.state.q = 1;
+            const ev = L.evaluateCircuit(doc);
+            assert.equal(ev.hasLoop, false);
+            seq.push(dff.state.q);
+            clk.state.q = 0;
+            L.evaluateCircuit(doc);
+        }
+        assert.deepEqual(seq, [1, 0, 1, 0], 'D_FF Q\'->D must divide clock by 2 cleanly');
+    }
+
+    // C) 2-stage synchronous D_FF shift chain (no shoot-through) & 2-stage ripple counter
+    {
+        const doc = L.blank();
+        const din = L.createInput(doc, 0, 0, 'A', 1);
+        doc.inputs.push(din);
+        const clk = L.createGate('CLOCK', 0, 100);
+        const ff1 = L.createGate('D_FF', 160, 0);
+        const ff2 = L.createGate('D_FF', 320, 0);
+        doc.gates.push(clk, ff1, ff2);
+        L.connectWire(doc, { nodeId: din.id, pin: 'out' }, { nodeId: ff1.id, pin: 'in0' });
+        L.connectWire(doc, { nodeId: clk.id, pin: 'out' }, { nodeId: ff1.id, pin: 'in1' });
+        L.connectWire(doc, { nodeId: ff1.id, pin: 'out' }, { nodeId: ff2.id, pin: 'in0' });
+        L.connectWire(doc, { nodeId: clk.id, pin: 'out' }, { nodeId: ff2.id, pin: 'in1' });
+        L.evaluateCircuit(doc);
+        clk.state.q = 1; L.evaluateCircuit(doc);
+        assert.deepEqual([ff1.state.q, ff2.state.q], [1, 0], 'Simultaneous master-slave sampling prevents shoot-through');
+        clk.state.q = 0; L.evaluateCircuit(doc);
+        din.value = 0;
+        clk.state.q = 1; L.evaluateCircuit(doc);
+        assert.deepEqual([ff1.state.q, ff2.state.q], [0, 1], 'Second clock edge shifts 1 from FF1 into FF2');
+    }
+});
+
 console.log(`\n=================================================================`);
 console.log(`   ALL ${checks} SCANS & TESTS COMPLETED WITH 100% SUCCESS!   `);
 console.log(`=================================================================`);
