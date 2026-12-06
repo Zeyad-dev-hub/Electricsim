@@ -842,11 +842,12 @@
             }
             case '74166': {
                 const ser = P(1, 0), inh = P(6, 0), clk = P(7, 0), clr = P(9, 1), shLd = P(15, 1);
+                const effClk = (clk === 1 || inh === 1) ? 1 : 0; // Authentic TI SN74LS166A OR-gated CLK | CLK_INH
                 const dPins = [2, 3, 4, 5, 10, 11, 12, 14];
                 let bits = (st.bits166 || 0) & 0xFF;
                 if (clr === 0) {
                     bits = 0;
-                } else if (isCommit && inh === 0 && st.prevClk166 === 0 && clk === 1) {
+                } else if (isCommit && st.prevClk166 === 0 && effClk === 1) {
                     if (shLd === 0) {
                         bits = 0;
                         for (let i = 0; i < 8; i++) if (P(dPins[i], 0)) bits |= (1 << i);
@@ -854,7 +855,7 @@
                         bits = ((bits << 1) | ser) & 0xFF;
                     }
                 }
-                if (isCommit) { st.bits166 = bits; st.prevClk166 = clk; }
+                if (isCommit) { st.bits166 = bits; st.prevClk166 = effClk; }
                 const qh = (bits >> 7) & 1;
                 outPins.set(13, qh);
                 summary = `SR=0x${bits.toString(16).toUpperCase().padStart(2, '0')} QH=${qh}`;
@@ -875,7 +876,10 @@
                 }
                 if (isCommit) { st.cnt19x = cnt; st.prevClk19x = clk; }
                 const atLimit = (dnUp === 0 && cnt === maxVal) || (dnUp === 1 && cnt === 0);
-                const rcoN = (enN === 0 && atLimit && clk === 0) ? 0 : 1;
+                // Preserve authentic t_pd setup/hold window on RCO' during pre-edge settle so
+                // synchronous cascades (U0:RCO' -> U1:EN' with shared CLK) AND ripple cascades (U0:RCO' -> U1:CLK) both work!
+                const rcoClk = (!isCommit && st.prevClk19x === 0 && clk === 1) ? 0 : clk;
+                const rcoN = (enN === 0 && atLimit && rcoClk === 0) ? 0 : 1;
                 outPins.set(3, (cnt >> 0) & 1);
                 outPins.set(2, (cnt >> 1) & 1);
                 outPins.set(6, (cnt >> 2) & 1);
@@ -950,14 +954,29 @@
                     res = full & 0x0F;
                     cout = full >= 16 ? 1 : 0;
                 }
+                // Authentic gate-level TI SN74LS181N carry-lookahead P' (Pin 15) and G' (Pin 17)
+                const s0 = s & 1, s1 = (s >> 1) & 1, s2 = (s >> 2) & 1, s3 = (s >> 3) & 1;
+                const pBit = [0, 0, 0, 0];
+                const gBit = [0, 0, 0, 0];
+                for (let i = 0; i < 4; i++) {
+                    const ai = (a >> i) & 1;
+                    const bi = (b >> i) & 1;
+                    pBit[i] = (ai | (bi & s0) | ((1 - bi) & s1)) & 1;
+                    gBit[i] = ((ai & (1 - bi) & s2) | (ai & bi & s3)) & 1;
+                }
+                const pGroup = pBit[3] & pBit[2] & pBit[1] & pBit[0];
+                const gGroup = gBit[3]
+                    | (pBit[3] & gBit[2])
+                    | (pBit[3] & pBit[2] & gBit[1])
+                    | (pBit[3] & pBit[2] & pBit[1] & gBit[0]);
                 outPins.set(9, (res >> 0) & 1);
                 outPins.set(10, (res >> 1) & 1);
                 outPins.set(11, (res >> 2) & 1);
                 outPins.set(13, (res >> 3) & 1);
                 outPins.set(14, res === 0x0F ? 1 : 0); // A=B open-collector high when F=1111
-                outPins.set(16, cout ? 0 : 1);         // Cn+4 active-low
-                outPins.set(15, 1);
-                outPins.set(17, 1);
+                outPins.set(15, pGroup ? 0 : 1);       // P' active-low carry propagate
+                outPins.set(16, cout ? 0 : 1);         // Cn+4 active-low carry out
+                outPins.set(17, gGroup ? 0 : 1);       // G' active-low carry generate
                 summary = `${m ? 'LOG' : 'ALU'} S=${s.toString(16).toUpperCase()} F=0x${res.toString(16).toUpperCase()}`;
                 return { outPins, summary };
             }
@@ -987,7 +1006,8 @@
             }
             case '74121': {
                 // Triggers Q=1 on falling A1'/A2' (with B=1) or rising B (with A1'=0 or A2'=0)
-                const a1 = P(3, 0), a2 = P(4, 0), b = P(5, 1);
+                // TTL unconnected inputs float HIGH (1) so leaving A2' open lets A1' trigger cleanly!
+                const a1 = P(3, 1), a2 = P(4, 1), b = P(5, 1);
                 const gate = ((a1 === 0 || a2 === 0) && b === 1) ? 1 : 0;
                 let q = st.q121 ? 1 : 0;
                 if (isCommit) {
@@ -1012,8 +1032,8 @@
                     }
                     return [q, g];
                 };
-                const [q1, g1] = stepOS(P(1, 0), P(2, 1), P(3, 1), st.q123_1 ? 1 : 0, st.prevG123_1 || 0);
-                const [q2, g2] = stepOS(P(9, 0), P(10, 1), P(11, 1), st.q123_2 ? 1 : 0, st.prevG123_2 || 0);
+                const [q1, g1] = stepOS(P(1, 1), P(2, 1), P(3, 1), st.q123_1 ? 1 : 0, st.prevG123_1);
+                const [q2, g2] = stepOS(P(9, 1), P(10, 1), P(11, 1), st.q123_2 ? 1 : 0, st.prevG123_2);
                 if (isCommit) {
                     st.q123_1 = q1; st.prevG123_1 = g1;
                     st.q123_2 = q2; st.prevG123_2 = g2;

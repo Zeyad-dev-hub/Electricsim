@@ -2529,6 +2529,373 @@ check('6.20: NE555 / TIMER555 — Press-resilient oscillation & astable RC-tie a
     assert.ok(elabSrc.includes('abandonELDrag'), 'logic-ic-lab.js must clean up stale dragState on pointercancel/lostpointercapture/blur');
 });
 
+check('6.21: Logisim-evolution TTL parity — 7400/7402 gate latches, 7474 ripple, 7475/74279/7493/74148/74181 P\'/G\', 74164/74165/74121 & active-low buttons', () => {
+    // 1) Cross-coupled 7400 NAND SR-Latch: Set (S'=0,R'=1) -> HOLD (1,1) retains Q=1 -> Reset (1,0) -> HOLD retains Q=0!
+    {
+        const doc = ClassicLab.blankICDoc();
+        doc.autoPower = true;
+        const sBar = ClassicLab.createICComponent('logic_state', -220, -40, { id: 'sBar', value: 0 });
+        const rBar = ClassicLab.createICComponent('logic_state', -220, 40, { id: 'rBar', value: 1 });
+        const u00 = ClassicLab.createICComponent('7400', 0, 0, { id: 'u00' });
+        doc.components.push(sBar, rBar, u00);
+        // Gate 1 (1,2->3 = Q), Gate 2 (4,5->6 = Q')
+        ClassicLab.connectICWire(doc, 'sBar:out', 'u00:1');
+        ClassicLab.connectICWire(doc, 'u00:6', 'u00:2');
+        ClassicLab.connectICWire(doc, 'u00:3', 'u00:4');
+        ClassicLab.connectICWire(doc, 'rBar:out', 'u00:5');
+
+        let ev = ClassicLab.evaluateICBench(doc);
+        assert.equal(ev.pinValues.get('u00:3'), 1, '7400 NAND SR-Latch Set (0,1) -> Q=1');
+        assert.equal(ev.pinValues.get('u00:6'), 0, '7400 NAND SR-Latch Set (0,1) -> Q\'=0');
+
+        // Release to HOLD (S'=1, R'=1): MUST retain Q=1, Q'=0!
+        sBar.value = 1;
+        ev = ClassicLab.evaluateICBench(doc);
+        assert.equal(ev.pinValues.get('u00:3'), 1, '7400 NAND SR-Latch HOLD (1,1) must retain Q=1');
+        assert.equal(ev.pinValues.get('u00:6'), 0, '7400 NAND SR-Latch HOLD (1,1) must retain Q\'=0');
+
+        // Reset (S'=1, R'=0) -> Q=0, Q'=1
+        rBar.value = 0;
+        ev = ClassicLab.evaluateICBench(doc);
+        assert.equal(ev.pinValues.get('u00:3'), 0, '7400 NAND SR-Latch Reset (1,0) -> Q=0');
+        assert.equal(ev.pinValues.get('u00:6'), 1, '7400 NAND SR-Latch Reset (1,0) -> Q\'=1');
+
+        // Release to HOLD (1,1) -> retains Q=0, Q'=1!
+        rBar.value = 1;
+        ev = ClassicLab.evaluateICBench(doc);
+        assert.equal(ev.pinValues.get('u00:3'), 0, '7400 NAND SR-Latch HOLD after reset must retain Q=0');
+        assert.equal(ev.pinValues.get('u00:6'), 1, '7400 NAND SR-Latch HOLD after reset must retain Q\'=1');
+    }
+
+    // 2) Cross-coupled 7402 NOR SR-Latch: Set (S=1,R=0) -> HOLD (0,0) retains Q=1 -> Reset (0,1) -> HOLD retains Q=0!
+    {
+        const doc = ClassicLab.blankICDoc();
+        doc.autoPower = true;
+        const sIn = ClassicLab.createICComponent('logic_state', -220, -40, { id: 'sIn', value: 1 });
+        const rIn = ClassicLab.createICComponent('logic_state', -220, 40, { id: 'rIn', value: 0 });
+        const u02 = ClassicLab.createICComponent('7402', 0, 0, { id: 'u02' });
+        doc.components.push(sIn, rIn, u02);
+        // 7402 reversed pinout: G1 (2,3->1 = Q'), G2 (5,6->4 = Q)
+        ClassicLab.connectICWire(doc, 'sIn:out', 'u02:2');
+        ClassicLab.connectICWire(doc, 'u02:4', 'u02:3');
+        ClassicLab.connectICWire(doc, 'u02:1', 'u02:5');
+        ClassicLab.connectICWire(doc, 'rIn:out', 'u02:6');
+
+        let ev = ClassicLab.evaluateICBench(doc);
+        assert.equal(ev.pinValues.get('u02:4'), 1, '7402 NOR SR-Latch Set (1,0) -> Q=1');
+        assert.equal(ev.pinValues.get('u02:1'), 0, '7402 NOR SR-Latch Set (1,0) -> Q\'=0');
+
+        sIn.value = 0;
+        ev = ClassicLab.evaluateICBench(doc);
+        assert.equal(ev.pinValues.get('u02:4'), 1, '7402 NOR SR-Latch HOLD (0,0) must retain Q=1');
+        assert.equal(ev.pinValues.get('u02:1'), 0, '7402 NOR SR-Latch HOLD (0,0) must retain Q\'=0');
+    }
+
+    // 3) 7474 2-stage ripple counter (1Q' -> 1D, 1Q' -> 2CLK, 2Q' -> 2D): ZERO phantom initial edge -> [1,2,3,0]!
+    {
+        const doc = ClassicLab.blankICDoc();
+        doc.autoPower = true;
+        const clk = ClassicLab.createICComponent('clock', -220, 0, { id: 'clk1', value: 0 });
+        const u74 = ClassicLab.createICComponent('7474', 0, 0, { id: 'u74' });
+        doc.components.push(clk, u74);
+        ClassicLab.connectICWire(doc, 'clk1:out', 'u74:3'); // 1CLK
+        ClassicLab.connectICWire(doc, 'u74:6', 'u74:2');    // 1Q' -> 1D
+        ClassicLab.connectICWire(doc, 'u74:6', 'u74:11');   // 1Q' -> 2CLK (starts HIGH = 1!)
+        ClassicLab.connectICWire(doc, 'u74:8', 'u74:12');   // 2Q' -> 2D
+
+        let ev = ClassicLab.evaluateICBench(doc);
+        const read2b = e => (e.pinValues.get('u74:5') ? 1 : 0) | ((e.pinValues.get('u74:9') ? 1 : 0) << 1);
+        assert.equal(read2b(ev), 0, '7474 ripple counter must start at 0 with ZERO spurious edge on 2CLK=1');
+        const seq = [];
+        for (let i = 0; i < 4; i++) {
+            clk.value = 1; ev = ClassicLab.evaluateICBench(doc);
+            seq.push(read2b(ev));
+            clk.value = 0; ClassicLab.evaluateICBench(doc);
+        }
+        assert.deepEqual(seq, [1, 2, 3, 0], '7474 2-bit ripple counter must count [1,2,3,0]');
+    }
+
+    // 4) Authentic TI 7475 (Pin 5=VCC, Pin 12=GND, EN12=13, 1D=2 -> 1Q=16/1Q'=1)
+    {
+        const doc = ClassicLab.blankICDoc();
+        doc.autoPower = false;
+        const vcc = ClassicLab.createICComponent('vcc', -240, -80, { id: 'vcc' });
+        const gnd = ClassicLab.createICComponent('gnd', -240, 80, { id: 'gnd' });
+        const en = ClassicLab.createICComponent('logic_state', -160, -40, { id: 'en', value: 1 });
+        const d1 = ClassicLab.createICComponent('logic_state', -160, 40, { id: 'd1', value: 1 });
+        const u75 = ClassicLab.createICComponent('7475', 40, 0, { id: 'u75' });
+        doc.components.push(vcc, gnd, en, d1, u75);
+        ClassicLab.connectICWire(doc, 'vcc:pin', 'u75:5');
+        ClassicLab.connectICWire(doc, 'gnd:pin', 'u75:12');
+        ClassicLab.connectICWire(doc, 'en:out', 'u75:13');
+        ClassicLab.connectICWire(doc, 'd1:out', 'u75:2');
+        let ev = ClassicLab.evaluateICBench(doc);
+        assert.equal(ev.icStates.get('u75').powered, true, '7475 powers cleanly on Pin 5=VCC, Pin 12=GND');
+        assert.equal(ev.pinValues.get('u75:16'), 1, '7475 transparent 1Q (Pin 16) follows 1D=1');
+        assert.equal(ev.pinValues.get('u75:1'), 0, '7475 1Q\' (Pin 1) = 0');
+        en.value = 0; d1.value = 0;
+        ev = ClassicLab.evaluateICBench(doc);
+        assert.equal(ev.pinValues.get('u75:16'), 1, '7475 holds 1Q=1 when EN12=0');
+    }
+
+    // 5) Authentic TI 74279 active-low S'-R' quad latch (1R'=1, 1S1'=2, 1S2'=3 -> 1Q=4)
+    {
+        const doc = ClassicLab.blankICDoc();
+        doc.autoPower = true;
+        const rN = ClassicLab.createICComponent('logic_state', -180, -40, { id: 'rN', value: 1 });
+        const s1N = ClassicLab.createICComponent('logic_state', -180, 40, { id: 's1N', value: 0 });
+        const u279 = ClassicLab.createICComponent('74279', 40, 0, { id: 'u279' });
+        doc.components.push(rN, s1N, u279);
+        ClassicLab.connectICWire(doc, 'rN:out', 'u279:1');
+        ClassicLab.connectICWire(doc, 's1N:out', 'u279:2');
+        let ev = ClassicLab.evaluateICBench(doc);
+        assert.equal(ev.pinValues.get('u279:4'), 1, '74279 Set (1S1\'=0, 1R\'=1) -> 1Q=1');
+        s1N.value = 1;
+        ev = ClassicLab.evaluateICBench(doc);
+        assert.equal(ev.pinValues.get('u279:4'), 1, '74279 Hold (1,1) retains 1Q=1');
+        rN.value = 0;
+        ev = ClassicLab.evaluateICBench(doc);
+        assert.equal(ev.pinValues.get('u279:4'), 0, '74279 Reset (1S\'=1, 1R\'=0) -> 1Q=0');
+    }
+
+    // 6) Authentic TI 74148 active-low priority encoder WITH inactive inputs tied HIGH (1) & EI'=1 disable
+    {
+        const doc = ClassicLab.blankICDoc();
+        doc.autoPower = true;
+        const vcc = ClassicLab.createICComponent('vcc', -240, -60, { id: 'vcc' });
+        const gnd = ClassicLab.createICComponent('gnd', -240, 60, { id: 'gnd' });
+        const ei = ClassicLab.createICComponent('logic_state', -160, 0, { id: 'ei', value: 0 });
+        const u148 = ClassicLab.createICComponent('74148', 40, 0, { id: 'u148' });
+        doc.components.push(vcc, gnd, ei, u148);
+        ClassicLab.connectICWire(doc, 'ei:out', 'u148:5'); // EI'
+        // Tie I7'(4), I6'(3) HIGH (inactive), pull I5'(2) LOW (active!) -> code 5 (101) inverted = A2'=0, A1'=1, A0'=0!
+        ClassicLab.connectICWire(doc, 'vcc:pin', 'u148:4');
+        ClassicLab.connectICWire(doc, 'vcc:pin', 'u148:3');
+        ClassicLab.connectICWire(doc, 'gnd:pin', 'u148:2');
+        let ev = ClassicLab.evaluateICBench(doc);
+        assert.deepEqual([ev.pinValues.get('u148:6'), ev.pinValues.get('u148:7'), ev.pinValues.get('u148:9')], [0, 1, 0],
+            '74148 must encode I5\'=0 as A2\'A1\'A0\'=010 even when I7\'/I6\' are explicitly tied HIGH');
+        assert.equal(ev.pinValues.get('u148:14'), 0, '74148 GS\'=0 when active');
+        assert.equal(ev.pinValues.get('u148:15'), 1, '74148 EO\'=1 when active');
+
+        // Disable via EI'=1 -> all outputs HIGH (1)
+        ei.value = 1;
+        ev = ClassicLab.evaluateICBench(doc);
+        assert.deepEqual([ev.pinValues.get('u148:6'), ev.pinValues.get('u148:7'), ev.pinValues.get('u148:9'), ev.pinValues.get('u148:14'), ev.pinValues.get('u148:15')],
+            [1, 1, 1, 1, 1], '74148 disabled (EI\'=1) must drive all outputs HIGH');
+    }
+
+    // 7) 74181 real carry-lookahead P' (Pin 15) and G' (Pin 17)
+    {
+        const doc = ClassicLab.blankICDoc();
+        doc.autoPower = true;
+        const vcc = ClassicLab.createICComponent('vcc', -260, -60, { id: 'vcc' });
+        const gnd = ClassicLab.createICComponent('gnd', -260, 60, { id: 'gnd' });
+        const u181 = ClassicLab.createICComponent('74181', 40, 0, { id: 'u181' });
+        doc.components.push(vcc, gnd, u181);
+        // S=1001 (A+B), M=0, Cn'=1 (no carry-in): A=5 (0101), B=10 (1010) -> propagates carry (P'=0, G'=1, Cn+4'=1)
+        for (const p of [3, 6, 7, 2, 21, 22, 18]) ClassicLab.connectICWire(doc, 'vcc:pin', `u181:${p}`);
+        for (const p of [4, 5, 8, 23, 19, 1, 20]) ClassicLab.connectICWire(doc, 'gnd:pin', `u181:${p}`);
+        let ev = ClassicLab.evaluateICBench(doc);
+        assert.equal(ev.pinValues.get('u181:15'), 0, '74181 5+10=15 must assert active-low P\'=0 (carry propagate)');
+        assert.equal(ev.pinValues.get('u181:17'), 1, '74181 5+10=15 must keep G\'=1 (no carry generate)');
+        assert.equal(ev.pinValues.get('u181:14'), 1, '74181 F=1111 sets A=B HIGH');
+
+        // Now set B0=1 (B=11, 5+11=16) -> generates carry (G'=0, Cn+4'=0)
+        doc.wires = doc.wires.filter(w => w.to !== 'u181:1');
+        ClassicLab.connectICWire(doc, 'vcc:pin', 'u181:1');
+        ev = ClassicLab.evaluateICBench(doc);
+        assert.equal(ev.pinValues.get('u181:17'), 0, '74181 5+11=16 must assert active-low G\'=0 (carry generate)');
+        assert.equal(ev.pinValues.get('u181:16'), 0, '74181 5+11=16 must assert active-low Cn+4\'=0');
+    }
+
+    // 8) 74164 single-wired DSB (Pin 2) with floating DSA (Pin 1) & 74121 single-wired A1' (floating A2'=1)
+    {
+        const doc = ClassicLab.blankICDoc();
+        doc.autoPower = true;
+        const clk = ClassicLab.createICComponent('clock', -220, -40, { id: 'clk', value: 0 });
+        const dat = ClassicLab.createICComponent('logic_state', -220, 40, { id: 'dat', value: 1 });
+        const u164 = ClassicLab.createICComponent('74164', 0, -80, { id: 'u164' });
+        const trig = ClassicLab.createICComponent('logic_state', -220, 120, { id: 'trig', value: 1 });
+        const u121 = ClassicLab.createICComponent('74121', 0, 120, { id: 'u121' });
+        doc.components.push(clk, dat, u164, trig, u121);
+        ClassicLab.connectICWire(doc, 'dat:out', 'u164:2'); // ONLY DSB wired; DSA floats HIGH!
+        ClassicLab.connectICWire(doc, 'clk:out', 'u164:8');
+        ClassicLab.connectICWire(doc, 'trig:out', 'u121:3'); // ONLY A1' wired; A2' & B float HIGH!
+
+        let ev = ClassicLab.evaluateICBench(doc);
+        assert.equal(ev.pinValues.get('u121:6'), 0, '74121 idle Q=0 when A1\'=1 and A2\' floats HIGH');
+        clk.value = 1; trig.value = 0;
+        ev = ClassicLab.evaluateICBench(doc);
+        assert.equal(ev.pinValues.get('u164:3'), 1, '74164 must shift 1 in via DSB when DSA is left floating');
+        assert.equal(ev.pinValues.get('u121:6'), 1, '74121 must trigger Q=1 on falling A1\' when A2\' is left floating');
+    }
+
+    // 9) Active-low Push Button (GND -> Button -> 7474 CLR') floats HIGH (1) when released & clears on press!
+    {
+        const doc = ClassicLab.blankICDoc();
+        doc.autoPower = true;
+        const gnd = ClassicLab.createICComponent('gnd', -260, 0, { id: 'gnd' });
+        const btn = ClassicLab.createICComponent('pushbutton', -140, 0, { id: 'btnClr', pressed: false });
+        const u74 = ClassicLab.createICComponent('7474', 60, 0, { id: 'u74' });
+        const clk = ClassicLab.createICComponent('clock', -140, 80, { id: 'clk', value: 0 });
+        const vcc = ClassicLab.createICComponent('vcc', -140, -80, { id: 'vcc' });
+        doc.components.push(gnd, btn, u74, clk, vcc);
+        ClassicLab.connectICWire(doc, 'gnd:pin', 'btnClr:in');
+        ClassicLab.connectICWire(doc, 'btnClr:out', 'u74:1'); // 1CLR'
+        ClassicLab.connectICWire(doc, 'vcc:pin', 'u74:2');    // 1D = 1
+        ClassicLab.connectICWire(doc, 'clk:out', 'u74:3');    // 1CLK
+        ClassicLab.evaluateICBench(doc);
+        clk.value = 1;
+        let ev = ClassicLab.evaluateICBench(doc);
+        assert.equal(ev.pinValues.get('u74:5'), 1, '7474 latches 1Q=1 when active-low GND button on 1CLR\' is released');
+        btn.pressed = true;
+        ev = ClassicLab.evaluateICBench(doc);
+        assert.equal(ev.pinValues.get('u74:5'), 0, 'Pressing active-low GND button on 1CLR\' immediately clears 1Q=0');
+    }
+});
+
+check('6.22: NE555 real RC timing engine across Logic IC Lab (Astable, Fast 100nF, 50% Duty, Monostable 1.1RC, OC Pin 7) & Logic Gate Lab TIMER555', () => {
+    // 1) Open-collector Pin 7 metadata
+    assert.ok(Array.isArray(ClassicLab.IC_CATALOG.NE555.openCollectorPins) && ClassicLab.IC_CATALOG.NE555.openCollectorPins.includes(7),
+        'NE555 Pin 7 (DIS) must be open-collector');
+
+    // 2) Classic Astable: R1=1k, R2=4.7k, C=100uF -> f ≈ 1.387 Hz, Duty ≈ 54.8%
+    {
+        const doc = ClassicLab.blankICDoc(); doc.autoPower = false;
+        const vcc = ClassicLab.createICComponent('vcc', -240, -100, { id: 'v1' });
+        const gnd = ClassicLab.createICComponent('gnd', -240, 120, { id: 'g1' });
+        const r1 = ClassicLab.createICComponent('resistor', -120, -60, { id: 'r1', ohms: 1000 });
+        const r2 = ClassicLab.createICComponent('resistor', -120, 0, { id: 'r2', ohms: 4700 });
+        const c1 = ClassicLab.createICComponent('capacitor', -120, 80, { id: 'c1', farads: 100e-6 });
+        const u = ClassicLab.createICComponent('NE555', 60, 0, { id: 'u1' });
+        doc.components.push(vcc, gnd, r1, r2, c1, u);
+        ClassicLab.connectICWire(doc, 'v1:pin', 'u1:8');
+        ClassicLab.connectICWire(doc, 'v1:pin', 'u1:4');
+        ClassicLab.connectICWire(doc, 'g1:pin', 'u1:1');
+        ClassicLab.connectICWire(doc, 'v1:pin', 'r1:a');
+        ClassicLab.connectICWire(doc, 'r1:b', 'u1:7');
+        ClassicLab.connectICWire(doc, 'u1:7', 'r2:a');
+        ClassicLab.connectICWire(doc, 'r2:b', 'u1:6');
+        ClassicLab.connectICWire(doc, 'u1:6', 'u1:2');
+        ClassicLab.connectICWire(doc, 'u1:2', 'c1:a');
+        ClassicLab.connectICWire(doc, 'c1:b', 'g1:pin');
+        const qs = [];
+        let ev;
+        for (let i = 0; i < 60; i++) {
+            ev = ClassicLab.evaluateICBench(doc, { dt: 0.033 });
+            qs.push(ev.pinValues.get('u1:3'));
+        }
+        const transitions = qs.filter((v, i) => i > 0 && v !== qs[i - 1]).length;
+        assert.equal(ev.anyShort, false, 'Classic RC astable NE555 must have 0 short circuits');
+        assert.ok(transitions >= 4, `Classic 1.39 Hz NE555 must toggle at least 4 times in 2s (saw ${transitions})`);
+        assert.ok(Math.abs(u.state.rcInfo555.freqHz - 1.387) < 0.05, `Expected ~1.39 Hz, got ${u.state.rcInfo555.freqHz}`);
+        assert.ok(Math.abs(u.state.rcInfo555.dutyPct - 54.8) < 1.0, `Expected ~55% duty, got ${u.state.rcInfo555.dutyPct}`);
+    }
+
+    // 3) Fast Ceramic Astable (100nF + 1k/10k = 687 Hz): must NOT freeze or alias to 0 transitions!
+    {
+        const doc = ClassicLab.blankICDoc(); doc.autoPower = false;
+        const vcc = ClassicLab.createICComponent('vcc', -240, -100, { id: 'v1' });
+        const gnd = ClassicLab.createICComponent('gnd', -240, 120, { id: 'g1' });
+        const r1 = ClassicLab.createICComponent('resistor', -120, -60, { id: 'r1', ohms: 1000 });
+        const r2 = ClassicLab.createICComponent('resistor', -120, 0, { id: 'r2', ohms: 10000 });
+        const c1 = ClassicLab.createICComponent('capacitor', -120, 80, { id: 'c1', farads: 100e-9 });
+        const u = ClassicLab.createICComponent('NE555', 60, 0, { id: 'u1' });
+        doc.components.push(vcc, gnd, r1, r2, c1, u);
+        ClassicLab.connectICWire(doc, 'v1:pin', 'u1:8');
+        ClassicLab.connectICWire(doc, 'v1:pin', 'u1:4');
+        ClassicLab.connectICWire(doc, 'g1:pin', 'u1:1');
+        ClassicLab.connectICWire(doc, 'v1:pin', 'r1:a');
+        ClassicLab.connectICWire(doc, 'r1:b', 'u1:7');
+        ClassicLab.connectICWire(doc, 'u1:7', 'r2:a');
+        ClassicLab.connectICWire(doc, 'r2:b', 'u1:6');
+        ClassicLab.connectICWire(doc, 'u1:6', 'u1:2');
+        ClassicLab.connectICWire(doc, 'u1:2', 'c1:a');
+        ClassicLab.connectICWire(doc, 'c1:b', 'g1:pin');
+        const qs = [];
+        for (let i = 0; i < 20; i++) {
+            const ev = ClassicLab.evaluateICBench(doc, { dt: 0.033 });
+            qs.push(ev.pinValues.get('u1:3'));
+        }
+        const transitions = qs.filter((v, i) => i > 0 && v !== qs[i - 1]).length;
+        assert.ok(transitions >= 10, `Fast 687 Hz ceramic NE555 must visibly toggle without aliasing freeze (saw ${transitions})`);
+        assert.ok(Math.abs(u.state.rcInfo555.freqHz - 687) < 15, `Expected ~687 Hz, got ${u.state.rcInfo555.freqHz}`);
+    }
+
+    // 4) 50% Duty Cycle Single-Resistor Astable (Pin 3 -> R -> Pin 6/2 -> C -> GND)
+    {
+        const doc = ClassicLab.blankICDoc(); doc.autoPower = false;
+        const vcc = ClassicLab.createICComponent('vcc', -240, -100, { id: 'v1' });
+        const gnd = ClassicLab.createICComponent('gnd', -240, 120, { id: 'g1' });
+        const r1 = ClassicLab.createICComponent('resistor', -120, 0, { id: 'r1', ohms: 10000 });
+        const c1 = ClassicLab.createICComponent('capacitor', -120, 80, { id: 'c1', farads: 100e-6 });
+        const u = ClassicLab.createICComponent('NE555', 60, 0, { id: 'u1' });
+        doc.components.push(vcc, gnd, r1, c1, u);
+        ClassicLab.connectICWire(doc, 'v1:pin', 'u1:8');
+        ClassicLab.connectICWire(doc, 'v1:pin', 'u1:4');
+        ClassicLab.connectICWire(doc, 'g1:pin', 'u1:1');
+        ClassicLab.connectICWire(doc, 'u1:3', 'r1:a');
+        ClassicLab.connectICWire(doc, 'r1:b', 'u1:6');
+        ClassicLab.connectICWire(doc, 'u1:6', 'u1:2');
+        ClassicLab.connectICWire(doc, 'u1:2', 'c1:a');
+        ClassicLab.connectICWire(doc, 'c1:b', 'g1:pin');
+        const qs = [];
+        for (let i = 0; i < 80; i++) qs.push(ClassicLab.evaluateICBench(doc, { dt: 0.033 }).pinValues.get('u1:3'));
+        assert.ok(qs.includes(0) && qs.includes(1), '50% single-resistor NE555 must oscillate cleanly');
+        assert.ok(Math.abs(u.state.rcInfo555.dutyPct - 50.0) < 0.5, `50% circuit must have 50% duty, got ${u.state.rcInfo555.dutyPct}`);
+    }
+
+    // 5) Monostable One-Shot: R=10k, C=47uF -> T = 1.0986*R*C ≈ 516 ms
+    {
+        const doc = ClassicLab.blankICDoc(); doc.autoPower = false;
+        const vcc = ClassicLab.createICComponent('vcc', -240, -100, { id: 'v1' });
+        const gnd = ClassicLab.createICComponent('gnd', -240, 120, { id: 'g1' });
+        const r1 = ClassicLab.createICComponent('resistor', -120, -60, { id: 'r1', ohms: 10000 });
+        const c1 = ClassicLab.createICComponent('capacitor', -120, 80, { id: 'c1', farads: 47e-6 });
+        const btn = ClassicLab.createICComponent('pushbutton', -120, 160, { id: 'b1', pressed: false });
+        const u = ClassicLab.createICComponent('NE555', 60, 0, { id: 'u1' });
+        doc.components.push(vcc, gnd, r1, c1, btn, u);
+        ClassicLab.connectICWire(doc, 'v1:pin', 'u1:8');
+        ClassicLab.connectICWire(doc, 'v1:pin', 'u1:4');
+        ClassicLab.connectICWire(doc, 'g1:pin', 'u1:1');
+        ClassicLab.connectICWire(doc, 'v1:pin', 'r1:a');
+        ClassicLab.connectICWire(doc, 'r1:b', 'u1:7');
+        ClassicLab.connectICWire(doc, 'u1:7', 'u1:6');
+        ClassicLab.connectICWire(doc, 'u1:6', 'c1:a');
+        ClassicLab.connectICWire(doc, 'c1:b', 'g1:pin');
+        ClassicLab.connectICWire(doc, 'g1:pin', 'b1:in');
+        ClassicLab.connectICWire(doc, 'b1:out', 'u1:2');
+
+        let ev = ClassicLab.evaluateICBench(doc, { dt: 0.02 });
+        assert.equal(ev.pinValues.get('u1:3'), 0, 'Monostable NE555 starts IDLE (OUT=0)');
+        btn.pressed = true;
+        ev = ClassicLab.evaluateICBench(doc, { dt: 0.02 });
+        assert.equal(ev.pinValues.get('u1:3'), 1, 'Pressing trigger button starts monostable pulse (OUT=1)');
+        btn.pressed = false;
+        let highMs = 20;
+        for (let i = 0; i < 40; i++) {
+            ev = ClassicLab.evaluateICBench(doc, { dt: 0.02 });
+            if (ev.pinValues.get('u1:3') === 1) highMs += 20;
+        }
+        assert.ok(highMs >= 460 && highMs <= 560, `Monostable 10k*47uF pulse must last ~516 ms (saw ${highMs} ms)`);
+        assert.equal(ev.pinValues.get('u1:3'), 0, 'Monostable NE555 must auto-reset to 0 after T=1.1*R*C');
+    }
+
+    // 6) Logic Gate Lab TIMER555 recovers mode from RESET when RST' returns HIGH
+    {
+        const d = L.blank();
+        const rstIn = L.createInput(d, -200, 40); rstIn.value = 0; d.inputs.push(rstIn);
+        const t555 = L.createGate('TIMER555', 0, 0); d.gates.push(t555);
+        L.connectWire(d, { nodeId: rstIn.id, pin: 'out' }, { nodeId: t555.id, pin: 'in2' });
+        L.evaluateCircuit(d);
+        assert.equal(t555.state.mode, 'RESET', 'TIMER555 enters RESET mode when RST\'=0');
+        rstIn.value = 1;
+        L.evaluateCircuit(d);
+        assert.equal(t555.state.mode, 'ASTABLE', 'TIMER555 must recover ASTABLE mode when RST\' returns to 1');
+    }
+});
+
 console.log(`\n=================================================================`);
 console.log(`   ALL ${checks} SCANS & TESTS COMPLETED WITH 100% SUCCESS!   `);
 console.log(`=================================================================`);

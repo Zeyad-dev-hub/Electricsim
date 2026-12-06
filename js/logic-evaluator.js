@@ -266,8 +266,8 @@
             }
             case 'D_FF': {
                 const d = V(0), clk = V(1), clrN = V(2);
-                if (gateObj && !gateObj.state) gateObj.state = { q: 0, qBar: 1, prevClk: 0, invalid: false, mode: 'HOLD' };
-                const st = gateObj?.state || { q: 0, qBar: 1, prevClk: 0, mode: 'HOLD' };
+                if (gateObj && !gateObj.state) gateObj.state = { q: 0, qBar: 1, prevClk: null, invalid: false, mode: 'HOLD' };
+                const st = gateObj?.state || { q: 0, qBar: 1, prevClk: null, mode: 'HOLD' };
                 let q = st.q ? 1 : 0;
                 let mode = st.mode || 'HOLD';
                 const rising = st.prevClk === 0 && clk === 1;
@@ -275,6 +275,8 @@
                     q = 0; mode = 'CLEAR';
                 } else if (updateState && rising) {
                     q = d; mode = d ? 'LATCH 1' : 'LATCH 0';
+                } else if (mode === 'CLEAR') {
+                    mode = 'HOLD';
                 }
                 const qBar = q ? 0 : 1;
                 if (updateState && gateObj) gateObj.state = { q, qBar, prevClk: clk, invalid: false, mode };
@@ -286,8 +288,8 @@
             }
             case 'JK_FF': {
                 const j = V(0), clk = V(1), k = V(2), clrN = V(3);
-                if (gateObj && !gateObj.state) gateObj.state = { q: 0, qBar: 1, prevClk: 0, invalid: false, mode: 'HOLD' };
-                const st = gateObj?.state || { q: 0, qBar: 1, prevClk: 0, mode: 'HOLD' };
+                if (gateObj && !gateObj.state) gateObj.state = { q: 0, qBar: 1, prevClk: null, invalid: false, mode: 'HOLD' };
+                const st = gateObj?.state || { q: 0, qBar: 1, prevClk: null, mode: 'HOLD' };
                 let q = st.q ? 1 : 0;
                 let mode = st.mode || 'HOLD';
                 const rising = st.prevClk === 0 && clk === 1;
@@ -298,6 +300,8 @@
                     else if (j === 0 && k === 1) { q = 0; mode = 'RESET'; }
                     else if (j === 1 && k === 1) { q = q ? 0 : 1; mode = 'TOGGLE'; }
                     else { mode = 'HOLD'; }
+                } else if (mode === 'CLEAR') {
+                    mode = 'HOLD';
                 }
                 const qBar = q ? 0 : 1;
                 if (updateState && gateObj) gateObj.state = { q, qBar, prevClk: clk, invalid: false, mode };
@@ -309,8 +313,8 @@
             }
             case 'T_FF': {
                 const t = V(0), clk = V(1), clrN = V(2);
-                if (gateObj && !gateObj.state) gateObj.state = { q: 0, qBar: 1, prevClk: 0, invalid: false, mode: 'HOLD' };
-                const st = gateObj?.state || { q: 0, qBar: 1, prevClk: 0, mode: 'HOLD' };
+                if (gateObj && !gateObj.state) gateObj.state = { q: 0, qBar: 1, prevClk: null, invalid: false, mode: 'HOLD' };
+                const st = gateObj?.state || { q: 0, qBar: 1, prevClk: null, mode: 'HOLD' };
                 let q = st.q ? 1 : 0;
                 let mode = st.mode || 'HOLD';
                 const rising = st.prevClk === 0 && clk === 1;
@@ -319,6 +323,8 @@
                 } else if (updateState && rising) {
                     if (t === 1) { q = q ? 0 : 1; mode = 'TOGGLE'; }
                     else { mode = 'HOLD'; }
+                } else if (mode === 'CLEAR') {
+                    mode = 'HOLD';
                 }
                 const qBar = q ? 0 : 1;
                 if (updateState && gateObj) gateObj.state = { q, qBar, prevClk: clk, invalid: false, mode };
@@ -340,6 +346,8 @@
                 } else if (updateState && rising && en === 1) {
                     count = up === 1 ? ((count + 1) & 0x0f) : ((count - 1) & 0x0f);
                     mode = up === 1 ? 'COUNT UP' : 'COUNT DN';
+                } else if (mode === 'CLEAR') {
+                    mode = 'HOLD';
                 }
                 const b0 = count & 1, b1 = (count >> 1) & 1, b2 = (count >> 2) & 1, b3 = (count >> 3) & 1;
                 const rco = en === 1 && ((up === 1 && count === 15) || (up === 0 && count === 0)) ? 1 : 0;
@@ -360,6 +368,8 @@
                     bits = [0, 0, 0, 0]; mode = 'CLEAR';
                 } else if (updateState && rising && ld === 1) {
                     bits = [d0, d1, d2, d3]; mode = 'LOADED';
+                } else if (mode === 'CLEAR') {
+                    mode = 'HOLD';
                 }
                 if (updateState && gateObj) gateObj.state = { bits, prevClk: clk, mode };
                 pinLives.out = bits[0]; pinLives.out1 = bits[1]; pinLives.out2 = bits[2]; pinLives.out3 = bits[3];
@@ -495,6 +505,8 @@
                 } else if (updateState && rising && en === 1) {
                     count = (count + 1) % 10;
                     mode = 'BCD';
+                } else if (mode === 'CLEAR') {
+                    mode = 'HOLD';
                 }
                 const b0 = count & 1, b1 = (count >> 1) & 1, b2 = (count >> 2) & 1, b3 = (count >> 3) & 1;
                 const rco = (en === 1 && count === 9) ? 1 : 0;
@@ -516,6 +528,8 @@
                     q = 1; mode = 'TRIG';
                 } else if (thres === 1) {
                     q = 0; mode = 'THRES';
+                } else if (mode === 'RESET') {
+                    mode = 'ASTABLE';
                 }
                 if (updateState && gateObj) gateObj.state = { ...st, q, mode };
                 const dis = q ? 1 : 0;
@@ -1017,12 +1031,22 @@
         evalCombinationalPass();
 
         // Phase B: Synchronous master-slave clocked commit (simultaneous sampling prevents shoot-through,
-        // while up to 4 passes allow genuine asynchronous ripple-clock cascades like FF1.Q -> FF2.CLK)
+        // while up to 16 passes allow deep asynchronous ripple-clock cascades like 8-bit/16-bit FF counters)
         if (clockedIds.size > 0) {
-            for (let pass = 0; pass < 4; pass++) {
+            const clkPinIdxByType = {
+                SR_FF: 1, D_FF: 1, JK_FF: 1, T_FF: 1,
+                CNT4: 0, BCD_CNT: 0, RING4: 0, JOHN4: 0,
+                REG4: 4, SREG4: 1, SISO4: 1, PISO4: 5, USR4: 6
+            };
+            for (let pass = 0; pass < 16; pass++) {
                 const nextClocked = new Map();
+                const clearedThisPass = [];
                 for (const id of clockedIds) {
-                    nextClocked.set(id, computeNodeResult(id, false));
+                    const res = computeNodeResult(id, false);
+                    nextClocked.set(id, res);
+                    if (res && res.state && (res.state.mode === 'CLEAR' || res.state.mode === 'INIT')) {
+                        clearedThisPass.push(id);
+                    }
                 }
                 let clockedChanged = false;
                 for (const [id, nextNode] of nextClocked.entries()) {
@@ -1033,6 +1057,21 @@
                 }
                 if (!clockedChanged) break;
                 evalCombinationalPass();
+                // Resync prevClk on blocks asynchronously cleared during this pass so an upstream FF
+                // clearing on the exact same CLR' pulse (Q': 0->1) never false-clocks a downstream FF!
+                if (updateStateful && clearedThisPass.length > 0) {
+                    for (const id of clearedThisPass) {
+                        const gObj = nodeObjById.get(id);
+                        const cIdx = gObj ? clkPinIdxByType[gObj.type] : undefined;
+                        if (gObj && gObj.state && cIdx !== undefined) {
+                            const wClk = incomingByPin.get(L.pinKey(id, `in${cIdx}`));
+                            const src = wClk ? nodes.get(wClk.from.nodeId) : null;
+                            if (src && src.valid) {
+                                gObj.state.prevClk = getSourcePinLive(src, wClk.from.pin) ? 1 : 0;
+                            }
+                        }
+                    }
+                }
             }
         }
 

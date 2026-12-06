@@ -421,6 +421,7 @@
         // Internal ideal ties for closed switches, pushbuttons, SPDT switches
         const standaloneSwitches = [];
         const openSeriesSwitches = [];
+        const openSwitchPairs = []; // { aKey, bKey } for zero-leakage IC logic bias on open buttons/switches/DIP-4
         for (const comp of (doc.components || [])) {
             if (comp.kind === 'switch') {
                 const inKey = `${comp.id}:in`;
@@ -429,7 +430,10 @@
                 const outW = wireConnectedPins.has(outKey);
                 if (inW && outW) {
                     if (comp.closed) union(inKey, outKey);
-                    else openSeriesSwitches.push({ inKey, outKey });
+                    else {
+                        openSeriesSwitches.push({ inKey, outKey });
+                        openSwitchPairs.push({ aKey: inKey, bKey: outKey });
+                    }
                 } else {
                     standaloneSwitches.push({ comp, activeKey: (inW && !outW) ? inKey : outKey });
                 }
@@ -440,6 +444,8 @@
                 const isClosed = Boolean(comp.pressed);
                 if (isClosed) {
                     union(`${comp.id}:a1`, `${comp.id}:b1`);
+                } else {
+                    openSwitchPairs.push({ aKey: `${comp.id}:a1`, bKey: `${comp.id}:b1` });
                 }
             } else if (comp.kind === 'spdt') {
                 const comKey = `${comp.id}:com`;
@@ -450,9 +456,11 @@
                 const bits = Array.isArray(comp.bits) ? comp.bits : [0, 0, 0, 0];
                 for (let bi = 0; bi < 4; bi++) {
                     if (bits[bi]) union(`${comp.id}:a${bi}`, `${comp.id}:b${bi}`);
+                    else openSwitchPairs.push({ aKey: `${comp.id}:a${bi}`, bKey: `${comp.id}:b${bi}` });
                 }
             } else if (comp.kind === 'tilt') {
                 if (!comp.tilted) union(`${comp.id}:a`, `${comp.id}:b`);
+                else openSwitchPairs.push({ aKey: `${comp.id}:a`, bKey: `${comp.id}:b` });
             } else if (comp.kind === 'l293d') {
                 // Real L293D internally bonds pins 4, 5, 12, 13 to the common ground leadframe
                 union(`${comp.id}:4`, `${comp.id}:5`);
@@ -688,16 +696,59 @@
         const l293dState = new Map();     // compId -> { powered: bool, en12: bool, en34: bool, vVcc2: number, outs: [null|0|1 x4] }
 
         // Initialize stateful memory from components (hysteresis & transient)
+        const ic555StaticFlipped = new Set();
         for (const comp of (doc.components || [])) {
             if (comp.kind === 'relay') {
                 relayEngaged.set(comp.id, Boolean(comp._relayOn));
             } else if (comp.kind === 'ic555') {
-                const initQ = comp._q555 === undefined ? 1 : (comp._q555 ? 1 : 0);
+                // Start RESET (q=0) so monostable circuits power up cleanly IDLE (OUT=0);
+                // astable circuits have Pin 2 tied to C=0V < 1/3 VCC so they auto-start HIGH on tick 1!
+                const initQ = comp._q555 === undefined ? 0 : (comp._q555 ? 1 : 0);
                 ic555State.set(comp.id, { powered: false, q: initQ, vVcc: 5, vGnd: 0 });
             } else if (comp.kind === 'opamp') {
                 opampMode.set(comp.id, { powered: false, mode: 'LINEAR', vPlus: 9, vMinus: 0 });
             } else if (comp.kind === 'l293d') {
                 l293dState.set(comp.id, { powered: false, en12: false, en34: false, vVcc2: 0, outs: [null, null, null, null] });
+            } else if (comp.kind === 'ic' && comp._gateOut) {
+                // Seed previous settled basic-gate outputs (Logisim-evolution CircuitState persistence)
+                // so cross-coupled 7400/7402 SR latches hold state cleanly across clicks!
+                const spec = IC_CATALOG[comp.model];
+                if (spec && !spec.msi && Array.isArray(spec.gates)) {
+                    const vccKey = `${comp.id}:${spec.vccPin || 14}`;
+                    const gndKey = `${comp.id}:${spec.gndPin || 7}`;
+                    if (doc.autoPower || (wireConnectedPins.has(vccKey) && wireConnectedPins.has(gndKey))) {
+                        for (const g of spec.gates) {
+                            const pv = comp._gateOut[g.id];
+                            if (pv === 0 || pv === 1) {
+                                icOutputDrivers.set(`${comp.id}:${g.output}`, {
+                                    val: pv,
+                                    vHigh: 5.0,
+                                    vLow: 0.1,
+                                    openCollector: isOpenCollectorPin(spec, g.output)
+                                });
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        // Zero-leakage IC logic-input bias for open breadboard switches, pushbuttons & DIP-4 banks:
+        // If one side is tied to +V rail -> open load side reads logic 0; if tied to GND -> open load side reads logic 1
+        // without injecting any parasitic current into analog LEDs/motors!
+        const openSwitchLogicBias = new Map(); // netId -> 0 | 1
+        for (const sw of openSwitchPairs) {
+            const na = netOf(sw.aKey);
+            const nb = netOf(sw.bKey);
+            if (na === undefined || nb === undefined || na === nb) continue;
+            if (sourcePosNets.has(na) && !sourcePosNets.has(nb) && !trueGroundNets.has(nb)) {
+                openSwitchLogicBias.set(nb, 0);
+            } else if (sourcePosNets.has(nb) && !sourcePosNets.has(na) && !trueGroundNets.has(na)) {
+                openSwitchLogicBias.set(na, 0);
+            } else if (trueGroundNets.has(na) && !sourcePosNets.has(nb) && !trueGroundNets.has(nb)) {
+                openSwitchLogicBias.set(nb, 1);
+            } else if (trueGroundNets.has(nb) && !sourcePosNets.has(na) && !trueGroundNets.has(na)) {
+                openSwitchLogicBias.set(na, 1);
             }
         }
 
@@ -897,7 +948,8 @@
                     }
                     if (st && st.powered) {
                         if (st.q === 1) {
-                            const vHi = Math.max(0, (st.vVcc - st.vGnd) - 0.8);
+                            const supV = st.vVcc - st.vGnd;
+                            const vHi = Math.max(0.2, supV - (supV >= 4.2 ? 0.8 : 0.35));
                             stampVsrc(nOut, nGnd, vHi, 25);
                             stampG(nDisch, nGnd, 1e-8); // Discharge transistor OFF
                         } else {
@@ -1292,6 +1344,14 @@
         // Propagate true ground return paths through passive resistances/motors/closed paths for accurate open-cathode checks
         function computeGroundReturnNets() {
             const ret = new Set(trueGroundNets);
+            // Any powered 74xx IC output actively driving LOW (0) provides a true ground sink path
+            // (enables authentic active-low sinking LEDs on 7447, 74138, 74154, 7403, 7405, 7404, etc.!)
+            for (const [pinKey, drv] of icOutputDrivers.entries()) {
+                if (drv && drv.val === 0) {
+                    const nOut = netOf(pinKey);
+                    if (nOut !== undefined) ret.add(nOut);
+                }
+            }
             let changed = true;
             while (changed) {
                 changed = false;
@@ -1370,16 +1430,10 @@
             return ret;
         }
 
-        // Iterative Digital-Analog + PWL Relaxation Loop (up to 16 passes)
-        let nodeV = new Float64Array(nets.length);
-        let drivenNets = new Set();
-
-        for (let pass = 0; pass < 16; pass++) {
-            nodeV = runAnalogPass();
-            drivenNets = computeDrivenNets();
-            const curGndRet = computeGroundReturnNets();
+        // Reusable PWL nonlinear device state update (LEDs, RGB, LED-Bar, Diodes, Zeners, BJTs, MOSFETs, LDOs, Relays, Optos, NE555, Op-Amps)
+        // Used in BOTH the main convergence loop AND post-edge analog settle so FF/counter edges drive NPN/MOSFET/Relay/LED on the EXACT same tick!
+        function updatePwlDevices(curGndRet, skip555 = false) {
             let stateChanged = false;
-
             // 1. Update LED PWL diode states
             for (const comp of (doc.components || [])) {
                 if (comp.kind === 'lamp') {
@@ -1641,7 +1695,7 @@
                         relayEngaged.set(comp.id, nextEng);
                         stateChanged = true;
                     }
-                } else if (comp.kind === 'ic555') {
+                } else if (comp.kind === 'ic555' && !skip555) {
                     const nGnd = netOf(`${comp.id}:1`);
                     const nTrig = netOf(`${comp.id}:2`);
                     const nRst = netOf(`${comp.id}:4`);
@@ -1653,12 +1707,13 @@
                     const vVcc = vccConn ? nodeV[nVcc] : 0;
                     const vGnd = gndConn ? nodeV[nGnd] : 0;
                     const sup = (vccConn && gndConn) ? (vVcc - vGnd) : 0;
-                    const powered = vccConn && gndConn && sup >= 4.0 && sup <= 16.0;
-                    const prev = ic555State.get(comp.id) || { powered: false, q: 1, vVcc: 5, vGnd: 0 };
+                    const powered = vccConn && gndConn && sup >= 2.8 && sup <= 16.0;
+                    const prev = ic555State.get(comp.id) || { powered: false, q: 0, vVcc: 5, vGnd: 0 };
                     let nextQ = prev.q;
                     if (powered) {
+                        const ctrlShortGnd = wireConnectedPins.has(`${comp.id}:5`) && nCtrl === nGnd;
                         const vCtrl = drivenNets.has(nCtrl) ? (nodeV[nCtrl] - vGnd) : (sup * 2 / 3);
-                        const vHi = Math.max(0.5, vCtrl);
+                        const vHi = Math.max(0.4, vCtrl);
                         const vLo = vHi * 0.5;
                         const rstWired = wireConnectedPins.has(`${comp.id}:4`) && drivenNets.has(nRst);
                         const rstLow = rstWired && ((nodeV[nRst] - vGnd) < 0.7);
@@ -1666,9 +1721,17 @@
                         const thresWired = wireConnectedPins.has(`${comp.id}:6`) && drivenNets.has(nThres);
                         const vTrig = trigWired ? (nodeV[nTrig] - vGnd) : vHi;
                         const vThres = thresWired ? (nodeV[nThres] - vGnd) : vLo;
-                        if (rstLow) nextQ = 0;
-                        else if (trigWired && vTrig < vLo) nextQ = 1;
-                        else if (thresWired && vThres > vHi) nextQ = 0;
+                        if (rstLow || ctrlShortGnd) {
+                            nextQ = 0;
+                        } else if (dt === 0 && !ic555StaticFlipped.has(comp.id)) {
+                            // Static DC (dt=0): evaluate comparator once without thrashing against itself
+                            if (trigWired && vTrig < vLo) nextQ = 1;
+                            else if (thresWired && vThres > vHi) nextQ = 0;
+                            if (nextQ !== prev.q) ic555StaticFlipped.add(comp.id);
+                        }
+                        // Transient (dt > 0): keep q stable within this Backward-Euler substep so fast RC
+                        // values (e.g. 100nF + 1kΩ) never thrash 1->0->1 against the stale start-of-step vPrev!
+                        // The comparator latches nextQ once at the end of the substep after comp._vc updates.
                     }
                     if (powered !== prev.powered || nextQ !== prev.q || Math.abs(vVcc - prev.vVcc) > 0.05) {
                         ic555State.set(comp.id, { powered, q: nextQ, vVcc, vGnd });
@@ -1710,128 +1773,188 @@
                     }
                 }
             }
+            return stateChanged;
+        }
 
-            // 2. Evaluate all 17x 74xx DIP ICs (Safe operating window: 4.0V - 5.5V, Warning: 5.5V - 6.5V, Corrupted: >6.5V or Reverse)
+        // Iterative Digital-Analog + PWL Relaxation Loop (up to 16 passes)
+        let nodeV = new Float64Array(nets.length);
+        let drivenNets = new Set();
+
+        for (let pass = 0; pass < 16; pass++) {
+            nodeV = runAnalogPass();
+            drivenNets = computeDrivenNets();
+            const curGndRet = computeGroundReturnNets();
+            let stateChanged = updatePwlDevices(curGndRet, false);
+
+            // 2. Evaluate all 74xx DIP ICs (Safe operating window: 4.0V - 5.5V, Warning: 5.5V - 6.5V, Corrupted: >6.5V or Reverse)
+            // Fast inner digital combinational propagation (up to 128 levels) settles deep multi-IC gate chains
+            // in 1-2 MNA passes instead of hitting the 16-pass analog loop cap!
             const gndReturnNets = computeGroundReturnNets();
-            for (const comp of (doc.components || [])) {
-                if (comp.kind !== 'ic') continue;
-                const spec = IC_CATALOG[comp.model];
-                if (!spec) continue;
-                const vccKey = `${comp.id}:${spec.vccPin || 14}`;
-                const gndKey = `${comp.id}:${spec.gndPin || 7}`;
-                const nVcc = netOf(vccKey);
-                const nGnd = netOf(gndKey);
-                const vccConn = doc.autoPower || (wireConnectedPins.has(vccKey) && drivenNets.has(nVcc));
-                const gndConn = doc.autoPower || (wireConnectedPins.has(gndKey) && drivenNets.has(nGnd));
-                const vVcc = doc.autoPower ? 5.0 : (vccConn ? nodeV[nVcc] : null);
-                const vGnd = doc.autoPower ? 0.0 : (gndConn ? nodeV[nGnd] : null);
-                const hasGndReturn = doc.autoPower || gndReturnNets.has(nGnd);
+            const fastDigitalNetVal = new Map();       // netId -> 0 | 1 (updated strong IC drivers within this pass)
+            const fastDigitalConflicted = new Set();   // nets with opposing strong IC drivers -> defer to MNA
+            const analogPinNetSet = new Set();         // nets touched by resistors/pots/diodes/transistors/opamps/555/sources -> defer to MNA
+            for (const c of (doc.components || [])) {
+                if (c.kind === 'resistor' || c.kind === 'potentiometer' || c.kind === 'ldr' || c.kind === 'thermistor'
+                    || c.kind === 'diode' || c.kind === 'zener' || c.kind === 'schottky' || c.kind === 'npn' || c.kind === 'pnp'
+                    || c.kind === 'nmos' || c.kind === 'pmos' || c.kind === 'opamp' || c.kind === 'ic555'
+                    || c.kind === 'battery' || c.kind === 'battery9v' || c.kind === 'psu' || c.kind === 'coin3v') {
+                    for (const p of helpers.getComponentPins(c)) {
+                        const nid = netOf(p.key);
+                        if (nid !== undefined) analogPinNetSet.add(nid);
+                    }
+                }
+            }
 
-                const supplyV = (vVcc !== null && vGnd !== null) ? (vVcc - vGnd) : null;
-                const reversePower = Boolean(supplyV !== null && supplyV < -0.3);
-                const overVoltageCorrupted = Boolean(supplyV !== null && supplyV > 6.5);
-                const overVoltageWarn = Boolean(supplyV !== null && supplyV > 5.5 && supplyV <= 6.5);
-                const underVoltage = Boolean(supplyV !== null && supplyV >= 0.3 && supplyV < 4.0);
-                const corrupted = reversePower || overVoltageCorrupted;
-                const powered = Boolean(supplyV !== null && hasGndReturn && supplyV >= 4.0 && !corrupted);
+            for (let dIter = 0; dIter < 128; dIter++) {
+                let dChanged = false;
+                for (const comp of (doc.components || [])) {
+                    if (comp.kind !== 'ic') continue;
+                    const spec = IC_CATALOG[comp.model];
+                    if (!spec) continue;
+                    const vccKey = `${comp.id}:${spec.vccPin || 14}`;
+                    const gndKey = `${comp.id}:${spec.gndPin || 7}`;
+                    const nVcc = netOf(vccKey);
+                    const nGnd = netOf(gndKey);
+                    const vccConn = doc.autoPower || (wireConnectedPins.has(vccKey) && drivenNets.has(nVcc));
+                    const gndConn = doc.autoPower || (wireConnectedPins.has(gndKey) && drivenNets.has(nGnd));
+                    const vVcc = doc.autoPower ? 5.0 : (vccConn ? nodeV[nVcc] : null);
+                    const vGnd = doc.autoPower ? 0.0 : (gndConn ? nodeV[nGnd] : null);
+                    const hasGndReturn = doc.autoPower || gndReturnNets.has(nGnd);
 
-                const getLogicPinByKey = pk => {
-                    const np = netOf(pk);
-                    if (!wireConnectedPins.has(pk) || !drivenNets.has(np)) return null;
-                    const vRel = nodeV[np] - (vGnd || 0);
-                    if (vRel >= 2.0) return 1;
-                    if (vRel <= 0.8) return 0;
-                    return null;
-                };
-                const getLogicPin = pNum => getLogicPinByKey(`${comp.id}:${pNum}`);
+                    const supplyV = (vVcc !== null && vGnd !== null) ? (vVcc - vGnd) : null;
+                    const reversePower = Boolean(supplyV !== null && supplyV < -0.3);
+                    const overVoltageCorrupted = Boolean(supplyV !== null && supplyV > 6.5);
+                    const overVoltageWarn = Boolean(supplyV !== null && supplyV > 5.5 && supplyV <= 6.5);
+                    const underVoltage = Boolean(supplyV !== null && supplyV >= 0.3 && supplyV < 4.0);
+                    const corrupted = reversePower || overVoltageCorrupted;
+                    const powered = Boolean(supplyV !== null && hasGndReturn && supplyV >= 4.0 && !corrupted);
 
-                const gatesMap = new Map();
-                let msiSummary = null;
+                    const getLogicPinByKey = pk => {
+                        const np = netOf(pk);
+                        if (!wireConnectedPins.has(pk)) return null;
+                        if (fastDigitalNetVal.has(np) && !fastDigitalConflicted.has(np) && !analogPinNetSet.has(np)) {
+                            return fastDigitalNetVal.get(np);
+                        }
+                        if (!drivenNets.has(np)) {
+                            return openSwitchLogicBias.has(np) ? openSwitchLogicBias.get(np) : null;
+                        }
+                        const vRel = nodeV[np] - (vGnd || 0);
+                        if (vRel >= 2.0) return 1;
+                        if (vRel <= 0.8) return 0;
+                        return null;
+                    };
+                    const getLogicPin = pNum => getLogicPinByKey(`${comp.id}:${pNum}`);
 
-                if (powered) {
-                    if (spec.msi && typeof helpers.evalMsiIC === 'function') {
-                        const msiRes = helpers.evalMsiIC(comp, spec, getLogicPinByKey, 'settle');
-                        msiSummary = msiRes.summary;
-                        const outMap = msiRes.outPins instanceof Map
-                            ? msiRes.outPins
-                            : new Map(Object.entries(msiRes.outputs || {}).map(([k, v]) => [Number(k), v]));
-                        for (const pNum of (spec.outputs || [])) {
-                            if (!outMap.has(pNum)) {
-                                const outKey = `${comp.id}:${pNum}`;
-                                if (icOutputDrivers.has(outKey)) {
-                                    icOutputDrivers.delete(outKey);
-                                    stateChanged = true;
-                                }
+                    const recordFastDriver = (outKey, val, isOC) => {
+                        const nOut = netOf(outKey);
+                        if (nOut === undefined || analogPinNetSet.has(nOut)) return;
+                        if (val === 0 || (val === 1 && !isOC)) {
+                            if (fastDigitalNetVal.has(nOut) && fastDigitalNetVal.get(nOut) !== val) {
+                                fastDigitalConflicted.add(nOut);
+                            } else {
+                                fastDigitalNetVal.set(nOut, val);
                             }
                         }
-                        for (const [pNum, val] of outMap.entries()) {
-                            const outKey = `${comp.id}:${pNum}`;
-                            if (val === 0 || val === 1) {
-                                const prev = icOutputDrivers.get(outKey);
-                                const isOC = isOpenCollectorPin(spec, pNum);
-                                if (!prev || prev.val !== val || prev.openCollector !== isOC) {
-                                    icOutputDrivers.set(outKey, { val, vHigh: vVcc, vLow: (vGnd || 0) + 0.1, openCollector: isOC });
-                                    stateChanged = true;
+                    };
+
+                    const gatesMap = new Map();
+                    let msiSummary = null;
+
+                    if (powered) {
+                        if (spec.msi && typeof helpers.evalMsiIC === 'function') {
+                            const msiRes = helpers.evalMsiIC(comp, spec, getLogicPinByKey, 'settle');
+                            msiSummary = msiRes.summary;
+                            const outMap = msiRes.outPins instanceof Map
+                                ? msiRes.outPins
+                                : new Map(Object.entries(msiRes.outputs || {}).map(([k, v]) => [Number(k), v]));
+                            for (const pNum of (spec.outputs || [])) {
+                                if (!outMap.has(pNum)) {
+                                    const outKey = `${comp.id}:${pNum}`;
+                                    if (icOutputDrivers.has(outKey)) {
+                                        icOutputDrivers.delete(outKey);
+                                        stateChanged = true;
+                                        dChanged = true;
+                                    }
                                 }
-                            } else if (icOutputDrivers.has(outKey)) {
-                                icOutputDrivers.delete(outKey);
-                                stateChanged = true;
+                            }
+                            for (const [pNum, val] of outMap.entries()) {
+                                const outKey = `${comp.id}:${pNum}`;
+                                if (val === 0 || val === 1) {
+                                    const prev = icOutputDrivers.get(outKey);
+                                    const isOC = isOpenCollectorPin(spec, pNum);
+                                    if (!prev || prev.val !== val || prev.openCollector !== isOC) {
+                                        icOutputDrivers.set(outKey, { val, vHigh: vVcc, vLow: (vGnd || 0) + 0.1, openCollector: isOC });
+                                        stateChanged = true;
+                                        dChanged = true;
+                                    }
+                                    recordFastDriver(outKey, val, isOC);
+                                } else if (icOutputDrivers.has(outKey)) {
+                                    icOutputDrivers.delete(outKey);
+                                    stateChanged = true;
+                                    dChanged = true;
+                                }
+                            }
+                        } else {
+                            for (const g of (spec.gates || [])) {
+                                const inVals = g.inputs.map(pNum => getLogicPin(pNum));
+                                const outVal = evalSingleGate(g.type, inVals);
+                                gatesMap.set(g.id, { outVal, inVals });
+                                const outKey = `${comp.id}:${g.output}`;
+                                if (outVal === 0 || outVal === 1) {
+                                    const prev = icOutputDrivers.get(outKey);
+                                    const isOC = isOpenCollectorPin(spec, g.output);
+                                    if (!prev || prev.val !== outVal || prev.openCollector !== isOC) {
+                                        icOutputDrivers.set(outKey, { val: outVal, vHigh: vVcc, vLow: (vGnd || 0) + 0.1, openCollector: isOC });
+                                        stateChanged = true;
+                                        dChanged = true;
+                                    }
+                                    recordFastDriver(outKey, outVal, isOC);
+                                } else if (icOutputDrivers.has(outKey)) {
+                                    icOutputDrivers.delete(outKey);
+                                    stateChanged = true;
+                                    dChanged = true;
+                                }
                             }
                         }
                     } else {
-                        for (const g of (spec.gates || [])) {
-                            const inVals = g.inputs.map(pNum => getLogicPin(pNum));
-                            const outVal = evalSingleGate(g.type, inVals);
-                            gatesMap.set(g.id, { outVal, inVals });
-                            const outKey = `${comp.id}:${g.output}`;
-                            if (outVal === 0 || outVal === 1) {
-                                const prev = icOutputDrivers.get(outKey);
-                                const isOC = isOpenCollectorPin(spec, g.output);
-                                if (!prev || prev.val !== outVal || prev.openCollector !== isOC) {
-                                    icOutputDrivers.set(outKey, { val: outVal, vHigh: vVcc, vLow: (vGnd || 0) + 0.1, openCollector: isOC });
-                                    stateChanged = true;
-                                }
-                            } else if (icOutputDrivers.has(outKey)) {
+                        // Remove any stale output drivers if IC lost power or became corrupted
+                        const outPins = spec.msi ? (spec.outputs || []) : (spec.gates || []).map(g => g.output);
+                        for (const pNum of outPins) {
+                            const outKey = `${comp.id}:${pNum}`;
+                            if (icOutputDrivers.has(outKey)) {
                                 icOutputDrivers.delete(outKey);
                                 stateChanged = true;
+                                dChanged = true;
                             }
                         }
                     }
-                } else {
-                    // Remove any stale output drivers if IC lost power or became corrupted
-                    const outPins = spec.msi ? (spec.outputs || []) : (spec.gates || []).map(g => g.output);
-                    for (const pNum of outPins) {
-                        const outKey = `${comp.id}:${pNum}`;
-                        if (icOutputDrivers.has(outKey)) {
-                            icOutputDrivers.delete(outKey);
-                            stateChanged = true;
-                        }
-                    }
-                }
 
-                icStates.set(comp.id, {
-                    powered,
-                    reversePower,
-                    overVoltageWarn,
-                    overVoltageCorrupted,
-                    underVoltage,
-                    corrupted,
-                    supplyV,
-                    vccVal: vVcc !== null ? (vVcc >= 2.0 ? 1 : vVcc <= 0.8 ? 0 : null) : null,
-                    gndVal: (vGnd !== null && hasGndReturn) ? (vGnd <= 0.8 ? 0 : vGnd >= 2.0 ? 1 : null) : null,
-                    gates: gatesMap,
-                    msiSummary
-                });
+                    icStates.set(comp.id, {
+                        powered,
+                        reversePower,
+                        overVoltageWarn,
+                        overVoltageCorrupted,
+                        underVoltage,
+                        corrupted,
+                        supplyV,
+                        vccVal: vVcc !== null ? (vVcc >= 2.0 ? 1 : vVcc <= 0.8 ? 0 : null) : null,
+                        gndVal: (vGnd !== null && hasGndReturn) ? (vGnd <= 0.8 ? 0 : vGnd >= 2.0 ? 1 : null) : null,
+                        gates: gatesMap,
+                        msiSummary
+                    });
+                }
+                if (!dChanged) break;
             }
 
             if (!stateChanged) break;
         }
 
-        // Sequential MSI edge-commit phase with up to 4 ripple-clock cascade passes
-        // (Pre-edge snapshot prevents synchronous shoot-through while propagating ripple clocks like 7476 1Q->2CLK & 7490!)
+        // Sequential MSI edge-commit phase with up to 8 ripple-clock cascade passes + full combinational settle
+        // (Pre-edge snapshot prevents synchronous shoot-through while propagating ripple clocks like 7476 1Q->2CLK,
+        // 7493 QA->CKB, cascaded 7490s, and downstream combinational MSIs like 7447/7448/74138/74181 in one tick!)
         if (typeof helpers.evalMsiIC === 'function') {
             let anyMsiCommitted = false;
-            for (let ripplePass = 0; ripplePass < 4; ripplePass++) {
+            for (let ripplePass = 0; ripplePass < 16; ripplePass++) {
                 const preEdgeNodeV = Float64Array.from(nodeV);
                 const preEdgeDriven = new Set(drivenNets);
                 let passChanged = false;
@@ -1847,7 +1970,10 @@
                     const vGnd = doc.autoPower ? 0.0 : preEdgeNodeV[netOf(gndKey)];
                     const getLogicPinByKey = pk => {
                         const np = netOf(pk);
-                        if (!wireConnectedPins.has(pk) || !preEdgeDriven.has(np)) return null;
+                        if (!wireConnectedPins.has(pk)) return null;
+                        if (!preEdgeDriven.has(np)) {
+                            return openSwitchLogicBias.has(np) ? openSwitchLogicBias.get(np) : null;
+                        }
                         const vRel = preEdgeNodeV[np] - (vGnd || 0);
                         if (vRel >= 2.0) return 1;
                         if (vRel <= 0.8) return 0;
@@ -1886,70 +2012,118 @@
                 if (!passChanged) break;
                 anyMsiCommitted = true;
 
-                // Propagate updated MSI outputs through analog network & combinational gates for next ripple pass
-                nodeV = runAnalogPass();
-                drivenNets = computeDrivenNets();
-                for (const comp of (doc.components || [])) {
-                    if (comp.kind !== 'ic') continue;
-                    const spec = IC_CATALOG[comp.model];
-                    const st = icStates.get(comp.id);
-                    if (!spec || spec.msi || !st || !st.powered || !Array.isArray(spec.gates)) continue;
-                    const vccKey = `${comp.id}:${spec.vccPin || 14}`;
-                    const gndKey = `${comp.id}:${spec.gndPin || 7}`;
-                    const vVcc = doc.autoPower ? 5.0 : nodeV[netOf(vccKey)];
-                    const vGnd = doc.autoPower ? 0.0 : nodeV[netOf(gndKey)];
-                    let gateCh = false;
-                    for (const g of spec.gates) {
-                        const inVals = g.inputs.map(pNum => {
-                            const pk = `${comp.id}:${pNum}`;
+                // Fixed-point combinational settle over basic gate ICs AND combinational MSI outputs only
+                // (Skip sequential MSIs here so async CLR'/PRE' feedback like 74161 + 7400 NAND->CLR' does not oscillate 6->0->6
+                // before ripplePass+1 permanently commits the async clear!)
+                const SEQ_MSI_MODELS = new Set([
+                    '7473', '7474', '7475', '7476', '7490', '7492', '7493', '74107', '74109', '74112',
+                    '74121', '74123', '74160', '74161', '74162', '74163', '74164', '74165', '74166',
+                    '74173', '74174', '74175', '74190', '74191', '74192', '74193', '74194', '74195',
+                    '74273', '74279', '74373', '74374', '74595', '4017', 'NE555'
+                ]);
+                for (let combIter = 0; combIter < 12; combIter++) {
+                    nodeV = runAnalogPass();
+                    drivenNets = computeDrivenNets();
+                    let combCh = false;
+                    for (const comp of (doc.components || [])) {
+                        if (comp.kind !== 'ic') continue;
+                        const spec = IC_CATALOG[comp.model];
+                        const st = icStates.get(comp.id);
+                        if (!spec || !st || !st.powered) continue;
+                        if (spec.msi && SEQ_MSI_MODELS.has(comp.model)) continue;
+                        const vccKey = `${comp.id}:${spec.vccPin || 14}`;
+                        const gndKey = `${comp.id}:${spec.gndPin || 7}`;
+                        const vVcc = doc.autoPower ? 5.0 : nodeV[netOf(vccKey)];
+                        const vGnd = doc.autoPower ? 0.0 : nodeV[netOf(gndKey)];
+                        const readLivePin = pk => {
                             const np = netOf(pk);
-                            if (!wireConnectedPins.has(pk) || !drivenNets.has(np)) return null;
+                            if (!wireConnectedPins.has(pk)) return null;
+                            if (!drivenNets.has(np)) {
+                                return openSwitchLogicBias.has(np) ? openSwitchLogicBias.get(np) : null;
+                            }
                             const vRel = nodeV[np] - (vGnd || 0);
                             if (vRel >= 2.0) return 1;
                             if (vRel <= 0.8) return 0;
                             return null;
-                        });
-                        const outVal = typeof helpers.evalSingleGate === 'function' ? helpers.evalSingleGate(g.type, inVals) : null;
-                        const outKey = `${comp.id}:${g.output}`;
-                        if (outVal === 0 || outVal === 1) {
-                            const prev = icOutputDrivers.get(outKey);
-                            const isOC = isOpenCollectorPin(spec, g.output);
-                            if (!prev || prev.val !== outVal || prev.openCollector !== isOC) {
-                                icOutputDrivers.set(outKey, { val: outVal, vHigh: vVcc, vLow: (vGnd || 0) + 0.1, openCollector: isOC });
-                                gateCh = true;
+                        };
+                        if (spec.msi) {
+                            const msiRes = helpers.evalMsiIC(comp, spec, readLivePin, 'settle');
+                            st.msiSummary = msiRes.summary;
+                            const outMap = msiRes.outPins instanceof Map
+                                ? msiRes.outPins
+                                : new Map(Object.entries(msiRes.outputs || {}).map(([k, v]) => [Number(k), v]));
+                            for (const pNum of (spec.outputs || [])) {
+                                if (!outMap.has(pNum)) {
+                                    const outKey = `${comp.id}:${pNum}`;
+                                    if (icOutputDrivers.has(outKey)) {
+                                        icOutputDrivers.delete(outKey);
+                                        combCh = true;
+                                    }
+                                }
                             }
-                        } else if (icOutputDrivers.has(outKey)) {
-                            icOutputDrivers.delete(outKey);
-                            gateCh = true;
+                            for (const [pNum, val] of outMap.entries()) {
+                                const outKey = `${comp.id}:${pNum}`;
+                                if (val === 0 || val === 1) {
+                                    const prev = icOutputDrivers.get(outKey);
+                                    const isOC = isOpenCollectorPin(spec, pNum);
+                                    if (!prev || prev.val !== val || prev.openCollector !== isOC) {
+                                        icOutputDrivers.set(outKey, { val, vHigh: vVcc, vLow: (vGnd || 0) + 0.1, openCollector: isOC });
+                                        combCh = true;
+                                    }
+                                } else if (icOutputDrivers.has(outKey)) {
+                                    icOutputDrivers.delete(outKey);
+                                    combCh = true;
+                                }
+                            }
+                        } else if (Array.isArray(spec.gates)) {
+                            for (const g of spec.gates) {
+                                const inVals = g.inputs.map(pNum => readLivePin(`${comp.id}:${pNum}`));
+                                const outVal = typeof helpers.evalSingleGate === 'function' ? helpers.evalSingleGate(g.type, inVals) : null;
+                                st.gates.set(g.id, { outVal, inVals });
+                                const outKey = `${comp.id}:${g.output}`;
+                                if (outVal === 0 || outVal === 1) {
+                                    const prev = icOutputDrivers.get(outKey);
+                                    const isOC = isOpenCollectorPin(spec, g.output);
+                                    if (!prev || prev.val !== outVal || prev.openCollector !== isOC) {
+                                        icOutputDrivers.set(outKey, { val: outVal, vHigh: vVcc, vLow: (vGnd || 0) + 0.1, openCollector: isOC });
+                                        combCh = true;
+                                    }
+                                } else if (icOutputDrivers.has(outKey)) {
+                                    icOutputDrivers.delete(outKey);
+                                    combCh = true;
+                                }
+                            }
                         }
                     }
-                    if (gateCh) {
-                        nodeV = runAnalogPass();
-                        drivenNets = computeDrivenNets();
-                    }
+                    if (!combCh) break;
                 }
             }
             if (anyMsiCommitted) {
-                for (let extraPass = 0; extraPass < 6; extraPass++) {
+                for (let extraPass = 0; extraPass < 8; extraPass++) {
                     nodeV = runAnalogPass();
                     drivenNets = computeDrivenNets();
                     const curGndRet = computeGroundReturnNets();
-                    let ch = false;
-                    for (const comp of (doc.components || [])) {
-                        if (comp.kind === 'lamp') {
-                            const na = netOf(`${comp.id}:anode`);
-                            const nc = netOf(`${comp.id}:cathode`);
-                            const bothDriven = drivenNets.has(na) && drivenNets.has(nc) && curGndRet.has(nc);
-                            const vf = LED_VF[comp.color || 'emerald'] || 2.2;
-                            const vd = nodeV[na] - nodeV[nc];
-                            const wasOn = Boolean(ledOn.get(comp.id));
-                            const nextOn = bothDriven && (wasOn ? vd > vf - 0.05 : vd >= vf);
-                            if (nextOn !== wasOn) { ledOn.set(comp.id, nextOn); ch = true; }
-                        }
-                    }
+                    const ch = updatePwlDevices(curGndRet, true);
                     if (!ch) break;
                 }
             }
+        }
+
+        // Persist settled basic-gate outputs for cross-coupled latch memory on subsequent ticks
+        for (const comp of (doc.components || [])) {
+            if (comp.kind !== 'ic') continue;
+            const spec = IC_CATALOG[comp.model];
+            const st = icStates.get(comp.id);
+            if (!spec || spec.msi || !st) continue;
+            if (!st.powered) {
+                comp._gateOut = {};
+                continue;
+            }
+            const nextMap = {};
+            for (const [gid, gr] of st.gates.entries()) {
+                if (gr.outVal === 0 || gr.outVal === 1) nextMap[gid] = gr.outVal;
+            }
+            comp._gateOut = nextMap;
         }
 
         // Final solve with settled PWL + IC states
@@ -2689,15 +2863,50 @@
                 }
                 bulbStates.set(comp.id, { voltage: v, currentMa: iMa, powerW, brightness, lit, overloaded, corrupted: overloaded, faultText });
             } else if (comp.kind === 'ic555') {
-                const st = ic555State.get(comp.id) || { powered: false, q: 1, vVcc: 5, vGnd: 0 };
-                comp._q555 = st.q;
+                const st = ic555State.get(comp.id) || { powered: false, q: 0, vVcc: 5, vGnd: 0 };
                 const nVcc = netOf(`${comp.id}:8`);
                 const nGnd = netOf(`${comp.id}:1`);
+                const nTrig = netOf(`${comp.id}:2`);
                 const nOut = netOf(`${comp.id}:3`);
+                const nRst = netOf(`${comp.id}:4`);
+                const nCtrl = netOf(`${comp.id}:5`);
                 const nThres = netOf(`${comp.id}:6`);
                 const sup = (drivenNets.has(nVcc) && drivenNets.has(nGnd)) ? (nodeV[nVcc] - nodeV[nGnd]) : 0;
                 const vOut = (drivenNets.has(nOut) && drivenNets.has(nGnd)) ? (nodeV[nOut] - nodeV[nGnd]) : 0;
                 const vThres = (drivenNets.has(nThres) && drivenNets.has(nGnd)) ? (nodeV[nThres] - nodeV[nGnd]) : 0;
+                const vTrig = (drivenNets.has(nTrig) && drivenNets.has(nGnd)) ? (nodeV[nTrig] - nodeV[nGnd]) : 0;
+                // End-of-substep comparator transition for transient mode (dt > 0):
+                // cleanly latches next Q after comp._vc has advanced without intra-step thrashing!
+                let nextQ = st.q;
+                if (dt > 0 && st.powered) {
+                    const ctrlShortGnd = wireConnectedPins.has(`${comp.id}:5`) && nCtrl === nGnd;
+                    const vCtrl = drivenNets.has(nCtrl) ? (nodeV[nCtrl] - st.vGnd) : (sup * 2 / 3);
+                    const vHi = Math.max(0.4, vCtrl);
+                    const vLo = vHi * 0.5;
+                    const rstWired = wireConnectedPins.has(`${comp.id}:4`) && drivenNets.has(nRst);
+                    const rstLow = rstWired && ((nodeV[nRst] - st.vGnd) < 0.7);
+                    const trigWired = wireConnectedPins.has(`${comp.id}:2`) && drivenNets.has(nTrig);
+                    const thresWired = wireConnectedPins.has(`${comp.id}:6`) && drivenNets.has(nThres);
+                    if (rstLow || ctrlShortGnd) nextQ = 0;
+                    else if (trigWired && vTrig < vLo) nextQ = 1;
+                    else if (thresWired && vThres > vHi) nextQ = 0;
+
+                    // Track live oscillation frequency & duty cycle across transitions
+                    comp._555PhaseSec = (comp._555PhaseSec || 0) + dt;
+                    if (nextQ !== st.q) {
+                        if (st.q === 1) comp._555HighSec = comp._555PhaseSec;
+                        else comp._555LowSec = comp._555PhaseSec;
+                        comp._555PhaseSec = 0;
+                        if (comp._555HighSec > 0 && comp._555LowSec > 0) {
+                            const period = comp._555HighSec + comp._555LowSec;
+                            comp._555FreqHz = 1 / period;
+                            comp._555DutyPct = (comp._555HighSec / period) * 100;
+                        }
+                    } else if (comp._555PhaseSec > 4.0) {
+                        comp._555FreqHz = 0;
+                    }
+                }
+                comp._q555 = nextQ;
                 const reversePower = sup < -0.3;
                 const overVolt = sup > 16.0;
                 const overloaded = reversePower || overVolt;
@@ -2713,7 +2922,19 @@
                     totalCurrentMa += 5;
                     totalPowerMw += 5 * sup;
                 }
-                ic555States.set(comp.id, { powered: st.powered, q: st.q, supplyV: sup, vOut, vThres, overloaded, corrupted: overloaded, faultText });
+                ic555States.set(comp.id, {
+                    powered: st.powered,
+                    q: st.q,
+                    supplyV: sup,
+                    vOut,
+                    vThres,
+                    vTrig,
+                    freqHz: comp._555FreqHz || 0,
+                    dutyPct: comp._555DutyPct || 0,
+                    overloaded,
+                    corrupted: overloaded,
+                    faultText
+                });
             } else if (comp.kind === 'opamp') {
                 const st = opampMode.get(comp.id) || { powered: false, mode: 'LINEAR', vPlus: 9, vMinus: 0 };
                 const nInN = netOf(`${comp.id}:2`);

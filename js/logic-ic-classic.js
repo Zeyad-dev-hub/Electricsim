@@ -222,27 +222,27 @@
         '7475': {
             model: '7475',
             partNumber: 'SN74LS75N',
-            description: '4-Bit Bistable Transparent D-Latch',
+            description: '4-Bit Bistable Transparent D-Latch (Pin 5=VCC, 12=GND)',
             gateType: 'D-LATCH',
             fanIn: 2,
             pinCount: 16,
-            vccPin: 16,
-            gndPin: 8,
+            vccPin: 5,
+            gndPin: 12,
             iccMa: 24.0,
             tpdNs: 15,
             msi: true,
             pinLabels: {
-                1: '1Q\'', 2: '1D', 3: '2D', 4: 'EN12', 5: '4Q\'', 6: '3D', 7: '4D', 8: 'GND',
-                9: '4Q', 10: '3Q\'', 11: '3Q', 12: 'EN34', 13: '2Q\'', 14: '2Q', 15: '1Q', 16: 'VCC'
+                1: '1Q\'', 2: '1D', 3: '2D', 4: 'EN34', 5: 'VCC', 6: '3D', 7: '4D', 8: '4Q\'',
+                9: '4Q', 10: '3Q', 11: '3Q\'', 12: 'GND', 13: 'EN12', 14: '2Q\'', 15: '2Q', 16: '1Q'
             },
-            outputs: [1, 5, 9, 10, 11, 13, 14, 15],
+            outputs: [1, 8, 9, 10, 11, 14, 15, 16],
             gates: []
         },
         '74279': {
             model: '74279',
             partNumber: 'SN74LS279AN',
-            description: 'Quad S-R Bistable Latch',
-            gateType: 'SR-LATCH',
+            description: 'Quad Active-Low S\'-R\' Bistable Latch',
+            gateType: 'SR\'-LATCH',
             fanIn: 2,
             pinCount: 16,
             vccPin: 16,
@@ -251,10 +251,10 @@
             tpdNs: 12,
             msi: true,
             pinLabels: {
-                1: '1S', 2: '1R', 3: '1Q\'', 4: '1Q', 5: '2S', 6: '2R', 7: '2Q', 8: 'GND',
-                9: '3S', 10: '3R', 11: '3Q', 12: '3Q\'', 13: '4S', 14: '4R', 15: '4Q', 16: 'VCC'
+                1: '1R\'', 2: '1S1\'', 3: '1S2\'', 4: '1Q', 5: '2R\'', 6: '2S\'', 7: '2Q', 8: 'GND',
+                9: '3Q', 10: '3R\'', 11: '3S1\'', 12: '3S2\'', 13: '4Q', 14: '4R\'', 15: '4S\'', 16: 'VCC'
             },
-            outputs: [3, 4, 7, 11, 12, 15],
+            outputs: [4, 7, 9, 13],
             gates: []
         },
         '74283': {
@@ -298,9 +298,9 @@
         '74148': {
             model: '74148',
             partNumber: 'SN74LS148N',
-            description: '8-to-3 Priority Encoder',
-            gateType: 'ENC',
-            fanIn: 8,
+            description: '8-to-3 Priority Encoder (Active-Low I0\'–I7\', EI\', A0\'–A2\', GS\', EO\')',
+            gateType: 'ENC 8:3',
+            fanIn: 9,
             pinCount: 16,
             vccPin: 16,
             gndPin: 8,
@@ -308,8 +308,8 @@
             tpdNs: 14,
             msi: true,
             pinLabels: {
-                1: 'D4', 2: 'D5', 3: 'D6', 4: 'D7', 5: 'EI', 6: 'A2', 7: 'A1', 8: 'GND',
-                9: 'A0', 10: 'D0', 11: 'D1', 12: 'D2', 13: 'D3', 14: 'GS', 15: 'EO', 16: 'VCC'
+                1: 'I4\'', 2: 'I5\'', 3: 'I6\'', 4: 'I7\'', 5: 'EI\'', 6: 'A2\'', 7: 'A1\'', 8: 'GND',
+                9: 'A0\'', 10: 'I0\'', 11: 'I1\'', 12: 'I2\'', 13: 'I3\'', 14: 'GS\'', 15: 'EO\'', 16: 'VCC'
             },
             outputs: [6, 7, 9, 14, 15],
             gates: []
@@ -317,18 +317,18 @@
         '7493': {
             model: '7493',
             partNumber: 'SN74LS93N',
-            description: '4-Bit Binary Ripple Counter',
+            description: '4-Bit Binary Ripple Counter (Split ÷2 CKA Pin 14 & ÷8 CKB Pin 1 · Pin 5=VCC, 10=GND)',
             gateType: 'COUNTER',
-            fanIn: 3,
+            fanIn: 4,
             pinCount: 14,
-            vccPin: 14,
-            gndPin: 7,
+            vccPin: 5,
+            gndPin: 10,
             iccMa: 28.0,
             tpdNs: 18,
             msi: true,
             pinLabels: {
-                1: 'CLK', 2: 'R0(1)', 3: 'R0(2)', 4: 'NC', 5: 'NC', 6: 'NC', 7: 'GND',
-                8: 'QC', 9: 'QB', 10: 'NC', 11: 'QD', 12: 'QA', 13: 'NC', 14: 'VCC'
+                1: 'CKB', 2: 'R01', 3: 'R02', 4: 'NC', 5: 'VCC', 6: 'NC', 7: 'NC',
+                8: 'QC', 9: 'QB', 10: 'GND', 11: 'QD', 12: 'QA', 13: 'NC', 14: 'CKA'
             },
             outputs: [8, 9, 11, 12],
             gates: []
@@ -483,6 +483,7 @@
                 5: 'CTRL', 6: 'THRS', 7: 'DIS', 8: 'VCC'
             },
             outputs: [3, 7],
+            openCollectorPins: [7],
             gates: []
         },
         '74595': {
@@ -825,8 +826,8 @@
                     q: [0, 0, 0, 0],
                     qBar: [1, 1, 1, 1],
                     count: 0,
-                    prevClk1: 0,
-                    prevClk2: 0
+                    prevClk1: null,
+                    prevClk2: null
                 };
             }
             return comp;
@@ -1302,32 +1303,40 @@
     // 3. ELECTRICAL & DIGITAL LOGIC IC SOLVER
     // =========================================================================
     function evalSingleGate(type, vals) {
-        if (!vals.length || vals.some(v => v !== 0 && v !== 1)) {
-            return null;
-        }
+        if (!vals.length) return null;
+        const has0 = vals.some(v => v === 0);
+        const has1 = vals.some(v => v === 1);
+        const allKnown = vals.every(v => v === 0 || v === 1);
+        // Logisim-evolution 4-state dominant-input semantics:
+        // AND(0, X)=0, NAND(0, X)=1, OR(1, X)=1, NOR(1, X)=0 (enables cross-coupled 7400/7402 SR latches!)
         switch (type) {
             case 'NOT':
-                return vals[0] === 1 ? 0 : 1;
+                return allKnown ? (vals[0] === 1 ? 0 : 1) : null;
             case 'BUF':
-                return vals[0] === 1 ? 1 : 0;
+                return allKnown ? (vals[0] === 1 ? 1 : 0) : null;
             case 'AND':
-                return vals.every(v => v === 1) ? 1 : 0;
+                if (has0) return 0;
+                return allKnown ? 1 : null;
             case 'NAND':
-                return vals.every(v => v === 1) ? 0 : 1;
+                if (has0) return 1;
+                return allKnown ? 0 : null;
             case 'OR':
-                return vals.some(v => v === 1) ? 1 : 0;
+                if (has1) return 1;
+                return allKnown ? 0 : null;
             case 'NOR':
-                return vals.some(v => v === 1) ? 0 : 1;
+                if (has1) return 0;
+                return allKnown ? 1 : null;
             case 'XOR':
-                return vals.reduce((a, b) => a ^ b, 0);
+                return allKnown ? vals.reduce((a, b) => a ^ b, 0) : null;
             case 'XNOR':
-                return vals.reduce((a, b) => a ^ b, 0) === 1 ? 0 : 1;
+                return allKnown ? (vals.reduce((a, b) => a ^ b, 0) === 1 ? 0 : 1) : null;
             default:
                 return null;
         }
     }
 
-    function evaluateICBench(doc) {
+    function evaluateICBench(doc, simOpts = {}) {
+        const dt = Math.max(0, Number(simOpts?.dt) || 0);
         const pins = allICPins(doc);
         const adj = new Map();
         const wireConnectedPins = new Set();
@@ -1352,14 +1361,23 @@
         }
 
         // Resistors act as finite-impedance resistive links (never zero-ohm shorts!)
+        // Capacitors store charge & form real RC timing networks on NE555 timers!
         // Closed switches conduct between in and out when both terminals are wired in series
         const resistorLinks = [];
+        const capacitorLinks = [];
         for (const comp of doc.components) {
             if (comp.kind === 'resistor') {
                 resistorLinks.push({
                     aKey: `${comp.id}:a`,
                     bKey: `${comp.id}:b`,
                     ohms: Math.max(1, Number(comp.ohms) || 220)
+                });
+            } else if (comp.kind === 'capacitor') {
+                capacitorLinks.push({
+                    comp,
+                    aKey: `${comp.id}:a`,
+                    bKey: `${comp.id}:b`,
+                    farads: Math.max(1e-12, Number(comp.farads) || 1e-7)
                 });
             } else if ((comp.kind === 'switch' && comp.closed) || (comp.kind === 'pushbutton' && comp.pressed)) {
                 const inKey = `${comp.id}:in`;
@@ -1494,14 +1512,229 @@
             return Boolean(spec && (spec.openCollector || (Array.isArray(spec.openCollectorPins) && spec.openCollectorPins.includes(pinNum))));
         }
 
+        // Precompute resistor graph & exact Thévenin RC analyzer for NE555 timers
+        const rcResAdj = Array.from({ length: nets.length }, () => []);
+        for (const rl of resistorLinks) {
+            const na = pinToNet.get(rl.aKey);
+            const nb = pinToNet.get(rl.bKey);
+            if (na === undefined || nb === undefined || na === nb) continue;
+            const g = 1 / rl.ohms;
+            rcResAdj[na].push({ nb, g });
+            rcResAdj[nb].push({ nb: na, g });
+        }
+        const ne555Stepped = new Set();
+        const ne555RcCache = new Map();
+
+        function solveRcThevenin(targetNet, fixedV) {
+            if (targetNet === undefined) return { vTh: null, rTh: Infinity };
+            if (fixedV.has(targetNet)) return { vTh: fixedV.get(targetNet), rTh: 15 };
+            // Gather reachable nets from targetNet through resistors (stopping at fixed nodes)
+            const vis = new Set([targetNet]);
+            const queue = [targetNet];
+            const freeNodes = [targetNet];
+            for (let qi = 0; qi < queue.length; qi++) {
+                const u = queue[qi];
+                for (const e of rcResAdj[u]) {
+                    if (vis.has(e.nb)) continue;
+                    vis.add(e.nb);
+                    if (!fixedV.has(e.nb)) {
+                        freeNodes.push(e.nb);
+                        queue.push(e.nb);
+                    }
+                }
+            }
+            // Check if any fixed node borders this component
+            let touchesFixed = false;
+            for (const u of freeNodes) {
+                for (const e of rcResAdj[u]) {
+                    if (fixedV.has(e.nb)) { touchesFixed = true; break; }
+                }
+                if (touchesFixed) break;
+            }
+            if (!touchesFixed) return { vTh: null, rTh: Infinity };
+
+            // 1) Open-circuit voltage V_th via Gauss-Seidel relaxation
+            const vOpen = new Map();
+            for (const [k, val] of fixedV.entries()) vOpen.set(k, val);
+            for (const u of freeNodes) vOpen.set(u, 2.5);
+            for (let it = 0; it < 48; it++) {
+                let maxD = 0;
+                for (const u of freeNodes) {
+                    let num = 0, den = 0;
+                    for (const e of rcResAdj[u]) {
+                        const vn = vOpen.get(e.nb);
+                        if (vn !== undefined) { num += e.g * vn; den += e.g; }
+                    }
+                    if (den > 0) {
+                        const nv = num / den;
+                        const d = Math.abs(nv - vOpen.get(u));
+                        if (d > maxD) maxD = d;
+                        vOpen.set(u, nv);
+                    }
+                }
+                if (maxD < 1e-5) break;
+            }
+            const vTh = vOpen.get(targetNet);
+
+            // 2) Thévenin resistance R_th: zero all fixed sources, drive targetNet = 1.0V, measure I_out
+            const vTest = new Map();
+            for (const k of fixedV.keys()) vTest.set(k, 0);
+            for (const u of freeNodes) vTest.set(u, u === targetNet ? 1.0 : 0.0);
+            const otherFree = freeNodes.filter(u => u !== targetNet);
+            for (let it = 0; it < 48; it++) {
+                let maxD = 0;
+                for (const u of otherFree) {
+                    let num = 0, den = 0;
+                    for (const e of rcResAdj[u]) {
+                        const vn = vTest.get(e.nb);
+                        if (vn !== undefined) { num += e.g * vn; den += e.g; }
+                    }
+                    if (den > 0) {
+                        const nv = num / den;
+                        const d = Math.abs(nv - vTest.get(u));
+                        if (d > maxD) maxD = d;
+                        vTest.set(u, nv);
+                    }
+                }
+                if (maxD < 1e-5) break;
+            }
+            let iOut = 0;
+            for (const e of rcResAdj[targetNet]) {
+                const vn = vTest.get(e.nb);
+                if (vn !== undefined) iOut += e.g * (1.0 - vn);
+            }
+            const rTh = iOut > 1e-12 ? (1 / iOut) : Infinity;
+            return { vTh, rTh };
+        }
+
+        function analyzeNE555RC(comp) {
+            if (ne555RcCache.has(comp.id)) return ne555RcCache.get(comp.id);
+            const k1 = `${comp.id}:1`, k2 = `${comp.id}:2`, k3 = `${comp.id}:3`, k5 = `${comp.id}:5`, k6 = `${comp.id}:6`, k7 = `${comp.id}:7`, k8 = `${comp.id}:8`;
+            const nGnd = pinToNet.get(k1), nTrig = pinToNet.get(k2), nOut = pinToNet.get(k3);
+            const nCtrl = pinToNet.get(k5), nThrs = pinToNet.get(k6), nDis = pinToNet.get(k7), nVcc = pinToNet.get(k8);
+            const w2 = wireConnectedPins.has(k2), w6 = wireConnectedPins.has(k6);
+            const astableTie = w2 && w6 && nTrig === nThrs;
+
+            // Collect VCC (5V) and GND (0V) rail nets
+            const vccNets = new Set();
+            const gndNets = new Set();
+            if (nVcc !== undefined) vccNets.add(nVcc);
+            if (nGnd !== undefined) gndNets.add(nGnd);
+            for (const [pk, val] of baseStrongDrivers.entries()) {
+                const nid = pinToNet.get(pk);
+                if (nid === undefined) continue;
+                if (val === 1) vccNets.add(nid);
+                else if (val === 0) gndNets.add(nid);
+            }
+
+            // Sum timing capacitors tied between nThrs (Pin 6) and GND or VCC
+            let capGndF = 0, capVccF = 0;
+            if (nThrs !== undefined) {
+                for (const cl of capacitorLinks) {
+                    const na = pinToNet.get(cl.aKey);
+                    const nb = pinToNet.get(cl.bKey);
+                    if (na === undefined || nb === undefined || na === nb) continue;
+                    const other = na === nThrs ? nb : (nb === nThrs ? na : undefined);
+                    if (other === undefined) continue;
+                    if (gndNets.has(other)) capGndF += cl.farads;
+                    else if (vccNets.has(other)) capVccF += cl.farads;
+                }
+            }
+            const capF = capGndF + capVccF;
+            const capToVcc = capVccF > 0 && capGndF === 0;
+
+            // Control voltage thresholds (default 2/3 VCC = 3.333V, 1/3 VCC = 1.667V)
+            // Shorting Pin 5 (CTRL) directly to GND collapses the comparator threshold to 0V and halts oscillation!
+            const ctrlShortedGnd = wireConnectedPins.has(k5) && nCtrl !== undefined && gndNets.has(nCtrl);
+            let vHi = (5 * 2) / 3;
+            if (!ctrlShortedGnd && wireConnectedPins.has(k5) && nCtrl !== undefined && nCtrl !== nGnd && nCtrl !== nVcc) {
+                const ctrlFixed = new Map();
+                for (const vn of vccNets) ctrlFixed.set(vn, 5);
+                for (const gn of gndNets) ctrlFixed.set(gn, 0);
+                // Temporarily include internal 5k (VCC->5) and 10k (5->GND) divider
+                const savedAdj = rcResAdj[nCtrl];
+                const hasResOnCtrl = savedAdj.length > 0;
+                if (hasResOnCtrl) {
+                    rcResAdj[nCtrl] = [...savedAdj, { nb: nVcc, g: 1 / 5000 }, { nb: nGnd, g: 1 / 10000 }];
+                    const cTh = solveRcThevenin(nCtrl, ctrlFixed);
+                    rcResAdj[nCtrl] = savedAdj;
+                    if (cTh.vTh !== null && Number.isFinite(cTh.vTh)) {
+                        vHi = Math.max(0.5, Math.min(4.5, cTh.vTh));
+                    }
+                }
+            }
+            const vLo = vHi * 0.5;
+
+            let mode = 'BISTABLE';
+            let chg = { vTh: null, rTh: Infinity };
+            let dis = { vTh: null, rTh: Infinity };
+            let tHigh = 0, tLow = 0, freqHz = 0, dutyPct = 50, monoT = 0;
+
+            if (ctrlShortedGnd) {
+                mode = 'RC_CTRL_SHORT';
+            } else if (capF > 0) {
+                // Charge state (q=1): Pin 7 is OPEN (High-Z), Pin 3 = 5V
+                const fixedChg = new Map();
+                for (const vn of vccNets) fixedChg.set(vn, 5);
+                for (const gn of gndNets) fixedChg.set(gn, 0);
+                if (nOut !== undefined && !gndNets.has(nOut)) fixedChg.set(nOut, 5);
+                chg = solveRcThevenin(nThrs, fixedChg);
+
+                // Discharge state (q=0): Pin 7 sinks to 0V, Pin 3 = 0V
+                const fixedDis = new Map();
+                for (const vn of vccNets) fixedDis.set(vn, 5);
+                for (const gn of gndNets) fixedDis.set(gn, 0);
+                if (nDis !== undefined && !vccNets.has(nDis)) fixedDis.set(nDis, 0);
+                if (nOut !== undefined && !vccNets.has(nOut)) fixedDis.set(nOut, 0);
+                dis = solveRcThevenin(nThrs, fixedDis);
+
+                if (astableTie) {
+                    const canChg = chg.vTh !== null && chg.vTh > vHi + 0.05 && Number.isFinite(chg.rTh);
+                    const canDis = dis.vTh !== null && dis.vTh < vLo - 0.05 && Number.isFinite(dis.rTh);
+                    if (canChg && canDis) {
+                        mode = 'RC_ASTABLE';
+                        tHigh = chg.rTh * capF * Math.log((chg.vTh - vLo) / (chg.vTh - vHi));
+                        tLow = dis.rTh * capF * Math.log((vHi - dis.vTh) / (vLo - dis.vTh));
+                        const period = Math.max(1e-9, tHigh + tLow);
+                        freqHz = 1 / period;
+                        dutyPct = (tHigh / period) * 100;
+                    } else {
+                        mode = 'RC_INCOMPLETE';
+                    }
+                } else if (chg.vTh !== null && chg.vTh > vHi + 0.05 && Number.isFinite(chg.rTh)) {
+                    mode = 'RC_MONOSTABLE';
+                    const v0 = (dis.vTh !== null && Number.isFinite(dis.vTh)) ? dis.vTh : 0;
+                    monoT = chg.rTh * capF * Math.log((chg.vTh - v0) / (chg.vTh - vHi));
+                } else {
+                    mode = 'RC_INCOMPLETE';
+                }
+            } else if ((!w2 && !w6) || astableTie) {
+                mode = 'DIGITAL_ASTABLE';
+            } else {
+                mode = 'BISTABLE';
+            }
+
+            const info = { mode, capF, capToVcc, vHi, vLo, chg, dis, tHigh, tLow, freqHz, dutyPct, monoT, astableTie, w2, w6 };
+            ne555RcCache.set(comp.id, info);
+            return info;
+        }
+
+        function formatFreqShort(hz) {
+            if (!Number.isFinite(hz) || hz <= 0) return '—';
+            if (hz >= 1e6) return `${(hz / 1e6).toFixed(2)} MHz`;
+            if (hz >= 1e3) return `${(hz / 1e3).toFixed(2)} kHz`;
+            if (hz >= 10) return `${hz.toFixed(1)} Hz`;
+            return `${hz.toFixed(2)} Hz`;
+        }
+
         function evalMsiIC(comp, spec, getPin, phase = 'settle') {
             if (!comp.state) {
                 comp.state = {
                     q: [0, 0, 0, 0],
                     qBar: [1, 1, 1, 1],
                     count: 0,
-                    prevClk1: 0,
-                    prevClk2: 0
+                    prevClk1: null,
+                    prevClk2: null
                 };
             }
             const st = comp.state;
@@ -1550,9 +1783,11 @@
                 outPins.set(9, q2); outPins.set(8, qb2);
                 summary = `Q1=${q1} Q2=${q2}`;
             } else if (comp.model === '7475') {
-                // 4-Bit Bistable Transparent D-Latch
-                const d1 = P(2, 0), d2 = P(3, 0), en12 = P(4, 0);
-                const d3 = P(6, 0), d4 = P(7, 0), en34 = P(12, 0);
+                // Authentic TI SN74LS75N 4-Bit Bistable Transparent D-Latch (Pin 5=VCC, Pin 12=GND)
+                // Pin 13=EN12 (latches 1 & 2), Pin 4=EN34 (latches 3 & 4)
+                // 1D=2->1Q=16/1Q'=1, 2D=3->2Q=15/2Q'=14, 3D=6->3Q=10/3Q'=11, 4D=7->4Q=9/4Q'=8
+                const d1 = P(2, 0), d2 = P(3, 0), en12 = P(13, 0);
+                const d3 = P(6, 0), d4 = P(7, 0), en34 = P(4, 0);
                 const q = [...(st.q || [0, 0, 0, 0])];
                 if (en12 === 1) { q[0] = d1; q[1] = d2; }
                 if (en34 === 1) { q[2] = d3; q[3] = d4; }
@@ -1560,30 +1795,29 @@
                     st.q = q;
                     st.qBar = q.map(b => (b ? 0 : 1));
                 }
-                outPins.set(15, q[0]); outPins.set(1, q[0] ? 0 : 1);
-                outPins.set(14, q[1]); outPins.set(13, q[1] ? 0 : 1);
-                outPins.set(11, q[2]); outPins.set(10, q[2] ? 0 : 1);
-                outPins.set(9, q[3]); outPins.set(5, q[3] ? 0 : 1);
+                outPins.set(16, q[0]); outPins.set(1, q[0] ? 0 : 1);
+                outPins.set(15, q[1]); outPins.set(14, q[1] ? 0 : 1);
+                outPins.set(10, q[2]); outPins.set(11, q[2] ? 0 : 1);
+                outPins.set(9, q[3]); outPins.set(8, q[3] ? 0 : 1);
                 summary = `Q=${q[3]}${q[2]}${q[1]}${q[0]}`;
             } else if (comp.model === '74279') {
-                // Quad S-R Bistable Latch (Active-HIGH S/R for intuitive bench operation)
-                const pairs = [
-                    { s: P(1, 0), r: P(2, 0), qPin: 4, qbPin: 3, idx: 0 },
-                    { s: P(5, 0), r: P(6, 0), qPin: 7, qbPin: null, idx: 1 },
-                    { s: P(9, 0), r: P(10, 0), qPin: 11, qbPin: 12, idx: 2 },
-                    { s: P(13, 0), r: P(14, 0), qPin: 15, qbPin: null, idx: 3 }
+                // Authentic TI SN74LS279AN Quad Active-Low S'-R' Latch (Latches 1 & 3 have dual S1'/S2')
+                // 1: R'=1, S1'=2, S2'=3 -> Q=4; 2: R'=5, S'=6 -> Q=7; 3: R'=10, S1'=11, S2'=12 -> Q=9; 4: R'=14, S'=15 -> Q=13
+                const latches = [
+                    { rN: P(1, 1), sN: (P(2, 1) === 0 || P(3, 1) === 0) ? 0 : 1, qPin: 4, idx: 0 },
+                    { rN: P(5, 1), sN: P(6, 1), qPin: 7, idx: 1 },
+                    { rN: P(10, 1), sN: (P(11, 1) === 0 || P(12, 1) === 0) ? 0 : 1, qPin: 9, idx: 2 },
+                    { rN: P(14, 1), sN: P(15, 1), qPin: 13, idx: 3 }
                 ];
                 const q = [...(st.q || [0, 0, 0, 0])];
-                const qb = [...(st.qBar || [1, 1, 1, 1])];
-                for (const p of pairs) {
-                    if (p.s === 1 && p.r === 0) { q[p.idx] = 1; qb[p.idx] = 0; }
-                    else if (p.s === 0 && p.r === 1) { q[p.idx] = 0; qb[p.idx] = 1; }
-                    else if (p.s === 1 && p.r === 1) { q[p.idx] = 0; qb[p.idx] = 0; }
-                    outPins.set(p.qPin, q[p.idx]);
-                    if (p.qbPin) outPins.set(p.qbPin, qb[p.idx]);
+                for (const l of latches) {
+                    if (l.sN === 0 && l.rN === 1) q[l.idx] = 1;
+                    else if (l.sN === 1 && l.rN === 0) q[l.idx] = 0;
+                    else if (l.sN === 0 && l.rN === 0) q[l.idx] = 1; // TI SN74LS279A: S'=R'=L forces Q=H
+                    outPins.set(l.qPin, q[l.idx]);
                 }
-                if (isCommit) { st.q = q; st.qBar = qb; }
-                summary = `SR=${q[3]}${q[2]}${q[1]}${q[0]}`;
+                if (isCommit) { st.q = q; st.qBar = q.map(b => (b ? 0 : 1)); }
+                summary = `Q=${q[3]}${q[2]}${q[1]}${q[0]}`;
             } else if (comp.model === '74283') {
                 // 4-Bit Binary Full Adder with Fast Carry
                 const a = (P(12, 0) << 3) | (P(14, 0) << 2) | (P(3, 0) << 1) | P(5, 0);
@@ -1612,14 +1846,18 @@
                     summary = `SEL=${sel ? 'B' : 'A'} Y=${y4}${y3}${y2}${y1}`;
                 }
             } else if (comp.model === '74148') {
-                // 8-to-3 Priority Encoder (inputs 0..7 on pins 10,11,12,13,1,2,3,4; Pin 5 = EI'; outputs A0=9, A1=7, A2=6, GS=14, EO=15)
-                const rawPins = [10, 11, 12, 13, 1, 2, 3, 4].map(p => getPin(`${comp.id}:${p}`));
-                const eiRaw = getPin(`${comp.id}:5`);
-                const activeLowMode = (eiRaw === 0) && rawPins.some(v => v === 0) && !rawPins.some(v => v === 1);
-                if (activeLowMode) {
+                // Authentic TI SN74LS148N 8-to-3 Active-Low Priority Encoder (Logisim-evolution Ttl74148)
+                // Inputs I0'..I7' on pins 10,11,12,13,1,2,3,4; Pin 5 = EI'; Outputs A0'=9, A1'=7, A2'=6, GS'=14, EO'=15
+                const eiN = P(5, 0);
+                if (eiN === 1) {
+                    outPins.set(9, 1); outPins.set(7, 1); outPins.set(6, 1);
+                    outPins.set(14, 1); outPins.set(15, 1);
+                    summary = 'DISABLED (EI\'=1)';
+                } else {
+                    const inPins = [10, 11, 12, 13, 1, 2, 3, 4];
                     let pri = -1;
                     for (let i = 7; i >= 0; i--) {
-                        if (rawPins[i] === 0) { pri = i; break; }
+                        if (P(inPins[i], 1) === 0) { pri = i; break; }
                     }
                     const valid = pri >= 0;
                     const code = valid ? pri : 0;
@@ -1628,44 +1866,31 @@
                     outPins.set(6, valid ? (((code >> 2) & 1) ^ 1) : 1);
                     outPins.set(14, valid ? 0 : 1);
                     outPins.set(15, valid ? 1 : 0);
-                    summary = valid ? `PRI=I${pri}' (${code})` : 'IDLE';
-                } else {
-                    const d = [P(10, 0), P(11, 0), P(12, 0), P(13, 0), P(1, 0), P(2, 0), P(3, 0), P(4, 0)];
-                    let pri = -1;
-                    for (let i = 7; i >= 0; i--) {
-                        if (d[i] === 1) { pri = i; break; }
-                    }
-                    const valid = pri >= 0 ? 1 : 0;
-                    const code = pri >= 0 ? pri : 0;
-                    outPins.set(9, (code >> 0) & 1);
-                    outPins.set(7, (code >> 1) & 1);
-                    outPins.set(6, (code >> 2) & 1);
-                    outPins.set(14, valid);
-                    outPins.set(15, valid ? 0 : 1);
-                    summary = valid ? `PRI=D${pri} (${code})` : 'IDLE';
+                    summary = valid ? `PRI=I${pri}' (${code})` : 'IDLE (EO\'=0)';
                 }
             } else if (comp.model === '7493') {
-                // 4-Bit Binary Ripple Counter (Pin 1 = CLK, Pins 2 & 3 = Reset R0(1)&R0(2); QA=12, QB=9, QC=8, QD=11)
-                const clk = P(1, 0);
-                const r1 = P(2, 0), r2 = P(3, 0);
-                let cnt = st.count || 0;
-                if (r1 === 1 && r2 === 1) {
-                    cnt = 0;
+                // Authentic TI SN74LS93N 4-Bit Binary Ripple Counter (Logisim-evolution Ttl7493)
+                // Split ÷2 (Pin 14=CKA -> Pin 12=QA) & ÷8 (Pin 1=CKB -> Pin 9=QB, Pin 8=QC, Pin 11=QD); Reset: R01=2 & R02=3
+                const cka = P(14, 0), ckb = P(1, 0);
+                const r0 = P(2, 0) === 1 && P(3, 0) === 1;
+                let qa = st.qa93 ? 1 : 0;
+                let mod8 = (st.mod8_93 || 0) & 0x07;
+                if (r0) {
+                    qa = 0; mod8 = 0;
                 } else if (isCommit) {
-                    if (st.prevClk93 === undefined) {
-                        st.prevClk93 = clk;
-                    } else if (st.prevClk93 === 1 && clk === 0) {
-                        cnt = (cnt + 1) & 0x0F;
-                    }
+                    if (st.prevCka93 === 1 && cka === 0) qa = qa ? 0 : 1;
+                    if (st.prevCkb93 === 1 && ckb === 0) mod8 = (mod8 + 1) & 0x07;
                 }
                 if (isCommit) {
-                    st.count = cnt;
-                    st.prevClk93 = clk;
+                    st.qa93 = qa; st.mod8_93 = mod8;
+                    st.prevCka93 = cka; st.prevCkb93 = ckb;
+                    st.count = (mod8 << 1) | qa;
                 }
-                outPins.set(12, (cnt >> 0) & 1);
-                outPins.set(9, (cnt >> 1) & 1);
-                outPins.set(8, (cnt >> 2) & 1);
-                outPins.set(11, (cnt >> 3) & 1);
+                const cnt = (mod8 << 1) | qa;
+                outPins.set(12, qa);
+                outPins.set(9, (mod8 >> 0) & 1);
+                outPins.set(8, (mod8 >> 1) & 1);
+                outPins.set(11, (mod8 >> 2) & 1);
                 summary = `CNT=${cnt} (0x${cnt.toString(16).toUpperCase()})`;
             } else if (comp.model === '7476') {
                 // Dual Negative-Edge J-K Flip-Flop w/ Async Preset' & Clear'
@@ -1762,7 +1987,12 @@
                 summary = `CNT=${cnt} (0x${cnt.toString(16).toUpperCase()})${rco ? ' RCO' : ''}`;
             } else if (comp.model === '74164') {
                 // 8-Bit SIPO Shift Register (Pin 1 = DSA, Pin 2 = DSB, Pin 8 = CLK, Pin 9 = CLR')
-                const dsa = P(1, 0), dsb = P(2, 1), clk = P(8, 0), clr = P(9, 1);
+                // TTL AND-gated serial inputs: if only one of DSA/DSB is wired, the unconnected one floats HIGH (1)
+                const rawA = getPin(`${comp.id}:1`);
+                const rawB = getPin(`${comp.id}:2`);
+                const dsa = (rawA === 0 || rawA === 1) ? rawA : ((rawB === 0 || rawB === 1) ? 1 : 0);
+                const dsb = (rawB === 0 || rawB === 1) ? rawB : ((rawA === 0 || rawA === 1) ? 1 : 0);
+                const clk = P(8, 0), clr = P(9, 1);
                 let bits = st.shiftReg || 0;
                 if (clr === 0) {
                     bits = 0;
@@ -1825,26 +2055,146 @@
                 const sym = gt && !lt ? '>' : lt && !gt ? '<' : '=';
                 summary = `A(${a}) ${sym} B(${b})`;
             } else if (comp.model === 'NE555') {
-                // NE555P 8-Pin Timer IC (2=TRIG', 3=OUT, 4=RST', 6=THRS, 7=DIS)
+                // NE555P 8-Pin Timer IC (2=TRIG', 3=OUT, 4=RST', 6=THRS, 7=DIS open-collector)
                 const trig = P(2, 1), rst = P(4, 1), thrs = P(6, 0);
-                const k2 = `${comp.id}:2`, k6 = `${comp.id}:6`;
-                const w2 = wireConnectedPins.has(k2);
-                const w6 = wireConnectedPins.has(k6);
-                const astableTie = (!w2 && !w6) || (w2 && w6 && pinToNet.get(k2) === pinToNet.get(k6));
-                let out = st.q555 ? 1 : 0;
+                const rc = analyzeNE555RC(comp);
+                st.mode555 = rc.mode;
+                st.rcInfo555 = rc;
+
+                let out = st.q555 === undefined ? (rc.mode === 'RC_MONOSTABLE' ? 0 : 0) : (st.q555 ? 1 : 0);
+                if (st.vc555 === undefined || !Number.isFinite(st.vc555)) {
+                    st.vc555 = rc.capToVcc ? 5.0 : 0.0;
+                }
+                let vc = st.vc555;
+
                 if (rst === 0) {
                     out = 0;
-                } else if (!astableTie) {
+                    if (isCommit) {
+                        st.q555 = 0;
+                        if (rc.capF > 0) st.vc555 = rc.capToVcc ? 5.0 : 0.0;
+                    }
+                } else if (rc.mode === 'RC_ASTABLE') {
+                    // Preserve explicit state on static dt=0 evaluations (and clicks); advance analytical exponential RC when dt > 0!
+                    if (isCommit && dt > 0 && !ne555Stepped.has(comp.id)) {
+                        ne555Stepped.add(comp.id);
+                        const period = Math.max(1e-9, rc.tHigh + rc.tLow);
+                        const startOut = out;
+                        let rem = dt;
+                        // For high-frequency RC (period < dt), modulo-advance in O(1)
+                        if (rem > 2 * period) {
+                            rem = rem % period;
+                        }
+                        let guard = 0;
+                        while (rem > 1e-9 && guard++ < 32) {
+                            if (out === 1) {
+                                const tau = rc.chg.rTh * rc.capF;
+                                const vTarget = rc.chg.vTh;
+                                if (vc >= rc.vHi - 1e-5) {
+                                    vc = rc.vHi; out = 0;
+                                } else if (vTarget > rc.vHi + 1e-4) {
+                                    const tHit = -tau * Math.log((vTarget - rc.vHi) / Math.max(1e-9, vTarget - vc));
+                                    if (rem >= tHit) {
+                                        rem -= tHit; vc = rc.vHi; out = 0;
+                                    } else {
+                                        vc = vTarget - (vTarget - vc) * Math.exp(-rem / tau);
+                                        rem = 0;
+                                    }
+                                } else {
+                                    vc = vTarget - (vTarget - vc) * Math.exp(-rem / tau);
+                                    rem = 0;
+                                }
+                            } else {
+                                const tau = rc.dis.rTh * rc.capF;
+                                const vTarget = rc.dis.vTh;
+                                if (vc <= rc.vLo + 1e-5) {
+                                    vc = rc.vLo; out = 1;
+                                } else if (vTarget < rc.vLo - 1e-4) {
+                                    const tHit = -tau * Math.log((rc.vLo - vTarget) / Math.max(1e-9, vc - vTarget));
+                                    if (rem >= tHit) {
+                                        rem -= tHit; vc = rc.vLo; out = 1;
+                                    } else {
+                                        vc = vTarget + (vc - vTarget) * Math.exp(-rem / tau);
+                                        rem = 0;
+                                    }
+                                } else {
+                                    vc = vTarget + (vc - vTarget) * Math.exp(-rem / tau);
+                                    rem = 0;
+                                }
+                            }
+                        }
+                        // Prevent Nyquist aliasing freeze when frequency > 1/dt (multiple real cycles elapsed in dt)
+                        if (period < dt && out === startOut) {
+                            out = startOut ? 0 : 1;
+                            vc = out ? rc.vLo : rc.vHi;
+                        }
+                        st.q555 = out;
+                        st.vc555 = vc;
+                    } else if (isCommit) {
+                        st.q555 = out;
+                    }
+                } else if (rc.mode === 'RC_MONOSTABLE') {
+                    // Monostable One-Shot: TRIG'=0 sets OUT=1; capacitor charges 0 -> 2/3 VCC in T = 1.1*R*C, then auto-resets!
                     if (trig === 0) {
                         out = 1;
-                    } else if (thrs === 1) {
-                        out = 0;
                     }
+                    if (isCommit && dt > 0 && !ne555Stepped.has(comp.id)) {
+                        ne555Stepped.add(comp.id);
+                        if (out === 1) {
+                            const tau = rc.chg.rTh * rc.capF;
+                            const vTarget = rc.chg.vTh;
+                            vc = vTarget - (vTarget - vc) * Math.exp(-dt / Math.max(1e-9, tau));
+                            if (vc >= rc.vHi) {
+                                vc = rc.vHi;
+                                if (trig !== 0) {
+                                    out = 0;
+                                }
+                            }
+                        } else {
+                            const rDis = Number.isFinite(rc.dis.rTh) ? rc.dis.rTh : 15;
+                            const vDis = rc.dis.vTh !== null ? rc.dis.vTh : 0;
+                            const tau = rDis * rc.capF;
+                            vc = vDis + (vc - vDis) * Math.exp(-dt / Math.max(1e-9, tau));
+                        }
+                        st.q555 = out;
+                        st.vc555 = vc;
+                    } else if (isCommit) {
+                        st.q555 = out;
+                    }
+                } else if (rc.mode === 'DIGITAL_ASTABLE') {
+                    if (isCommit) st.q555 = out;
+                } else if (rc.mode === 'RC_CTRL_SHORT') {
+                    // Pin 5 (CTRL) shorted straight to GND collapses threshold to 0V -> clamps OUT=0!
+                    out = 0;
+                    if (isCommit) st.q555 = 0;
+                } else if (rc.mode === 'RC_INCOMPLETE') {
+                    // Capacitor wired without complete charge/discharge path
+                    if (trig === 0) out = 1;
+                    if (isCommit) st.q555 = out;
+                } else {
+                    // Pure Bistable / Comparator SR mode
+                    if (trig === 0) out = 1;
+                    else if (thrs === 1) out = 0;
+                    if (isCommit) st.q555 = out;
                 }
-                if (isCommit) st.q555 = out;
+
                 outPins.set(3, out);
-                outPins.set(7, out);
-                summary = rst === 0 ? 'RESET (0)' : astableTie ? `ASTABLE (${out ? 'HI' : 'LO'})` : `OUT=${out ? 'HIGH' : 'LOW'}`;
+                outPins.set(7, out); // Pin 7 is marked openCollectorPins:[7]: 0=strong sink to GND, 1=High-Z release!
+                if (rst === 0) {
+                    summary = 'RESET (0)';
+                } else if (rc.mode === 'RC_ASTABLE') {
+                    summary = `RC ${formatFreqShort(rc.freqHz)} · ${Math.round(rc.dutyPct)}% · Vc=${(st.vc555 || 0).toFixed(1)}V`;
+                } else if (rc.mode === 'RC_MONOSTABLE') {
+                    const tMs = rc.monoT >= 1 ? `${rc.monoT.toFixed(2)}s` : `${(rc.monoT * 1000).toFixed(0)}ms`;
+                    summary = `MONO T=${tMs} · ${out ? 'PULSE' : 'IDLE'} · Vc=${(st.vc555 || 0).toFixed(1)}V`;
+                } else if (rc.mode === 'RC_CTRL_SHORT') {
+                    summary = 'CTRL→GND (REMOVE!)';
+                } else if (rc.mode === 'RC_INCOMPLETE') {
+                    summary = 'CHECK R1/R2/C WIRING';
+                } else if (rc.mode === 'DIGITAL_ASTABLE') {
+                    summary = `ASTABLE (${out ? 'HI' : 'LO'})`;
+                } else {
+                    summary = `OUT=${out ? 'HIGH' : 'LOW'}`;
+                }
             } else if (comp.model === '74595') {
                 // SN74HC595N 8-Bit Shift Register + Output Storage Latch
                 // 14=SER, 11=SRCLK, 12=RCLK, 10=SRCLR', 13=OE', 15,1..7=QA..QH, 9=QH'
@@ -1893,9 +2243,10 @@
                 outPins.set(15, q[0]); outPins.set(14, q[1]); outPins.set(13, q[2]); outPins.set(12, q[3]);
                 summary = `${mode} [${q.join('')}]`;
             } else if (comp.model === '74165') {
-                // SN74LS165N 8-Bit PISO Shift Register
+                // SN74LS165N 8-Bit PISO Shift Register (authentic OR-gated CLK | CLK_INH)
                 // 1=SH/LD', 2=CLK, 15=INH, 10=SER, 11..14=A..D, 3..6=E..H, 9=QH, 7=QH'
                 const shLd = P(1, 1), clk = P(2, 0), inh = P(15, 0), ser = P(10, 0);
+                const effClk = (clk === 1 || inh === 1) ? 1 : 0;
                 let bits = (st.bits165 || 0) & 0xFF;
                 if (shLd === 0) {
                     const dPins = [11, 12, 13, 14, 3, 4, 5, 6];
@@ -1903,10 +2254,10 @@
                     for (let i = 0; i < 8; i++) {
                         if (P(dPins[i], 0)) bits |= (1 << i);
                     }
-                } else if (isCommit && inh === 0 && st.prevClk165 === 0 && clk === 1) {
+                } else if (isCommit && st.prevClk165 === 0 && effClk === 1) {
                     bits = ((bits << 1) | ser) & 0xFF;
                 }
-                if (isCommit) { st.bits165 = bits; st.prevClk165 = clk; }
+                if (isCommit) { st.bits165 = bits; st.prevClk165 = effClk; }
                 const qh = (bits >> 7) & 1;
                 outPins.set(9, qh);
                 outPins.set(7, qh ? 0 : 1);
@@ -2045,8 +2396,13 @@
                 return { hasStrong1, hasStrong0, hasWeak1, hasWeak0 };
             });
 
-            // If an open series switch has +5V (strong 1) on one side and no strong driver on the other,
-            // provide a weak logic-0 pull-down on the load side for IC logic inputs (not a true ground sink).
+            // Open series switches/pushbuttons:
+            // - +5V on one side -> weak logic-0 pull-down on load side (not a true ground sink)
+            // - GND on one side -> weak logic-1 pull-up on IC-input load side (supports active-low buttons without powering lamps/ICs!)
+            const isGroundReturnLoadNet = nid => nets[nid].pins.some(pk => {
+                const p = pins.get(pk);
+                return p && (p.role === 'gnd' || p.pin === 'cathode' || p.pin === 'neg');
+            });
             for (const sw of openSeriesSwitches) {
                 const netA = pinToNet.get(sw.inKey);
                 const netB = pinToNet.get(sw.outKey);
@@ -2057,6 +2413,10 @@
                     stB.hasWeak0 = true;
                 } else if (stB.hasStrong1 && !stA.hasStrong1 && !stA.hasStrong0) {
                     stA.hasWeak0 = true;
+                } else if (stA.hasStrong0 && !stB.hasStrong1 && !stB.hasStrong0 && !isGroundReturnLoadNet(netB)) {
+                    stB.hasWeak1 = true;
+                } else if (stB.hasStrong0 && !stA.hasStrong1 && !stA.hasStrong0 && !isGroundReturnLoadNet(netA)) {
+                    stA.hasWeak1 = true;
                 }
             }
 
@@ -2166,9 +2526,30 @@
             return nets[netIdx].value;
         }
 
+        // Seed previous settled gate outputs (Logisim-evolution CircuitState persistence)
+        // so gate-level SR/D latches built from 7400 NAND or 7402 NOR hold memory across clicks!
+        for (const comp of doc.components) {
+            if (comp.kind !== 'ic' || !comp._gateOut) continue;
+            const spec = IC_CATALOG[comp.model];
+            if (!spec || spec.msi || !Array.isArray(spec.gates)) continue;
+            for (const g of spec.gates) {
+                const prevVal = comp._gateOut[g.id];
+                if (prevVal === 0 || prevVal === 1) {
+                    setICDriver(`${comp.id}:${g.output}`, prevVal, isPinOpenCollector(spec, g.output));
+                }
+            }
+        }
+
         resolveNets();
 
-        function runCombinationalSettle(maxIter = 32) {
+        const SEQ_MSI_MODELS = new Set([
+            '7473', '7474', '7475', '7476', '7490', '7492', '7493', '74107', '74109', '74112',
+            '74121', '74123', '74160', '74161', '74162', '74163', '74164', '74165', '74166',
+            '74173', '74174', '74175', '74190', '74191', '74192', '74193', '74194', '74195',
+            '74273', '74279', '74373', '74374', '74595', '4017', 'NE555'
+        ]);
+
+        function runCombinationalSettle(maxIter = 256, combOnly = false) {
             for (let iter = 0; iter < maxIter; iter++) {
                 let changed = false;
 
@@ -2176,6 +2557,7 @@
                     if (comp.kind !== 'ic') continue;
                     const spec = IC_CATALOG[comp.model];
                     if (!spec) continue;
+                    if (combOnly && spec.msi && SEQ_MSI_MODELS.has(comp.model)) continue;
 
                     const vccPinKey = `${comp.id}:${spec.vccPin}`;
                     const gndPinKey = `${comp.id}:${spec.gndPin}`;
@@ -2225,6 +2607,7 @@
                     }
 
                     const gateResults = new Map();
+                    if (!powered && comp._gateOut) comp._gateOut = {};
                     for (const g of spec.gates) {
                         const outKey = `${comp.id}:${g.output}`;
                         if (!powered) {
@@ -2254,13 +2637,13 @@
             }
         }
 
-        // Phase A: Pre-edge combinational & latch settle
-        runCombinationalSettle(32);
+        // Phase A: Pre-edge combinational & latch settle (supports deep 200+ gate chains)
+        runCombinationalSettle(256);
 
-        // Phase B: Synchronous master-slave edge sample & commit (with up to 4 ripple-clock cascade passes;
+        // Phase B: Synchronous master-slave edge sample & commit (up to 16 ripple-clock cascade passes;
         // synchronous FFs sharing a clock never shoot-through because prevClk already updated on pass 0,
-        // while asynchronous ripple cascades like 7476 Q1 -> 2CLK propagate immediately like real silicon!)
-        for (let ripplePass = 0; ripplePass < 4; ripplePass++) {
+        // while deep asynchronous ripple cascades like 12-bit/16-bit counters propagate on the exact same tick!)
+        for (let ripplePass = 0; ripplePass < 16; ripplePass++) {
             const preEdgeNetValues = nets.map(n => n.value);
             const getPreEdgePinValue = pinKey => {
                 const netIdx = pinToNet.get(pinKey);
@@ -2291,7 +2674,24 @@
 
             if (!edgeChanged) break;
             resolveNets();
-            runCombinationalSettle(16);
+            runCombinationalSettle(32, true);
+        }
+
+        // Persist settled basic-gate outputs for cross-coupled latch memory on subsequent ticks
+        for (const comp of doc.components) {
+            if (comp.kind !== 'ic') continue;
+            const spec = IC_CATALOG[comp.model];
+            const st = icStates.get(comp.id);
+            if (!spec || spec.msi || !st) continue;
+            if (!st.powered) {
+                comp._gateOut = {};
+                continue;
+            }
+            const nextMap = {};
+            for (const [gid, gr] of st.gates.entries()) {
+                if (gr.outVal === 0 || gr.outVal === 1) nextMap[gid] = gr.outVal;
+            }
+            comp._gateOut = nextMap;
         }
 
         // Evaluate lamps, 7-seg displays, logic probes, 8-bit LED bars, buzzers, and traffic LED stacks
@@ -3476,8 +3876,9 @@
 
                 doc.components.push(clk, swClr, ic93, seg, lampMsb, gndMsb);
 
-                // Clock -> CLK (Pin 1)
-                connectICWire(doc, 'clk1:out', 'ic7493:1');
+                // Clock -> CKA (Pin 14), and ripple QA (Pin 12) -> CKB (Pin 1) for authentic 4-bit mod-16 counting!
+                connectICWire(doc, 'clk1:out', 'ic7493:14');
+                connectICWire(doc, 'ic7493:12', 'ic7493:1');
                 // Master Reset switch -> R0(1) Pin 2 and R0(2) Pin 3
                 connectICWire(doc, 'swClr:out', 'ic7493:2');
                 connectICWire(doc, 'swClr:out', 'ic7493:3');
@@ -6390,7 +6791,8 @@
 
         function recompute(opts = {}) {
             const signalOnly = Boolean(opts && opts.signalOnly);
-            evalData = evaluateICBench(currentDoc);
+            const dt = Number(opts && opts.dt) || 0;
+            evalData = evaluateICBench(currentDoc, dt > 0 ? { dt } : undefined);
             if (!signalOnly) {
                 $('icUndoBtn').disabled = undoStack.length === 0;
                 $('icRedoBtn').disabled = redoStack.length === 0;
@@ -6936,7 +7338,8 @@
                 const gndPin = spec.gndPin || 7;
                 const pinCount = spec.pinCount || 14;
                 $('icInspectorTitle').textContent = `IC ${spec.model} (${spec.partNumber} · ${pinCount}-Pin DIP)`;
-                $('icInspectorMeta').textContent = `${spec.description} · Pin ${vccPin} = VCC (+5V), Pin ${gndPin} = GND (0V) · Icc ≈ ${spec.iccMa || 8} mA, tpd ≈ ${spec.tpdNs || 10} ns.`;
+                const live555 = (comp.model === 'NE555' && st?.powered && st.msiSummary) ? ` · Live: ${st.msiSummary}` : '';
+                $('icInspectorMeta').textContent = `${spec.description} · Pin ${vccPin} = VCC (+5V), Pin ${gndPin} = GND (0V) · Icc ≈ ${spec.iccMa || 8} mA, tpd ≈ ${spec.tpdNs || 10} ns${live555}.`;
 
                 const badge = $('icPowerBadge');
                 if (st?.reversePower) {
@@ -8046,11 +8449,13 @@
                 if (c.kind !== 'ic' || c.model !== 'NE555') return false;
                 if (evalData && !evalData.icStates?.get(c.id)?.powered) return false;
                 if (evalData && evalData.pinValues?.get(`${c.id}:4`) === 0) return false; // RST' held LOW
+                // RC-wired NE555 timers (with capacitor + resistor) run on their true real-time RC physics loop below!
+                const m = c.state?.mode555;
+                if (m === 'RC_ASTABLE' || m === 'RC_MONOSTABLE' || m === 'RC_INCOMPLETE' || m === 'RC_CTRL_SHORT' || m === 'BISTABLE') return false;
                 const k2 = `${c.id}:2`, k6 = `${c.id}:6`;
                 const w2 = currentDoc.wires.some(w => w.from === k2 || w.to === k2);
                 const w6 = currentDoc.wires.some(w => w.from === k6 || w.to === k6);
-                if (!w2 && !w6) return true; // default astable mode
-                // Classic astable RC wiring ties Pin 2 (TRIG') and Pin 6 (THRS) onto the same net!
+                if (!w2 && !w6) return true; // default digital astable mode (presets)
                 if (w2 && w6 && evalData?.pinToNet && evalData.pinToNet.get(k2) === evalData.pinToNet.get(k6)) {
                     return true;
                 }
@@ -8066,6 +8471,30 @@
             }
             recompute({ signalOnly: true });
         }
+
+        // Smooth real-time RC physics loop (~30 Hz) for resistor+capacitor wired NE555 astable & monostable circuits!
+        let lastRc555Ts = performance.now();
+        setInterval(() => {
+            if (icMain.hidden || !clockRunning) {
+                lastRc555Ts = performance.now();
+                return;
+            }
+            if (dragState && dragState.moved) {
+                lastRc555Ts = performance.now();
+                return;
+            }
+            const now = performance.now();
+            const dtSec = Math.min(0.06, Math.max(0.005, (now - lastRc555Ts) / 1000));
+            lastRc555Ts = now;
+            const hasRc555 = currentDoc.components.some(c => {
+                if (c.kind !== 'ic' || c.model !== 'NE555') return false;
+                if (evalData && !evalData.icStates?.get(c.id)?.powered) return false;
+                const m = c.state?.mode555;
+                return m === 'RC_ASTABLE' || m === 'RC_MONOSTABLE';
+            });
+            if (!hasRc555) return;
+            recompute({ signalOnly: true, dt: dtSec });
+        }, 33);
 
         function restartClockInterval() {
             if (clockTimerId) {
@@ -8096,11 +8525,16 @@
             for (const clk of clocks) {
                 clk.value = clk.value ? 0 : 1;
             }
+            let anyRc = false;
             for (const t of timers555) {
                 if (!t.state) t.state = {};
-                t.state.q555 = t.state.q555 ? 0 : 1;
+                if (t.state.mode555 === 'RC_ASTABLE' || t.state.mode555 === 'RC_MONOSTABLE') {
+                    anyRc = true;
+                } else {
+                    t.state.q555 = t.state.q555 ? 0 : 1;
+                }
             }
-            recompute({ signalOnly: true });
+            recompute({ signalOnly: true, dt: anyRc ? 0.05 : 0 });
         });
         const clkFreqEl = $('icClkFreqSelect');
         if (clkFreqEl) {

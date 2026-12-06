@@ -2137,10 +2137,38 @@
         for (const clk of clocks) {
             if (!force && clk.running === false) continue;
             if (clk.type === 'TIMER555') {
-                // Only auto-oscillate in astable mode when TRIG' & THRS are not externally driven and RST' is not held LOW
-                const driven = current.wires.some(w => w.to?.nodeId === clk.id && (w.to.pin === 'in0' || w.to.pin === 'in1'));
-                const rstHeldLow = evaluation?.nodes?.get(clk.id)?.inputValues?.[2] === 0;
-                if ((driven || rstHeldLow) && !force) continue;
+                const wTrig = current.wires.find(w => w.to?.nodeId === clk.id && w.to.pin === 'in0');
+                const wThrs = current.wires.find(w => w.to?.nodeId === clk.id && w.to.pin === 'in1');
+                const nodeEval = evaluation?.nodes?.get(clk.id);
+                const trigLow = nodeEval?.inputValues?.[0] === 0;
+                const rstHeldLow = nodeEval?.inputValues?.[2] === 0;
+                if (rstHeldLow) {
+                    clk._monoStartMs = 0;
+                    continue;
+                }
+                const tiedTogether = Boolean(wTrig && wThrs && wTrig.from?.nodeId === wThrs.from?.nodeId && wTrig.from?.pin === wThrs.from?.pin);
+                const selfFeedback = Boolean((wTrig && wTrig.from?.nodeId === clk.id) || (wThrs && wThrs.from?.nodeId === clk.id));
+                const isMonostable = Boolean(wTrig && !wThrs && !selfFeedback);
+                const isBistable = Boolean((wTrig || wThrs) && !tiedTogether && !selfFeedback && !isMonostable);
+
+                if (isMonostable) {
+                    const pulseMs = 1000 / Math.max(0.25, Math.min(8, Number(clk.hz) || 1));
+                    if (clk.state?.q === 1) {
+                        if (trigLow) {
+                            clk._monoStartMs = now;
+                        } else if (!clk._monoStartMs) {
+                            clk._monoStartMs = now;
+                        } else if (force || (now - clk._monoStartMs) >= pulseMs) {
+                            clk._monoStartMs = 0;
+                            clk.state = { ...(clk.state || {}), q: 0, mode: 'MONO', ticks: (clk.state?.ticks || 0) + 1 };
+                            changed = true;
+                        }
+                    } else {
+                        clk._monoStartMs = 0;
+                    }
+                    continue;
+                }
+                if (isBistable && !force) continue;
             }
             const hz = Math.max(0.25, Math.min(8, Number(clk.hz) || 1));
             const halfPeriodMs = 500 / hz;

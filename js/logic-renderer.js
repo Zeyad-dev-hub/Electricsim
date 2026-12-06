@@ -889,21 +889,65 @@
                 ctx.fillText(outp.label, bodyW - 5, outp.y + 0.5);
             }
 
-            // Clean Textbook Block Title (no colored bar, cleanly fitted inside slim vertical body)
+            // Pre-draw live MUX/DEMUX internal routing curve behind the centered block title so text stays crisp
+            if (!this.bw && isMux && valid && evalNode?.inputValues) {
+                const iv = evalNode.inputValues;
+                const selIdx = gate.type === 'MUX2'
+                    ? (iv[2] === 1 ? 1 : 0)
+                    : ((iv[4] === 1 ? 2 : 0) + (iv[5] === 1 ? 1 : 0));
+                const selPin = spec.inputs[selIdx];
+                if (selPin) {
+                    const outHigh = pinLives.out === 1;
+                    ctx.save();
+                    ctx.globalAlpha *= 0.45;
+                    ctx.strokeStyle = outHigh ? COLORS.wire1 : COLORS.muted;
+                    ctx.lineWidth = 1.5;
+                    ctx.setLineDash([4, 3]);
+                    ctx.beginPath();
+                    ctx.moveTo(-bodyW + 17, selPin.y);
+                    ctx.bezierCurveTo(-2, selPin.y, 4, 0, bodyW - 13, 0);
+                    ctx.stroke();
+                    ctx.restore();
+                }
+            } else if (!this.bw && isDemux && valid && evalNode?.inputValues) {
+                const iv = evalNode.inputValues;
+                const selIdx = (iv[1] === 1 ? 2 : 0) + (iv[2] === 1 ? 1 : 0);
+                const targetOut = spec.outputs[selIdx];
+                if (targetOut) {
+                    const outHigh = pinLives[targetOut.pin] === 1;
+                    ctx.save();
+                    ctx.globalAlpha *= 0.45;
+                    ctx.strokeStyle = outHigh ? COLORS.wire1 : COLORS.muted;
+                    ctx.lineWidth = 1.5;
+                    ctx.setLineDash([4, 3]);
+                    ctx.beginPath();
+                    ctx.moveTo(-bodyW + 13, 0);
+                    ctx.bezierCurveTo(-4, 0, 2, targetOut.y, bodyW - 17, targetOut.y);
+                    ctx.stroke();
+                    ctx.restore();
+                }
+            }
+
+            // Clean Textbook Block Title (dead-center on MUX/DEMUX/ENC/DEC, top-centered on blocks with interior diagrams)
             ctx.fillStyle = this.bw ? '#000000' : COLORS.titleText;
             ctx.font = '800 9.5px "JetBrains Mono", Inter, sans-serif';
             ctx.textAlign = 'center';
             ctx.textBaseline = 'middle';
             if (isMux) {
-                ctx.fillText('MUX', 2, -halfHRight + 10);
+                ctx.fillText('MUX', 0, -6);
                 ctx.font = '700 8px "JetBrains Mono", monospace';
                 ctx.fillStyle = this.bw ? '#000000' : COLORS.muted;
-                ctx.fillText(gate.type === 'MUX2' ? '2:1' : '4:1', 2, -halfHRight + 21);
+                ctx.fillText(gate.type === 'MUX2' ? '2:1' : '4:1', 0, 6);
             } else if (isDemux) {
-                ctx.fillText('DEMUX', -2, -halfHLeft + 10);
+                ctx.fillText('DEMUX', 0, -6);
                 ctx.font = '700 8px "JetBrains Mono", monospace';
                 ctx.fillStyle = this.bw ? '#000000' : COLORS.muted;
-                ctx.fillText('1:4', -2, -halfHLeft + 21);
+                ctx.fillText('1:4', 0, 6);
+            } else if (gate.type === 'ENC42' || gate.type === 'DEC24') {
+                ctx.fillText(gate.type === 'ENC42' ? 'ENC' : 'DEC', 0, -6);
+                ctx.font = '700 8px "JetBrains Mono", monospace';
+                ctx.fillStyle = this.bw ? '#000000' : COLORS.muted;
+                ctx.fillText(gate.type === 'ENC42' ? '4:2' : '2:4', 0, 6);
             } else {
                 ctx.fillText(spec.label, 0, -bodyH + 11);
             }
@@ -936,7 +980,7 @@
                     ctx.fillStyle = isHi ? COLORS.wire1 : COLORS.muted;
                     ctx.font = '700 7.5px "JetBrains Mono", monospace';
                     ctx.textAlign = 'center';
-                    ctx.fillText(`${hz}Hz · ${gate.running === false ? 'HOLD' : (isHi ? 'HI' : 'LO')}`, -4, bodyH - 8);
+                    ctx.fillText(`${hz}Hz · ${gate.running === false ? 'HOLD' : (isHi ? 'HI' : 'LO')}`, 0, bodyH - 9);
                 }
             } else if (gate.type === 'TIMER555') {
                 const isHi = this.bw ? false : Boolean(st?.q);
@@ -1053,49 +1097,23 @@
                 ctx.fillStyle = COLORS.wire1;
                 ctx.font = '900 16px "JetBrains Mono", monospace';
                 ctx.textAlign = 'center';
-                ctx.fillText(sym, -6, 2);
+                ctx.fillText(sym, 0, 2);
             } else if (!this.bw && isMux && valid && evalNode?.inputValues) {
                 const iv = evalNode.inputValues;
                 const selIdx = gate.type === 'MUX2'
                     ? (iv[2] === 1 ? 1 : 0)
                     : ((iv[4] === 1 ? 2 : 0) + (iv[5] === 1 ? 1 : 0));
-                const selPin = spec.inputs[selIdx];
-                if (selPin) {
-                    const outHigh = pinLives.out === 1;
-                    ctx.save();
-                    ctx.strokeStyle = outHigh ? COLORS.wire1 : COLORS.muted;
-                    ctx.lineWidth = 1.5;
-                    ctx.setLineDash([4, 3]);
-                    ctx.beginPath();
-                    ctx.moveTo(-bodyW + 17, selPin.y);
-                    ctx.bezierCurveTo(-2, selPin.y, 4, 0, bodyW - 13, 0);
-                    ctx.stroke();
-                    ctx.restore();
-                }
                 ctx.fillStyle = COLORS.wire1;
                 ctx.font = '700 8px "JetBrains Mono", monospace';
                 ctx.textAlign = 'center';
-                ctx.fillText(`D${selIdx}→Y`, 2, halfHRight - 22);
+                ctx.fillText(`D${selIdx}→Y`, 0, halfHRight - 13);
             } else if (!this.bw && isDemux && valid && evalNode?.inputValues) {
                 const iv = evalNode.inputValues;
                 const selIdx = (iv[1] === 1 ? 2 : 0) + (iv[2] === 1 ? 1 : 0);
-                const targetOut = spec.outputs[selIdx];
-                if (targetOut) {
-                    const outHigh = pinLives[targetOut.pin] === 1;
-                    ctx.save();
-                    ctx.strokeStyle = outHigh ? COLORS.wire1 : COLORS.muted;
-                    ctx.lineWidth = 1.5;
-                    ctx.setLineDash([4, 3]);
-                    ctx.beginPath();
-                    ctx.moveTo(-bodyW + 13, 0);
-                    ctx.bezierCurveTo(-4, 0, 2, targetOut.y, bodyW - 17, targetOut.y);
-                    ctx.stroke();
-                    ctx.restore();
-                }
                 ctx.fillStyle = COLORS.wire1;
                 ctx.font = '700 8px "JetBrains Mono", monospace';
                 ctx.textAlign = 'center';
-                ctx.fillText(`D→Y${selIdx}`, -2, halfHLeft - 22);
+                ctx.fillText(`D→Y${selIdx}`, 0, halfHLeft - 13);
             }
 
             ctx.fillText = origBlockFillText;

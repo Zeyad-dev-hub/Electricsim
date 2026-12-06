@@ -1261,6 +1261,168 @@ check('1.32: Complete 77-IC 74xx Library in Electronics Lab — parity, DIP-14/1
     }
 });
 
+check('1.33: Electronics Lab Logisim-evolution TTL parity — 7400 SR-Latch memory, 7490->7448 same-tick settle, 7493 split CKA/CKB & zero-leakage open button', () => {
+    // 1) Cross-coupled 7400 NAND SR-Latch holds Q=1 across release to HOLD (1,1) in analog MNA Electronics Lab!
+    {
+        const doc = Lab.blankICDoc();
+        doc.autoPower = true;
+        const psu = Lab.createICComponent('psu', -450, 0, { id: 'psu1', voltage: 5.0, enabled: true });
+        const swS = Lab.createICComponent('switch', -240, -54, { id: 'swS', closed: false }); // 0 = Set active
+        const swR = Lab.createICComponent('switch', -240, 54, { id: 'swR', closed: true });   // 1 = Reset inactive
+        const u00 = Lab.createICComponent('7400', 40, 0, { id: 'u00' });
+        doc.components.push(psu, swS, swR, u00);
+        Lab.connectICWire(doc, 'swS:out', 'u00:1');
+        Lab.connectICWire(doc, 'u00:6', 'u00:2');
+        Lab.connectICWire(doc, 'u00:3', 'u00:4');
+        Lab.connectICWire(doc, 'swR:out', 'u00:5');
+        let ev = Lab.evaluateICBench(doc);
+        assert.equal(ev.pinValues.get('u00:3'), 1, 'Electronics Lab 7400 NAND SR-Latch Set -> Q=1');
+        assert.equal(ev.pinValues.get('u00:6'), 0, 'Electronics Lab 7400 NAND SR-Latch Set -> Q\'=0');
+        // Release to HOLD (1,1)
+        swS.closed = true;
+        ev = Lab.evaluateICBench(doc);
+        assert.equal(ev.pinValues.get('u00:3'), 1, 'Electronics Lab 7400 NAND SR-Latch HOLD retains Q=1');
+        assert.equal(ev.pinValues.get('u00:6'), 0, 'Electronics Lab 7400 NAND SR-Latch HOLD retains Q\'=0');
+    }
+
+    // 2) Same-tick counter -> combinational MSI decoder settle: 7490 (QA->CKB) -> 7448 BCD-to-7-Segment
+    {
+        const doc = Lab.blankICDoc();
+        doc.autoPower = true;
+        const clk = Lab.createICComponent('clock', -320, 0, { id: 'clk1', value: 1 });
+        const u90 = Lab.createICComponent('7490', -80, 0, { id: 'u90' });
+        const u48 = Lab.createICComponent('7448', 240, 0, { id: 'u48' });
+        doc.components.push(clk, u90, u48);
+        Lab.connectICWire(doc, 'clk1:out', 'u90:14'); // CKA
+        Lab.connectICWire(doc, 'u90:12', 'u90:1');    // QA -> CKB
+        // Wire 7490 BCD (QA=12, QB=9, QC=8, QD=11) -> 7448 (A=7, B=1, C=2, D=6)
+        Lab.connectICWire(doc, 'u90:12', 'u48:7');
+        Lab.connectICWire(doc, 'u90:9', 'u48:1');
+        Lab.connectICWire(doc, 'u90:8', 'u48:2');
+        Lab.connectICWire(doc, 'u90:11', 'u48:6');
+
+        // Initial count = 0 -> 7448 outputs '0' (a=13=1, b=12=1, c=11=1, d=10=1, e=9=1, f=15=1, g=14=0)
+        let ev = Lab.evaluateICBench(doc);
+        assert.equal(ev.pinValues.get('u48:13'), 1, '7448 seg a=1 for digit 0');
+        assert.equal(ev.pinValues.get('u48:14'), 0, '7448 seg g=0 for digit 0');
+
+        // Falling edge 1 -> count = 1 -> 7448 must IMMEDIATELY show '1' (a=0, b=1, c=1, d=0, g=0) on the SAME tick!
+        clk.value = 0;
+        ev = Lab.evaluateICBench(doc);
+        assert.equal(ev.pinValues.get('u90:12'), 1, '7490 QA=1 after 1st falling edge');
+        assert.equal(ev.pinValues.get('u48:13'), 0, '7448 seg a=0 for digit 1 on the exact same clock edge');
+        assert.equal(ev.pinValues.get('u48:12'), 1, '7448 seg b=1 for digit 1 on the exact same clock edge');
+        assert.equal(ev.pinValues.get('u48:11'), 1, '7448 seg c=1 for digit 1 on the exact same clock edge');
+
+        // Falling edge 2 -> count = 2 (QA toggles 1->0 rippling into CKB -> QB=1!) -> 7448 shows '2' (a=1, b=1, c=0, g=1)!
+        clk.value = 1; Lab.evaluateICBench(doc);
+        clk.value = 0; ev = Lab.evaluateICBench(doc);
+        assert.equal(ev.pinValues.get('u90:9'), 1, '7490 ripple QA->CKB sets QB=1 on 2nd falling edge');
+        assert.equal(ev.pinValues.get('u48:13'), 1, '7448 seg a=1 for digit 2 on the exact same tick');
+        assert.equal(ev.pinValues.get('u48:11'), 0, '7448 seg c=0 for digit 2 on the exact same tick');
+        assert.equal(ev.pinValues.get('u48:14'), 1, '7448 seg g=1 for digit 2 on the exact same tick');
+    }
+
+    // 3) Open Push Button wired +5V -> Button -> 7404 input works WITHOUT external pull-down AND has 0 mA leakage!
+    {
+        const doc = Lab.blankICDoc();
+        const psu = Lab.createICComponent('psu', -450, 0, { id: 'psu1', voltage: 5.0, enabled: true });
+        const pb = Lab.createICComponent('pushbutton', -140, 0, { id: 'pb1', pressed: false });
+        const u04 = Lab.createICComponent('7404', 80, 0, { id: 'u04' });
+        doc.components.push(psu, pb, u04);
+        Lab.connectICWire(doc, 'psu1:pos', 'u04:14');
+        Lab.connectICWire(doc, 'psu1:neg', 'u04:7');
+        Lab.connectICWire(doc, 'psu1:pos', 'pb1:a1');
+        Lab.connectICWire(doc, 'pb1:b1', 'u04:1');
+        let ev = Lab.evaluateICBench(doc);
+        assert.equal(ev.pinValues.get('u04:2'), 1, '7404 inverter outputs HIGH (1) when +5V pushbutton on Pin 1 is released (no external pull-down needed!)');
+        pb.pressed = true;
+        ev = Lab.evaluateICBench(doc);
+        assert.equal(ev.pinValues.get('u04:2'), 0, '7404 inverter outputs LOW (0) when +5V pushbutton on Pin 1 is pressed');
+    }
+});
+
+// 34. NE555 Full RC Stability Across Fast Ceramic Caps, 50% Duty, Monostable & 3V Supplies
+check('1.34: NE555 in Electronics Lab oscillates cleanly with fast 100nF ceramic caps, 50% duty, monostable 1.1RC & 3V supply', () => {
+    const buildAstable = (r1v, r2v, capKind, capF, vSup) => {
+        const doc = Lab.blankICDoc();
+        const psu = Lab.createICComponent('psu', -300, 0, { id: 'p1', voltage: vSup, enabled: true });
+        const u = Lab.createICComponent('ic555', 0, 0, { id: 'u1' });
+        const r1 = Lab.createICComponent('resistor', -120, -100, { id: 'r1', ohms: r1v });
+        const r2 = Lab.createICComponent('resistor', -120, 0, { id: 'r2', ohms: r2v });
+        const c1 = Lab.createICComponent(capKind, -120, 100, { id: 'c1', farads: capF });
+        doc.components.push(psu, u, r1, r2, c1);
+        Lab.connectICWire(doc, 'p1:pos', 'u1:8');
+        Lab.connectICWire(doc, 'p1:pos', 'u1:4');
+        Lab.connectICWire(doc, 'p1:neg', 'u1:1');
+        Lab.connectICWire(doc, 'p1:pos', 'r1:a');
+        Lab.connectICWire(doc, 'r1:b', 'u1:7');
+        Lab.connectICWire(doc, 'u1:7', 'r2:a');
+        Lab.connectICWire(doc, 'r2:b', 'u1:6');
+        Lab.connectICWire(doc, 'u1:6', 'u1:2');
+        Lab.connectICWire(doc, 'u1:2', capKind === 'capacitor_elec' ? 'c1:pos' : 'c1:a');
+        Lab.connectICWire(doc, capKind === 'capacitor_elec' ? 'c1:neg' : 'c1:b', 'p1:neg');
+        return doc;
+    };
+
+    // 1) Fast default ceramic 100nF + 1k/10k AND default 220/220 must oscillate (never freeze!)
+    for (const [label, r1v, r2v, capKind, capF, vSup] of [
+        ['100nF + 1k/10k (5V)', 1000, 10000, 'capacitor', 100e-9, 5],
+        ['100nF + 220/220 (5V)', 220, 220, 'capacitor', 100e-9, 5],
+        ['10uF + 10k/10k (3.3V)', 10000, 10000, 'capacitor_elec', 10e-6, 3.3]
+    ]) {
+        const doc = buildAstable(r1v, r2v, capKind, capF, vSup);
+        const qs = [];
+        for (let f = 0; f < 50; f++) {
+            let st;
+            for (let s = 0; s < 5; s++) {
+                st = Lab.evaluateICBench(doc, { dt: 0.0166 / 5, recordWave: s === 4 }).ic555States.get('u1');
+            }
+            assert.equal(st.powered, true, `${label}: NE555 must be powered`);
+            qs.push(st.q);
+        }
+        const transitions = qs.filter((v, i) => i > 0 && v !== qs[i - 1]).length;
+        assert.ok(transitions >= 4, `${label}: NE555 must oscillate cleanly without lockup (saw ${transitions} transitions)`);
+    }
+
+    // 2) Monostable One-Shot (10k * 10uF -> T ≈ 110 ms): starts IDLE (q=0), pulses HIGH on button press, auto-resets!
+    {
+        const doc = Lab.blankICDoc();
+        const psu = Lab.createICComponent('psu', -300, 0, { id: 'p1', voltage: 5, enabled: true });
+        const u = Lab.createICComponent('ic555', 0, 0, { id: 'u1' });
+        const r = Lab.createICComponent('resistor', -100, -100, { id: 'r1', ohms: 10000 });
+        const rpu = Lab.createICComponent('resistor', -100, 100, { id: 'rpu', ohms: 10000 });
+        const c = Lab.createICComponent('capacitor_elec', 0, -100, { id: 'c1', farads: 10e-6 });
+        const btn = Lab.createICComponent('pushbutton', -180, 100, { id: 'b1', pressed: false });
+        doc.components.push(psu, u, r, rpu, c, btn);
+        Lab.connectICWire(doc, 'p1:pos', 'u1:8');
+        Lab.connectICWire(doc, 'p1:pos', 'u1:4');
+        Lab.connectICWire(doc, 'p1:neg', 'u1:1');
+        Lab.connectICWire(doc, 'p1:pos', 'r1:a');
+        Lab.connectICWire(doc, 'r1:b', 'u1:7');
+        Lab.connectICWire(doc, 'u1:7', 'u1:6');
+        Lab.connectICWire(doc, 'u1:6', 'c1:pos');
+        Lab.connectICWire(doc, 'c1:neg', 'p1:neg');
+        Lab.connectICWire(doc, 'p1:pos', 'rpu:a');
+        Lab.connectICWire(doc, 'rpu:b', 'u1:2');
+        Lab.connectICWire(doc, 'u1:2', 'b1:a1');
+        Lab.connectICWire(doc, 'b1:b1', 'p1:neg');
+
+        let ev = Lab.evaluateICBench(doc, { dt: 0.01 });
+        assert.equal(ev.ic555States.get('u1').q, 0, 'Monostable NE555 must power up IDLE (OUT=0)');
+        btn.pressed = true;
+        Lab.evaluateICBench(doc, { dt: 0.01 });
+        btn.pressed = false;
+        let highSteps = 0;
+        for (let i = 0; i < 40; i++) {
+            ev = Lab.evaluateICBench(doc, { dt: 0.01 });
+            if (ev.ic555States.get('u1').q === 1) highSteps++;
+        }
+        assert.ok(highSteps >= 9 && highSteps <= 15, `Monostable 10k*10uF pulse must last ~110ms (saw ${highSteps * 10}ms)`);
+        assert.equal(ev.ic555States.get('u1').q, 0, 'Monostable NE555 must return to IDLE (OUT=0) after timeout');
+    }
+});
+
 console.log('=================================================================');
 console.log(`   ALL ${passed} 2D ELECTRONICS LAB TESTS PASSED 100%!`);
 console.log('=================================================================');

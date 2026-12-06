@@ -277,27 +277,27 @@
         '7475': {
             model: '7475',
             partNumber: 'SN74LS75N',
-            description: '4-Bit Bistable Transparent D-Latch',
+            description: '4-Bit Bistable Transparent D-Latch (Pin 5=VCC, 12=GND)',
             gateType: 'D-LATCH',
             fanIn: 2,
             pinCount: 16,
-            vccPin: 16,
-            gndPin: 8,
+            vccPin: 5,
+            gndPin: 12,
             iccMa: 24.0,
             tpdNs: 15,
             msi: true,
             pinLabels: {
-                1: '1Q\'', 2: '1D', 3: '2D', 4: 'EN12', 5: '4Q\'', 6: '3D', 7: '4D', 8: 'GND',
-                9: '4Q', 10: '3Q\'', 11: '3Q', 12: 'EN34', 13: '2Q\'', 14: '2Q', 15: '1Q', 16: 'VCC'
+                1: '1Q\'', 2: '1D', 3: '2D', 4: 'EN34', 5: 'VCC', 6: '3D', 7: '4D', 8: '4Q\'',
+                9: '4Q', 10: '3Q', 11: '3Q\'', 12: 'GND', 13: 'EN12', 14: '2Q\'', 15: '2Q', 16: '1Q'
             },
-            outputs: [1, 5, 9, 10, 11, 13, 14, 15],
+            outputs: [1, 8, 9, 10, 11, 14, 15, 16],
             gates: []
         },
         '74279': {
             model: '74279',
             partNumber: 'SN74LS279AN',
-            description: 'Quad S-R Bistable Latch',
-            gateType: 'SR-LATCH',
+            description: 'Quad Active-Low S\'-R\' Bistable Latch',
+            gateType: 'SR\'-LATCH',
             fanIn: 2,
             pinCount: 16,
             vccPin: 16,
@@ -306,10 +306,10 @@
             tpdNs: 12,
             msi: true,
             pinLabels: {
-                1: '1S', 2: '1R', 3: '1Q\'', 4: '1Q', 5: '2S', 6: '2R', 7: '2Q', 8: 'GND',
-                9: '3S', 10: '3R', 11: '3Q', 12: '3Q\'', 13: '4S', 14: '4R', 15: '4Q', 16: 'VCC'
+                1: '1R\'', 2: '1S1\'', 3: '1S2\'', 4: '1Q', 5: '2R\'', 6: '2S\'', 7: '2Q', 8: 'GND',
+                9: '3Q', 10: '3R\'', 11: '3S1\'', 12: '3S2\'', 13: '4Q', 14: '4R\'', 15: '4S\'', 16: 'VCC'
             },
-            outputs: [3, 4, 7, 11, 12, 15],
+            outputs: [4, 7, 9, 13],
             gates: []
         },
         '74283': {
@@ -353,9 +353,9 @@
         '74148': {
             model: '74148',
             partNumber: 'SN74LS148N',
-            description: '8-to-3 Priority Encoder',
-            gateType: 'ENC',
-            fanIn: 8,
+            description: '8-to-3 Priority Encoder (Active-Low I0\'–I7\', EI\', A0\'–A2\', GS\', EO\')',
+            gateType: 'ENC 8:3',
+            fanIn: 9,
             pinCount: 16,
             vccPin: 16,
             gndPin: 8,
@@ -363,8 +363,8 @@
             tpdNs: 14,
             msi: true,
             pinLabels: {
-                1: 'D4', 2: 'D5', 3: 'D6', 4: 'D7', 5: 'EI', 6: 'A2', 7: 'A1', 8: 'GND',
-                9: 'A0', 10: 'D0', 11: 'D1', 12: 'D2', 13: 'D3', 14: 'GS', 15: 'EO', 16: 'VCC'
+                1: 'I4\'', 2: 'I5\'', 3: 'I6\'', 4: 'I7\'', 5: 'EI\'', 6: 'A2\'', 7: 'A1\'', 8: 'GND',
+                9: 'A0\'', 10: 'I0\'', 11: 'I1\'', 12: 'I2\'', 13: 'I3\'', 14: 'GS\'', 15: 'EO\'', 16: 'VCC'
             },
             outputs: [6, 7, 9, 14, 15],
             gates: []
@@ -372,18 +372,18 @@
         '7493': {
             model: '7493',
             partNumber: 'SN74LS93N',
-            description: '4-Bit Binary Ripple Counter',
+            description: '4-Bit Binary Ripple Counter (Split ÷2 CKA Pin 14 & ÷8 CKB Pin 1 · Pin 5=VCC, 10=GND)',
             gateType: 'COUNTER',
-            fanIn: 3,
+            fanIn: 4,
             pinCount: 14,
-            vccPin: 14,
-            gndPin: 7,
+            vccPin: 5,
+            gndPin: 10,
             iccMa: 28.0,
             tpdNs: 18,
             msi: true,
             pinLabels: {
-                1: 'CLK', 2: 'R0(1)', 3: 'R0(2)', 4: 'NC', 5: 'NC', 6: 'NC', 7: 'GND',
-                8: 'QC', 9: 'QB', 10: 'NC', 11: 'QD', 12: 'QA', 13: 'NC', 14: 'VCC'
+                1: 'CKB', 2: 'R01', 3: 'R02', 4: 'NC', 5: 'VCC', 6: 'NC', 7: 'NC',
+                8: 'QC', 9: 'QB', 10: 'GND', 11: 'QD', 12: 'QA', 13: 'NC', 14: 'CKA'
             },
             outputs: [8, 9, 11, 12],
             gates: []
@@ -1101,8 +1101,8 @@
                     q: [0, 0, 0, 0],
                     qBar: [1, 1, 1, 1],
                     count: 0,
-                    prevClk1: 0,
-                    prevClk2: 0
+                    prevClk1: null,
+                    prevClk2: null
                 };
             }
             return comp;
@@ -2160,26 +2160,33 @@
     // 3. ELECTRICAL & DIGITAL LOGIC IC SOLVER
     // =========================================================================
     function evalSingleGate(type, vals) {
-        if (!vals.length || vals.some(v => v !== 0 && v !== 1)) {
-            return null;
-        }
+        if (!vals.length) return null;
+        const has0 = vals.some(v => v === 0);
+        const has1 = vals.some(v => v === 1);
+        const allKnown = vals.every(v => v === 0 || v === 1);
+        // Logisim-evolution 4-state dominant-input semantics:
+        // AND(0, X)=0, NAND(0, X)=1, OR(1, X)=1, NOR(1, X)=0 (enables cross-coupled 7400/7402 SR latches!)
         switch (type) {
             case 'NOT':
-                return vals[0] === 1 ? 0 : 1;
+                return allKnown ? (vals[0] === 1 ? 0 : 1) : null;
             case 'BUF':
-                return vals[0] === 1 ? 1 : 0;
+                return allKnown ? (vals[0] === 1 ? 1 : 0) : null;
             case 'AND':
-                return vals.every(v => v === 1) ? 1 : 0;
+                if (has0) return 0;
+                return allKnown ? 1 : null;
             case 'NAND':
-                return vals.every(v => v === 1) ? 0 : 1;
+                if (has0) return 1;
+                return allKnown ? 0 : null;
             case 'OR':
-                return vals.some(v => v === 1) ? 1 : 0;
+                if (has1) return 1;
+                return allKnown ? 0 : null;
             case 'NOR':
-                return vals.some(v => v === 1) ? 0 : 1;
+                if (has1) return 0;
+                return allKnown ? 1 : null;
             case 'XOR':
-                return vals.reduce((a, b) => a ^ b, 0);
+                return allKnown ? vals.reduce((a, b) => a ^ b, 0) : null;
             case 'XNOR':
-                return vals.reduce((a, b) => a ^ b, 0) === 1 ? 0 : 1;
+                return allKnown ? (vals.reduce((a, b) => a ^ b, 0) === 1 ? 0 : 1) : null;
             default:
                 return null;
         }
@@ -2191,8 +2198,8 @@
                 q: [0, 0, 0, 0],
                 qBar: [1, 1, 1, 1],
                 count: 0,
-                prevClk1: 0,
-                prevClk2: 0
+                prevClk1: null,
+                prevClk2: null
             };
         }
         const st = comp.state;
@@ -2240,8 +2247,8 @@
             outPins.set(9, q2); outPins.set(8, qb2);
             summary = `Q1=${q1} Q2=${q2}`;
         } else if (comp.model === '7475') {
-            const d1 = P(2, 0), d2 = P(3, 0), en12 = P(4, 0);
-            const d3 = P(6, 0), d4 = P(7, 0), en34 = P(12, 0);
+            const d1 = P(2, 0), d2 = P(3, 0), en12 = P(13, 0);
+            const d3 = P(6, 0), d4 = P(7, 0), en34 = P(4, 0);
             const q = [...(st.q || [0, 0, 0, 0])];
             if (en12 === 1) { q[0] = d1; q[1] = d2; }
             if (en34 === 1) { q[2] = d3; q[3] = d4; }
@@ -2249,29 +2256,27 @@
                 st.q = q;
                 st.qBar = q.map(b => (b ? 0 : 1));
             }
-            outPins.set(15, q[0]); outPins.set(1, q[0] ? 0 : 1);
-            outPins.set(14, q[1]); outPins.set(13, q[1] ? 0 : 1);
-            outPins.set(11, q[2]); outPins.set(10, q[2] ? 0 : 1);
-            outPins.set(9, q[3]); outPins.set(5, q[3] ? 0 : 1);
+            outPins.set(16, q[0]); outPins.set(1, q[0] ? 0 : 1);
+            outPins.set(15, q[1]); outPins.set(14, q[1] ? 0 : 1);
+            outPins.set(10, q[2]); outPins.set(11, q[2] ? 0 : 1);
+            outPins.set(9, q[3]); outPins.set(8, q[3] ? 0 : 1);
             summary = `Q=${q[3]}${q[2]}${q[1]}${q[0]}`;
         } else if (comp.model === '74279') {
-            const pairs = [
-                { s: P(1, 0), r: P(2, 0), qPin: 4, qbPin: 3, idx: 0 },
-                { s: P(5, 0), r: P(6, 0), qPin: 7, qbPin: null, idx: 1 },
-                { s: P(9, 0), r: P(10, 0), qPin: 11, qbPin: 12, idx: 2 },
-                { s: P(13, 0), r: P(14, 0), qPin: 15, qbPin: null, idx: 3 }
+            const latches = [
+                { rN: P(1, 1), sN: (P(2, 1) === 0 || P(3, 1) === 0) ? 0 : 1, qPin: 4, idx: 0 },
+                { rN: P(5, 1), sN: P(6, 1), qPin: 7, idx: 1 },
+                { rN: P(10, 1), sN: (P(11, 1) === 0 || P(12, 1) === 0) ? 0 : 1, qPin: 9, idx: 2 },
+                { rN: P(14, 1), sN: P(15, 1), qPin: 13, idx: 3 }
             ];
             const q = [...(st.q || [0, 0, 0, 0])];
-            const qb = [...(st.qBar || [1, 1, 1, 1])];
-            for (const p of pairs) {
-                if (p.s === 1 && p.r === 0) { q[p.idx] = 1; qb[p.idx] = 0; }
-                else if (p.s === 0 && p.r === 1) { q[p.idx] = 0; qb[p.idx] = 1; }
-                else if (p.s === 1 && p.r === 1) { q[p.idx] = 0; qb[p.idx] = 0; }
-                outPins.set(p.qPin, q[p.idx]);
-                if (p.qbPin) outPins.set(p.qbPin, qb[p.idx]);
+            for (const l of latches) {
+                if (l.sN === 0 && l.rN === 1) q[l.idx] = 1;
+                else if (l.sN === 1 && l.rN === 0) q[l.idx] = 0;
+                else if (l.sN === 0 && l.rN === 0) q[l.idx] = 1;
+                outPins.set(l.qPin, q[l.idx]);
             }
-            if (isCommit) { st.q = q; st.qBar = qb; }
-            summary = `SR=${q[3]}${q[2]}${q[1]}${q[0]}`;
+            if (isCommit) { st.q = q; st.qBar = q.map(b => (b ? 0 : 1)); }
+            summary = `Q=${q[3]}${q[2]}${q[1]}${q[0]}`;
         } else if (comp.model === '74283') {
             const a = (P(12, 0) << 3) | (P(14, 0) << 2) | (P(3, 0) << 1) | P(5, 0);
             const b = (P(11, 0) << 3) | (P(15, 0) << 2) | (P(2, 0) << 1) | P(6, 0);
@@ -2298,13 +2303,16 @@
                 summary = `SEL=${sel ? 'B' : 'A'} Y=${y4}${y3}${y2}${y1}`;
             }
         } else if (comp.model === '74148') {
-            const rawPins = [10, 11, 12, 13, 1, 2, 3, 4].map(p => getPin(`${comp.id}:${p}`));
-            const eiRaw = getPin(`${comp.id}:5`);
-            const activeLowMode = (eiRaw === 0) && rawPins.some(v => v === 0) && !rawPins.some(v => v === 1);
-            if (activeLowMode) {
+            const eiN = P(5, 0);
+            if (eiN === 1) {
+                outPins.set(9, 1); outPins.set(7, 1); outPins.set(6, 1);
+                outPins.set(14, 1); outPins.set(15, 1);
+                summary = 'DISABLED (EI\'=1)';
+            } else {
+                const inPins = [10, 11, 12, 13, 1, 2, 3, 4];
                 let pri = -1;
                 for (let i = 7; i >= 0; i--) {
-                    if (rawPins[i] === 0) { pri = i; break; }
+                    if (P(inPins[i], 1) === 0) { pri = i; break; }
                 }
                 const valid = pri >= 0;
                 const code = valid ? pri : 0;
@@ -2313,43 +2321,29 @@
                 outPins.set(6, valid ? (((code >> 2) & 1) ^ 1) : 1);
                 outPins.set(14, valid ? 0 : 1);
                 outPins.set(15, valid ? 1 : 0);
-                summary = valid ? `PRI=I${pri}' (${code})` : 'IDLE';
-            } else {
-                const d = [P(10, 0), P(11, 0), P(12, 0), P(13, 0), P(1, 0), P(2, 0), P(3, 0), P(4, 0)];
-                let pri = -1;
-                for (let i = 7; i >= 0; i--) {
-                    if (d[i] === 1) { pri = i; break; }
-                }
-                const valid = pri >= 0 ? 1 : 0;
-                const code = pri >= 0 ? pri : 0;
-                outPins.set(9, (code >> 0) & 1);
-                outPins.set(7, (code >> 1) & 1);
-                outPins.set(6, (code >> 2) & 1);
-                outPins.set(14, valid);
-                outPins.set(15, valid ? 0 : 1);
-                summary = valid ? `PRI=D${pri} (${code})` : 'IDLE';
+                summary = valid ? `PRI=I${pri}' (${code})` : 'IDLE (EO\'=0)';
             }
         } else if (comp.model === '7493') {
-            const clk = P(1, 0);
-            const r1 = P(2, 0), r2 = P(3, 0);
-            let cnt = st.count || 0;
-            if (r1 === 1 && r2 === 1) {
-                cnt = 0;
+            const cka = P(14, 0), ckb = P(1, 0);
+            const r0 = P(2, 0) === 1 && P(3, 0) === 1;
+            let qa = st.qa93 ? 1 : 0;
+            let mod8 = (st.mod8_93 || 0) & 0x07;
+            if (r0) {
+                qa = 0; mod8 = 0;
             } else if (isCommit) {
-                if (st.prevClk93 === undefined) {
-                    st.prevClk93 = clk;
-                } else if (st.prevClk93 === 1 && clk === 0) {
-                    cnt = (cnt + 1) & 0x0F;
-                }
+                if (st.prevCka93 === 1 && cka === 0) qa = qa ? 0 : 1;
+                if (st.prevCkb93 === 1 && ckb === 0) mod8 = (mod8 + 1) & 0x07;
             }
             if (isCommit) {
-                st.count = cnt;
-                st.prevClk93 = clk;
+                st.qa93 = qa; st.mod8_93 = mod8;
+                st.prevCka93 = cka; st.prevCkb93 = ckb;
+                st.count = (mod8 << 1) | qa;
             }
-            outPins.set(12, (cnt >> 0) & 1);
-            outPins.set(9, (cnt >> 1) & 1);
-            outPins.set(8, (cnt >> 2) & 1);
-            outPins.set(11, (cnt >> 3) & 1);
+            const cnt = (mod8 << 1) | qa;
+            outPins.set(12, qa);
+            outPins.set(9, (mod8 >> 0) & 1);
+            outPins.set(8, (mod8 >> 1) & 1);
+            outPins.set(11, (mod8 >> 2) & 1);
             summary = `CNT=${cnt} (0x${cnt.toString(16).toUpperCase()})`;
         } else if (comp.model === '7476') {
             const clk1 = P(1, 0), pre1 = P(2, 1), clr1 = P(3, 1), j1 = P(4, 0), k1 = P(16, 0);
@@ -2442,7 +2436,11 @@
             outPins.set(15, rco);
             summary = `CNT=${cnt} (0x${cnt.toString(16).toUpperCase()})${rco ? ' RCO' : ''}`;
         } else if (comp.model === '74164') {
-            const dsa = P(1, 0), dsb = P(2, 1), clk = P(8, 0), clr = P(9, 1);
+            const rawA = getPin(`${comp.id}:1`);
+            const rawB = getPin(`${comp.id}:2`);
+            const dsa = (rawA === 0 || rawA === 1) ? rawA : ((rawB === 0 || rawB === 1) ? 1 : 0);
+            const dsb = (rawB === 0 || rawB === 1) ? rawB : ((rawA === 0 || rawA === 1) ? 1 : 0);
+            const clk = P(8, 0), clr = P(9, 1);
             let bits = st.shiftReg || 0;
             if (clr === 0) {
                 bits = 0;
@@ -2545,6 +2543,7 @@
             summary = `${mode} [${q.join('')}]`;
         } else if (comp.model === '74165') {
             const shLd = P(1, 1), clk = P(2, 0), inh = P(15, 0), ser = P(10, 0);
+            const effClk = (clk === 1 || inh === 1) ? 1 : 0;
             let bits = (st.bits165 || 0) & 0xFF;
             if (shLd === 0) {
                 const dPins = [11, 12, 13, 14, 3, 4, 5, 6];
@@ -2552,10 +2551,10 @@
                 for (let i = 0; i < 8; i++) {
                     if (P(dPins[i], 0)) bits |= (1 << i);
                 }
-            } else if (isCommit && inh === 0 && st.prevClk165 === 0 && clk === 1) {
+            } else if (isCommit && st.prevClk165 === 0 && effClk === 1) {
                 bits = ((bits << 1) | ser) & 0xFF;
             }
-            if (isCommit) { st.bits165 = bits; st.prevClk165 = clk; }
+            if (isCommit) { st.bits165 = bits; st.prevClk165 = effClk; }
             const qh = (bits >> 7) & 1;
             outPins.set(9, qh);
             outPins.set(7, qh ? 0 : 1);
@@ -3843,8 +3842,9 @@
 
                 doc.components.push(clk, swClr, ic93, seg, lampMsb, gndMsb);
 
-                // Clock -> CLK (Pin 1)
-                connectICWire(doc, 'clk1:out', 'ic7493:1');
+                // Clock -> CKA (Pin 14), and ripple QA (Pin 12) -> CKB (Pin 1) for authentic 4-bit mod-16 counting!
+                connectICWire(doc, 'clk1:out', 'ic7493:14');
+                connectICWire(doc, 'ic7493:12', 'ic7493:1');
                 // Master Reset switch -> R0(1) Pin 2 and R0(2) Pin 3
                 connectICWire(doc, 'swClr:out', 'ic7493:2');
                 connectICWire(doc, 'swClr:out', 'ic7493:3');
@@ -6186,10 +6186,14 @@
             if (!icMain || !icMain.hidden) {
                 renderer.animTimeSec += dt;
                 if (hasTransientParts(currentDoc)) {
-                    // 2 Backward-Euler substeps per frame for crisp RC charging, RL response, NE555 blinking & live DSO-Mini trace
-                    const subDt = dt * 0.5;
-                    evalData = evaluateICBench(currentDoc, { dt: subDt, recordWave: false });
-                    evalData = evaluateICBench(currentDoc, { dt: subDt, recordWave: true });
+                    // Use 5 odd substeps when an NE555 is on the bench (eliminates 2:1 Nyquist aliasing on fast RC & gives sharper timing);
+                    // otherwise 2 Backward-Euler substeps per frame for RC/RL/scope.
+                    const has555 = currentDoc.components.some(c => c.kind === 'ic555');
+                    const nSteps = has555 ? 5 : 2;
+                    const subDt = dt / nSteps;
+                    for (let si = 0; si < nSteps; si++) {
+                        evalData = evaluateICBench(currentDoc, { dt: subDt, recordWave: si === nSteps - 1 });
+                    }
                     updateBuzzerAudio();
                     if (ts - lastTransientHudTs > 140) {
                         lastTransientHudTs = ts;
@@ -6201,7 +6205,10 @@
                                 const liveMeta = $('icInspectorMeta');
                                 if (liveMeta && selComp.kind === 'ic555') {
                                     const st5 = evalData.ic555States?.get(selComp.id);
-                                    if (st5) liveMeta.textContent = `Pin 3 OUT: ${st5.q ? 'HIGH' : 'LOW'} (${st5.vOut.toFixed(2)}V) · Pin 6 THRES: ${st5.vThres.toFixed(2)}V · Supply: ${st5.supplyV.toFixed(2)}V.`;
+                                    if (st5) {
+                                        const fTxt = st5.freqHz > 0.05 ? ` · f ≈ ${st5.freqHz >= 10 ? st5.freqHz.toFixed(0) : st5.freqHz.toFixed(2)} Hz (${Math.round(st5.dutyPct)}% duty)` : '';
+                                        liveMeta.textContent = `Pin 3 OUT: ${st5.q ? 'HIGH' : 'LOW'} (${st5.vOut.toFixed(2)}V) · Pin 6 THRES: ${st5.vThres.toFixed(2)}V · Supply: ${st5.supplyV.toFixed(2)}V${fTxt}.`;
+                                    }
                                 } else if (liveMeta && (selComp.kind === 'capacitor' || selComp.kind === 'capacitor_elec')) {
                                     const stC = evalData.capStates?.get(selComp.id);
                                     if (stC) liveMeta.textContent = `Live Voltage: ${stC.voltage.toFixed(2)} V · Current: ${stC.currentMa.toFixed(2)} mA · Stored Energy: ${stC.energyMj.toFixed(3)} mJ.`;
@@ -7767,9 +7774,10 @@
                 $('icInspectorMeta').textContent = `24 Ω non-polarized tungsten filament (max 12V) · V = ${Math.abs(bst.voltage).toFixed(2)} V · I = ${bst.currentMa.toFixed(1)} mA · Power = ${bst.powerW.toFixed(2)} W.`;
                 if (bst.overloaded) showFaultBanner(bst.faultText, 'error');
             } else if (comp.kind === 'ic555') {
-                const st5 = evalData.ic555States?.get(comp.id) || { powered: false, q: 0, supplyV: 0, vOut: 0, vThres: 0 };
+                const st5 = evalData.ic555States?.get(comp.id) || { powered: false, q: 0, supplyV: 0, vOut: 0, vThres: 0, freqHz: 0, dutyPct: 0 };
+                const fTxt = st5.freqHz > 0.05 ? ` · f ≈ ${st5.freqHz >= 10 ? st5.freqHz.toFixed(0) : st5.freqHz.toFixed(2)} Hz (${Math.round(st5.dutyPct)}% duty)` : '';
                 $('icInspectorTitle').textContent = `NE555P Timer IC (${st5.powered ? (st5.q ? 'OUT HIGH' : 'OUT LOW') : 'UNPOWERED'})`;
-                $('icInspectorMeta').textContent = `Pin 3 OUT: ${st5.q ? 'HIGH' : 'LOW'} (${st5.vOut.toFixed(2)}V) · Pin 6 THRES: ${st5.vThres.toFixed(2)}V · Supply: ${st5.supplyV.toFixed(2)}V (Safe 4.5–15V).`;
+                $('icInspectorMeta').textContent = `Pin 3 OUT: ${st5.q ? 'HIGH' : 'LOW'} (${st5.vOut.toFixed(2)}V) · Pin 6 THRES: ${st5.vThres.toFixed(2)}V · Supply: ${st5.supplyV.toFixed(2)}V (Safe 3.0–15V)${fTxt}.`;
                 if (st5.overloaded) showFaultBanner(st5.faultText, 'error');
             } else if (comp.kind === 'opamp') {
                 const ost = evalData.opampStates?.get(comp.id) || { powered: false, mode: 'LINEAR', supplyV: 0, vInP: 0, vInN: 0, vOut: 0 };
