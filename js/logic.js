@@ -35,7 +35,87 @@
     let simplifiedByOutput = new Map();
     let frameScheduled = false;
 
+    const simConfig = { mode: 'auto', simLimit: 1000, simRandomShift: 0 };
+    const simPropagator = window.LogicPropagator
+        ? new window.LogicPropagator.Propagator({ simLimit: 1000, simRandomShift: 0 })
+        : null;
+    let simTick = 0;
+
+    const dontCaresByOutput = new Map();
+    const editedTruthByOutput = new Map();
+    let editTruthMode = false;
+    let activeSubcircuitId = null;
+    const subcircuitNavStack = [];
+    let plaEditingGateId = null;
+
+    const LogicValue = window.LogicValue || L.LogicValue || null;
+    const Chrono = window.LogicChrono || L;
+    const TestVec = window.LogicTestVector || L.TestVector || null;
+    const HexMem = window.LogicHex || L.HexMemory || null;
+
+    let chronoRecording = true;
+    let chronoLastSigKey = '';
+    const chronoRecorder = Chrono && Chrono.ChronoRecorder
+        ? new Chrono.ChronoRecorder({ mode: 'step', title: 'Electricsim Logic Chronogram' })
+        : null;
+    const chronoViewer = chronoRecorder && Chrono.ChronoViewer && $('chronoCanvas')
+        ? new Chrono.ChronoViewer($('chronoCanvas'), chronoRecorder, { theme: 'dark' })
+        : null;
+    if (chronoViewer && typeof chronoViewer.attachInteractions === 'function') {
+        chronoViewer.attachInteractions();
+    }
+
     const doc = () => draftDoc || history.doc;
+
+    function syncChronoSignalsAndRecord() {
+        if (!chronoRecorder || !chronoRecording || !evaluation) return;
+        const d = doc();
+        const sigs = [];
+        const vals = new Map();
+        const lvFromInt = (v, w) => LogicValue ? LogicValue.createKnown(w, v >>> 0) : v;
+
+        for (const inp of (d.inputs || [])) {
+            const w = Math.max(1, inp.width || 1);
+            sigs.push({ id: inp.id, name: inp.name, width: w, radix: inp.radix || (w > 1 ? 'hex' : 'bin') });
+            vals.set(inp.id, evaluation.nodes.get(inp.id)?.logicValue || lvFromInt(Number(inp.value) || 0, w));
+        }
+        for (const g of (d.gates || [])) {
+            if (g.type === 'CLOCK' || g.type === 'TIMER555' || g.type === 'PROBE') {
+                const w = Math.max(1, g.width || 1);
+                const lbl = g.label || g.type;
+                sigs.push({ id: g.id, name: lbl, width: w, radix: g.props?.radix || (w > 1 ? 'hex' : 'bin') });
+                const gEval = evaluation.nodes.get(g.id);
+                const lv = g.type === 'PROBE'
+                    ? (evaluation.pinValues?.get(L.pinKey(g.id, 'in0')) || g.state?.value || null)
+                    : (gEval?.logicValue || lvFromInt(gEval?.live ?? 0, 1));
+                vals.set(g.id, lv);
+            }
+        }
+        for (const out of (d.outputs || [])) {
+            const w = Math.max(1, out.width || 1);
+            sigs.push({ id: out.id, name: out.name, width: w, radix: out.radix || (w > 1 ? 'hex' : 'bin') });
+            const oEval = evaluation.nodes.get(out.id);
+            vals.set(out.id, oEval?.logicValue || (oEval?.valid ? lvFromInt(oEval.live ?? 0, w) : null));
+        }
+        if (!sigs.length) return;
+        const clkNode = (d.gates || []).find(g => g.type === 'CLOCK' || g.type === 'TIMER555')
+            || (d.inputs || []).find(inp => /^(clk|clock)$/i.test(String(inp.name || '').trim()))
+            || null;
+        chronoRecorder.clockSignalId = clkNode ? clkNode.id : null;
+        if ($('chronoModeSelect')) {
+            chronoRecorder.mode = $('chronoModeSelect').value || chronoRecorder.mode;
+        }
+        const sigKey = sigs.map(s => `${s.id}:${s.name}:${s.width}`).join('|');
+        if (sigKey !== chronoLastSigKey) {
+            chronoLastSigKey = sigKey;
+            chronoRecorder.setSignals(sigs);
+        }
+        const explicitClockVal = clkNode ? vals.get(clkNode.id) : undefined;
+        chronoRecorder.recordSample(simTick, vals, explicitClockVal);
+        if (chronoViewer && $('chronoDrawer') && !$('chronoDrawer').hidden) {
+            chronoViewer.render();
+        }
+    }
 
     function scheduleRender() {
         if (frameScheduled) return;
@@ -70,19 +150,51 @@
         const truthChanged = opts.truthChanged !== false;
         if (topologyChanged) {
             renderer.invalidate();
+            editedTruthByOutput.clear();
         }
         ensureFocusedOutput();
-        evaluation = L.evaluateCircuit(doc());
+        const evalOpts = {
+            evalMode: simConfig.mode,
+            simLimit: simConfig.simLimit,
+            simRandomShift: simConfig.simRandomShift,
+            singleStep: Boolean(opts.singleStep),
+            propagator: opts.singleStep && simPropagator ? simPropagator : undefined
+        };
+        evaluation = L.evaluateCircuit(doc(), evalOpts);
+        simTick += 1;
+        syncChronoSignalsAndRecord();
 
         if (truthChanged || !truthTable) {
-            truthTable = L.extractTruthTable(doc(), evaluation);
+            truthTable = L.extractTruthTable(doc(), evaluation, {
+                maxAutoVars: 6,
+                dontCares: dontCaresByOutput
+            });
             simplifiedByOutput.clear();
 
-            if (hasSimplifier) {
+            if (hasSimplifier && !truthTable.unsupportedReason) {
                 const style = $('notationSelect')?.value || 'compact';
+                const maxMapVars = Math.min(6, truthTable.vars.length);
+                const mapVars = truthTable.vars.slice(0, maxMapVars);
                 for (const out of truthTable.outputs) {
                     const summary = truthTable.outputSummaries.get(out.name);
-                    if (summary && summary.valid) {
+                    if (!summary || !summary.valid) continue;
+                    const edited = editedTruthByOutput.get(out.name);
+                    if (edited && edited.length === (1 << maxMapVars)) {
+                        simplifiedByOutput.set(
+                            out.name,
+                            L.simplify({ vars: mapVars, truthBits: edited, style })
+                        );
+                    } else if (truthTable.vars.length > 4 || (summary.dontCares && summary.dontCares.length > 0)) {
+                        simplifiedByOutput.set(
+                            out.name,
+                            L.simplify({
+                                vars: mapVars,
+                                truthBits: summary.truthBits,
+                                dontCares: summary.dontCares,
+                                style
+                            })
+                        );
+                    } else {
                         simplifiedByOutput.set(
                             out.name,
                             L.simplify({
@@ -105,7 +217,6 @@
         }
 
         // Signal-only fast path (clock ticks & input toggles):
-        // Avoids 16ms A* wire re-routing and 16ms 64-row truth table + Quine-McCluskey rebuilds!
         if (!opts.clockTick && truthTable && truthTable.rows && truthTable.inputs) {
             const curBits = truthTable.inputs.map(inp => (inp.value ? 1 : 0));
             const tbody = $('truthTableBody');
@@ -120,7 +231,7 @@
                     tbody.children[i].classList.toggle('active-row', match);
                 }
             }
-            const kLen = Math.min(4, truthTable.vars.length);
+            const kLen = Math.min(6, truthTable.vars.length);
             let activeMinterm = 0;
             for (let j = 0; j < kLen; j++) {
                 if (curBits[j]) activeMinterm |= (1 << (kLen - 1 - j));
@@ -138,12 +249,19 @@
                     const out = truthTable.outputs[i];
                     const evalNode = evaluation.nodes.get(out.id);
                     const pill = pills[i];
-                    const isOne = Boolean(evalNode?.valid && evalNode.live === 1);
+                    const lv = evalNode?.logicValue;
+                    const isErr = Boolean(lv && lv.isErrorValue && lv.isErrorValue());
+                    const isUnk = Boolean(lv && lv.isUnknown && lv.isUnknown());
+                    const isOne = Boolean(evalNode?.valid && !isErr && !isUnk && evalNode.live === 1);
                     pill.classList.toggle('is-one', isOne);
                     const txt = evalNode?.loop
                         ? 'Loop ↻'
+                        : isErr
+                        ? 'Error (E)'
+                        : isUnk
+                        ? 'Float (Z)'
                         : evalNode?.valid
-                        ? `Now: ${evalNode.live}`
+                        ? `Now: ${(out.width || 1) > 1 && lv ? lv.formatRadix(out.radix || 'hex') : evalNode.live}`
                         : 'Unconnected ?';
                     if (pill.textContent !== txt) pill.textContent = txt;
                 }
@@ -155,8 +273,7 @@
     }
 
     function recomputeInputToggle() {
-        // When >4 inputs exist, toggling inputs 5..N changes the 4-var K-map slice -> refresh truth/K-map without re-routing wires
-        const needsSliceRefresh = Boolean(truthTable && truthTable.vars.length > 4);
+        const needsSliceRefresh = Boolean(truthTable && truthTable.vars.length > 6);
         recomputeAll({ topologyChanged: false, truthChanged: needsSliceRefresh, clockTick: false });
     }
 
@@ -164,8 +281,10 @@
         $('undoBtn').disabled = history.undoStack.length === 0;
         $('redoBtn').disabled = history.redoStack.length === 0;
 
-        const maxInputsReached = doc().inputs.length >= L.INPUT_NAMES.length;
-        const maxOutputsReached = doc().outputs.length >= L.OUTPUT_NAMES.length;
+        const maxInputs = L.MAX_INPUTS || L.INPUT_NAMES.length || 8;
+        const maxOutputs = L.MAX_OUTPUTS || L.OUTPUT_NAMES.length || 8;
+        const maxInputsReached = doc().inputs.length >= maxInputs;
+        const maxOutputsReached = doc().outputs.length >= maxOutputs;
         $('toolInputBtn').disabled = maxInputsReached;
         $('toolOutputBtn').disabled = maxOutputsReached;
 
@@ -177,8 +296,20 @@
             btn.setAttribute('aria-pressed', String(btn.dataset.tool === tool));
         });
 
-        const isGateTool = L.GATE_TYPES.includes(tool);
+        const isGateTool = L.isKnownGateType ? L.isKnownGateType(tool) : L.GATE_TYPES.includes(tool);
         $('rotatePlacementBtn').hidden = !isGateTool;
+
+        const banner = $('subcircuitBanner');
+        if (banner) {
+            if (subcircuitNavStack.length > 0) {
+                const topNav = subcircuitNavStack[subcircuitNavStack.length - 1];
+                const subDef = topNav.parentDoc?.subcircuits?.[topNav.subcircuitId];
+                $('subcircuitBannerText').textContent = `Editing Subcircuit: ${subDef?.name || topNav.subcircuitId} (Depth ${subcircuitNavStack.length})`;
+                banner.hidden = false;
+            } else {
+                banner.hidden = true;
+            }
+        }
 
         if (!hasSimplifier) {
             $('openSimplifyBtn').hidden = true;
@@ -322,13 +453,398 @@
         }
     }
 
+    function commitGateMutation(mutatorFn, topologyChanged = true) {
+        if (!selected || selected.kind !== 'gate') return;
+        const next = L.clone(doc());
+        const g = next.gates.find(x => x.id === selected.id);
+        if (!g) return;
+        mutatorFn(g, next);
+        history.commit(next);
+        recomputeAll({ topologyChanged, truthChanged: true });
+    }
+
+    function commitNodeMutation(mutatorFn, topologyChanged = true) {
+        if (!selected) return;
+        const next = L.clone(doc());
+        const found = L.findNode(next, selected.id);
+        if (!found) return;
+        mutatorFn(found.node, found.kind, next);
+        history.commit(next);
+        recomputeAll({ topologyChanged, truthChanged: true });
+    }
+
+    function openMemoryHexEditor(gate) {
+        if (!HexMem) {
+            setHint('Hex memory editor module is unavailable.', true);
+            return;
+        }
+        const props = gate.props || {};
+        const addrBits = Math.max(1, Math.min(12, (props.addrBits != null ? props.addrBits : 4) | 0));
+        const dataBits = Math.max(1, Math.min(32, (props.dataBits != null ? props.dataBits : (gate.width || 8)) | 0));
+        const size = 1 << addrBits;
+        const words = new Uint32Array(size);
+        const srcMem = gate.type === 'ROM'
+            ? (Array.isArray(props.data) ? props.data : (gate.state?.mem || {}))
+            : (gate.state?.mem || {});
+        for (let i = 0; i < size; i++) {
+            const v = Array.isArray(srcMem) ? srcMem[i] : srcMem[i];
+            if (v != null) words[i] = Number(v) >>> 0;
+        }
+        const ctrl = HexMem.createModalController({
+            addrBits,
+            dataBits,
+            words,
+            title: `${gate.type} (${gate.label || gate.id}) — ${size} × ${dataBits}-bit`,
+            onApply: nextWords => {
+                const next = L.clone(doc());
+                const g = next.gates.find(x => x.id === gate.id);
+                if (!g) return;
+                g.props = g.props || {};
+                const arr = Array.from(nextWords);
+                g.props.data = arr;
+                if (!g.state) g.state = { prevClk: null, mem: {} };
+                g.state.mem = {};
+                arr.forEach((v, idx) => { if (v) g.state.mem[idx] = v >>> 0; });
+                history.commit(next);
+                recomputeAll({ topologyChanged: false, truthChanged: false, clockTick: true });
+                setHint(`Updated ${g.type} memory (${arr.filter(Boolean).length} non-zero words).`);
+            }
+        });
+        ctrl.open();
+    }
+
+    function openPlaEditor(gate) {
+        plaEditingGateId = gate.id;
+        const rows = Array.isArray(gate.props?.rows) ? gate.props.rows : [];
+        $('plaRowsInput').value = rows.map(r => `${r.inPattern || r.in || ''} -> ${r.outPattern || r.out || ''}`).join('\n');
+        $('plaModal').hidden = false;
+    }
+
+    function enterSubcircuitEditor(subId) {
+        const current = history.doc;
+        const subDef = current.subcircuits?.[subId];
+        if (!subDef || !subDef.doc) {
+            setHint('Subcircuit definition not found.', true);
+            return;
+        }
+        subcircuitNavStack.push({
+            subcircuitId: subId,
+            parentDoc: L.clone(current),
+            parentSelected: selected ? { ...selected } : null,
+            parentView: { ...renderer.view },
+            undoStack: L.clone(history.undoStack),
+            redoStack: L.clone(history.redoStack)
+        });
+        history.undoStack = [];
+        history.redoStack = [];
+        history.replaceSilent(L.clone(subDef.doc));
+        selected = null;
+        clearWireDraft();
+        renderer.fit(doc());
+        recomputeAll();
+        setHint(`Editing subcircuit "${subDef.name}". Click "Save & Return to Parent" when done.`);
+    }
+
+    function syncInspectorProps(gate) {
+        const wrap = $('inspectorPropsWrap');
+        wrap.replaceChildren();
+        const type = gate.type;
+        const props = gate.props || {};
+        const addPropRow = (label, el) => {
+            const row = document.createElement('div');
+            row.className = 'logic-inspector-prop-row';
+            const lbl = document.createElement('label');
+            lbl.textContent = label;
+            row.append(lbl, el);
+            wrap.appendChild(row);
+        };
+
+        if (type === 'TUNNEL') {
+            const inp = document.createElement('input');
+            inp.type = 'text';
+            inp.value = props.label || gate.label || 'NET';
+            inp.addEventListener('change', () => {
+                commitGateMutation(g => {
+                    g.props = { ...(g.props || {}), label: inp.value.trim() || 'NET' };
+                    g.label = g.props.label;
+                }, false);
+            });
+            addPropRow('Tunnel Net', inp);
+        } else if (type === 'SPLITTER') {
+            const fanSel = document.createElement('input');
+            fanSel.type = 'number'; fanSel.min = '1'; fanSel.max = '16';
+            fanSel.value = String(props.fanOut || (Array.isArray(props.branches) ? props.branches.length : 2));
+            fanSel.addEventListener('change', () => {
+                const fo = Math.max(1, Math.min(16, Number(fanSel.value) || 2));
+                commitGateMutation(g => {
+                    g.props = { ...(g.props || {}), fanOut: fo };
+                    delete g.props.branches;
+                });
+            });
+            addPropRow('Split Fan-Out', fanSel);
+        } else if (type === 'PULL_RESISTOR') {
+            const sel = document.createElement('select');
+            [['up', 'Pull-Up (1)'], ['down', 'Pull-Down (0)']].forEach(([v, t]) => {
+                const o = document.createElement('option'); o.value = v; o.textContent = t;
+                o.selected = (props.direction || 'up') === v;
+                sel.appendChild(o);
+            });
+            sel.addEventListener('change', () => {
+                commitGateMutation(g => { g.props = { ...(g.props || {}), direction: sel.value }; }, false);
+            });
+            addPropRow('Pull Direction', sel);
+        } else if (type === 'BIT_EXTENDER') {
+            const inW = document.createElement('input');
+            inW.type = 'number'; inW.min = '1'; inW.max = '32';
+            inW.value = String(props.inWidth || gate.width || 4);
+            inW.addEventListener('change', () => {
+                commitGateMutation(g => { g.props = { ...(g.props || {}), inWidth: Math.max(1, Math.min(32, Number(inW.value) || 4)) }; });
+            });
+            addPropRow('In Width', inW);
+
+            const outW = document.createElement('input');
+            outW.type = 'number'; outW.min = '1'; outW.max = '32';
+            outW.value = String(props.outWidth || 8);
+            outW.addEventListener('change', () => {
+                commitGateMutation(g => { g.props = { ...(g.props || {}), outWidth: Math.max(1, Math.min(32, Number(outW.value) || 8)) }; });
+            });
+            addPropRow('Out Width', outW);
+
+            const modeSel = document.createElement('select');
+            [['zero', 'Zero Extend'], ['one', 'One Extend'], ['sign', 'Sign Extend'], ['input', 'Input Fill Pin']].forEach(([v, t]) => {
+                const o = document.createElement('option'); o.value = v; o.textContent = t;
+                o.selected = (props.extMode || 'zero') === v;
+                modeSel.appendChild(o);
+            });
+            modeSel.addEventListener('change', () => {
+                commitGateMutation(g => { g.props = { ...(g.props || {}), extMode: modeSel.value }; });
+            });
+            addPropRow('Extend Mode', modeSel);
+        } else if (type === 'TRANSISTOR_LOGIC') {
+            const sel = document.createElement('select');
+            [['n', 'nMOS (Active High Gate)'], ['p', 'pMOS (Active Low Gate)']].forEach(([v, t]) => {
+                const o = document.createElement('option'); o.value = v; o.textContent = t;
+                o.selected = (props.polarity || 'n') === v;
+                sel.appendChild(o);
+            });
+            sel.addEventListener('change', () => {
+                commitGateMutation(g => { g.props = { ...(g.props || {}), polarity: sel.value }; }, false);
+            });
+            addPropRow('MOS Polarity', sel);
+        } else if (type === 'RAM' || type === 'DUAL_RAM' || type === 'ROM') {
+            const ab = document.createElement('input');
+            ab.type = 'number'; ab.min = '1'; ab.max = '12';
+            ab.value = String(props.addrBits || 4);
+            ab.addEventListener('change', () => {
+                commitGateMutation(g => { g.props = { ...(g.props || {}), addrBits: Math.max(1, Math.min(12, Number(ab.value) || 4)) }; });
+            });
+            addPropRow('Address Bits', ab);
+
+            const db = document.createElement('input');
+            db.type = 'number'; db.min = '1'; db.max = '32';
+            db.value = String(props.dataBits || gate.width || 8);
+            db.addEventListener('change', () => {
+                const v = Math.max(1, Math.min(32, Number(db.value) || 8));
+                commitGateMutation(g => { g.width = v; g.props = { ...(g.props || {}), dataBits: v }; });
+            });
+            addPropRow('Data Bits', db);
+
+            const hexBtn = document.createElement('button');
+            hexBtn.type = 'button';
+            hexBtn.className = 'logic-accent-btn';
+            hexBtn.textContent = 'Edit Memory (Hex)…';
+            hexBtn.addEventListener('click', () => openMemoryHexEditor(gate));
+            wrap.appendChild(hexBtn);
+        } else if (type === 'PLA') {
+            const inC = document.createElement('input');
+            inC.type = 'number'; inC.min = '1'; inC.max = '8';
+            inC.value = String(props.inputs || 4);
+            inC.addEventListener('change', () => {
+                commitGateMutation(g => { g.props = { ...(g.props || {}), inputs: Math.max(1, Math.min(8, Number(inC.value) || 4)) }; });
+            });
+            addPropRow('PLA Inputs', inC);
+
+            const outC = document.createElement('input');
+            outC.type = 'number'; outC.min = '1'; outC.max = '8';
+            outC.value = String(props.outputs || 4);
+            outC.addEventListener('change', () => {
+                commitGateMutation(g => { g.props = { ...(g.props || {}), outputs: Math.max(1, Math.min(8, Number(outC.value) || 4)) }; });
+            });
+            addPropRow('PLA Outputs', outC);
+
+            const plaBtn = document.createElement('button');
+            plaBtn.type = 'button';
+            plaBtn.className = 'logic-accent-btn';
+            plaBtn.textContent = 'Edit PLA Table…';
+            plaBtn.addEventListener('click', () => openPlaEditor(gate));
+            wrap.appendChild(plaBtn);
+        } else if (type === 'SHIFTER_N') {
+            const sel = document.createElement('select');
+            [['lsl', 'Logical Left (LSL)'], ['lsr', 'Logical Right (LSR)'], ['asr', 'Arithmetic Right (ASR)'], ['rol', 'Rotate Left (ROL)'], ['ror', 'Rotate Right (ROR)']].forEach(([v, t]) => {
+                const o = document.createElement('option'); o.value = v; o.textContent = t;
+                o.selected = (props.shiftMode || 'lsl') === v;
+                sel.appendChild(o);
+            });
+            sel.addEventListener('change', () => {
+                commitGateMutation(g => { g.props = { ...(g.props || {}), shiftMode: sel.value }; }, false);
+            });
+            addPropRow('Shift Mode', sel);
+        } else if (type === 'BIT_FINDER') {
+            const sel = document.createElement('select');
+            [['low1', 'Lowest 1'], ['high1', 'Highest 1'], ['low0', 'Lowest 0'], ['high0', 'Highest 0']].forEach(([v, t]) => {
+                const o = document.createElement('option'); o.value = v; o.textContent = t;
+                o.selected = (props.mode || 'low1') === v;
+                sel.appendChild(o);
+            });
+            sel.addEventListener('change', () => {
+                commitGateMutation(g => { g.props = { ...(g.props || {}), mode: sel.value }; }, false);
+            });
+            addPropRow('Search Mode', sel);
+        } else if (['MULTIPLIER_N', 'DIVIDER_N', 'MINMAX_N', 'COMPARATOR_N'].includes(type)) {
+            const chk = document.createElement('input');
+            chk.type = 'checkbox';
+            chk.checked = Boolean(props.signed);
+            chk.addEventListener('change', () => {
+                commitGateMutation(g => { g.props = { ...(g.props || {}), signed: chk.checked }; }, false);
+            });
+            addPropRow('Signed (2s Comp)', chk);
+        } else if (['MUX8', 'DEC38', 'PRI_ENC83'].includes(type)) {
+            const sel = document.createElement('select');
+            [['0', 'Drive 0'], ['Z', 'Hi-Z (Floating)']].forEach(([v, t]) => {
+                const o = document.createElement('option'); o.value = v; o.textContent = t;
+                o.selected = (props.disabledMode || '0') === v;
+                sel.appendChild(o);
+            });
+            sel.addEventListener('change', () => {
+                commitGateMutation(g => { g.props = { ...(g.props || {}), disabledMode: sel.value }; }, false);
+            });
+            addPropRow('When Disabled', sel);
+        } else if (type === 'BIT_SELECTOR') {
+            const gw = document.createElement('input');
+            gw.type = 'number'; gw.min = '1'; gw.max = '16';
+            gw.value = String(props.groupWidth || 1);
+            gw.addEventListener('change', () => {
+                commitGateMutation(g => { g.props = { ...(g.props || {}), groupWidth: Math.max(1, Math.min(16, Number(gw.value) || 1)) }; });
+            });
+            addPropRow('Output Bits', gw);
+        } else if (type === 'DOT_MATRIX') {
+            const cols = document.createElement('input');
+            cols.type = 'number'; cols.min = '1'; cols.max = '16'; cols.value = String(props.cols || 5);
+            cols.addEventListener('change', () => {
+                commitGateMutation(g => { g.props = { ...(g.props || {}), cols: Math.max(1, Math.min(16, Number(cols.value) || 5)) }; });
+            });
+            addPropRow('Columns', cols);
+            const rows = document.createElement('input');
+            rows.type = 'number'; rows.min = '1'; rows.max = '16'; rows.value = String(props.rows || 7);
+            rows.addEventListener('change', () => {
+                commitGateMutation(g => { g.props = { ...(g.props || {}), rows: Math.max(1, Math.min(16, Number(rows.value) || 7)) }; });
+            });
+            addPropRow('Rows', rows);
+        } else if (type === 'BUTTON') {
+            const tog = document.createElement('input');
+            tog.type = 'checkbox'; tog.checked = Boolean(props.toggle);
+            tog.addEventListener('change', () => {
+                commitGateMutation(g => { g.props = { ...(g.props || {}), toggle: tog.checked }; }, false);
+            });
+            addPropRow('Latching Toggle', tog);
+            const al = document.createElement('input');
+            al.type = 'checkbox'; al.checked = Boolean(props.activeLow);
+            al.addEventListener('change', () => {
+                commitGateMutation(g => { g.props = { ...(g.props || {}), activeLow: al.checked }; }, false);
+            });
+            addPropRow('Active Low', al);
+        } else if (type === 'KEYBOARD') {
+            const kInp = document.createElement('input');
+            kInp.type = 'text';
+            kInp.placeholder = 'Type chars to enqueue…';
+            const sendBtn = document.createElement('button');
+            sendBtn.type = 'button';
+            sendBtn.textContent = 'Enqueue Keys';
+            sendBtn.addEventListener('click', () => {
+                const str = kInp.value;
+                if (!str) return;
+                const liveGate = doc().gates.find(x => x.id === gate.id);
+                if (!liveGate) return;
+                if (!liveGate.state) liveGate.state = { buffer: [], prevClk: null };
+                for (let i = 0; i < str.length; i++) liveGate.state.buffer.push(str.charCodeAt(i) & 0x7F);
+                kInp.value = '';
+                recomputeAll({ topologyChanged: false, truthChanged: false, clockTick: true });
+            });
+            addPropRow('Send ASCII', kInp);
+            wrap.appendChild(sendBtn);
+        } else if (type === 'TTY') {
+            const clrBtn = document.createElement('button');
+            clrBtn.type = 'button';
+            clrBtn.textContent = 'Clear TTY Screen';
+            clrBtn.addEventListener('click', () => {
+                const liveGate = doc().gates.find(x => x.id === gate.id);
+                if (liveGate && liveGate.state) liveGate.state.lines = [''];
+                recomputeAll({ topologyChanged: false, truthChanged: false, clockTick: true });
+            });
+            wrap.appendChild(clrBtn);
+        } else if (type === 'SUBCIRCUIT') {
+            const defs = Object.values(doc().subcircuits || {});
+            const sel = document.createElement('select');
+            if (!defs.length) {
+                const o = document.createElement('option');
+                o.value = ''; o.textContent = '(No subcircuits)';
+                sel.appendChild(o);
+            } else {
+                for (const d of defs) {
+                    const o = document.createElement('option');
+                    o.value = d.id; o.textContent = d.name;
+                    o.selected = (gate.subcircuitId || gate.props?.subcircuitId) === d.id;
+                    sel.appendChild(o);
+                }
+            }
+            sel.addEventListener('change', () => {
+                if (!sel.value) return;
+                commitGateMutation(g => {
+                    g.subcircuitId = sel.value;
+                    g.label = doc().subcircuits[sel.value]?.name || g.label;
+                });
+            });
+            addPropRow('Definition', sel);
+
+            const curSubId = gate.subcircuitId || gate.props?.subcircuitId;
+            if (curSubId && doc().subcircuits?.[curSubId]) {
+                const editBtn = document.createElement('button');
+                editBtn.type = 'button';
+                editBtn.className = 'logic-accent-btn';
+                editBtn.textContent = 'Edit Subcircuit Definition…';
+                editBtn.addEventListener('click', () => enterSubcircuitEditor(curSubId));
+                wrap.appendChild(editBtn);
+            }
+        }
+
+        wrap.hidden = wrap.children.length === 0;
+    }
+
     function syncInspector() {
         const card = $('inspectorCard');
         const gateCtrls = $('gateInspectorControls');
         const ioCtrls = $('ioInspectorControls');
+        const extCtrls = $('extInspectorControls');
+        const negRow = $('inspectorNegatedRow');
+        const propsWrap = $('inspectorPropsWrap');
         const toggleValBtn = $('toggleSelectedValueBtn');
         const rotateBtn = $('rotateSelectedBtn');
         const dupBtn = $('duplicateSelectedBtn');
+
+        const hideExtFields = () => {
+            extCtrls.hidden = true;
+            negRow.hidden = true;
+            propsWrap.hidden = true;
+            [
+                'inspectorWidth', 'inspectorWidthLabel',
+                'inspectorRadix', 'inspectorRadixLabel',
+                'inspectorBusValue', 'inspectorBusValueLabel',
+                'inspectorXorMode', 'inspectorXorModeLabel',
+                'inspectorOutputMode', 'inspectorOutputModeLabel',
+                'inspectorTrigger', 'inspectorTriggerLabel',
+                'inspectorDelay', 'inspectorDelayLabel'
+            ].forEach(id => { if ($(id)) $(id).hidden = true; });
+        };
 
         if (!selected) {
             card.hidden = true;
@@ -347,6 +863,7 @@
             $('inspectorTitle').textContent = bendCount ? `Selected Wire (${bendCount} joint${bendCount === 1 ? '' : 's'})` : 'Selected Wire';
             gateCtrls.hidden = true;
             ioCtrls.hidden = true;
+            hideExtFields();
             if (bendCount > 0) {
                 toggleValBtn.hidden = false;
                 toggleValBtn.textContent = '↺ Reset Wire Bends (Auto-Route)';
@@ -366,14 +883,23 @@
         }
 
         card.hidden = false;
+        hideExtFields();
         const { kind, node } = found;
 
         if (kind === 'gate') {
-            const spec = L.BLOCK_SPECS && L.BLOCK_SPECS[node.type];
+            const spec = L.getBlockSpec ? L.getBlockSpec(node, doc()) : (L.BLOCK_SPECS && L.BLOCK_SPECS[node.type]);
             $('inspectorTitle').textContent = spec ? `${spec.subLabel} (${spec.label})` : `${node.type} Gate`;
             gateCtrls.hidden = false;
             ioCtrls.hidden = true;
-            if (spec && spec.stateful) {
+
+            if (node.type === 'BUTTON') {
+                toggleValBtn.hidden = false;
+                toggleValBtn.textContent = `Button: ${node.state?.pressed ? 'PRESSED (1)' : 'RELEASED (0)'} · Click to Toggle`;
+            } else if (node.type === 'DIP_SWITCH') {
+                toggleValBtn.hidden = false;
+                const v = (node.state?.value ?? 0) >>> 0;
+                toggleValBtn.textContent = `DIP = 0x${v.toString(16).toUpperCase()} · Click to Increment`;
+            } else if (spec && spec.stateful && !['RAM', 'DUAL_RAM', 'ROM', 'TTY', 'KEYBOARD', 'RTC', 'SUBCIRCUIT', 'MATRIX_KEYPAD'].includes(node.type)) {
                 toggleValBtn.hidden = false;
                 if (node.type === 'CLOCK' || node.type === 'TIMER555') {
                     const q = node.state?.q ? 1 : 0;
@@ -387,6 +913,9 @@
                 } else if (['REG4', 'SREG4', 'SISO4', 'PISO4', 'USR4', 'JOHN4'].includes(node.type)) {
                     const b = Array.isArray(node.state?.bits) ? node.state.bits : [0, 0, 0, 0];
                     toggleValBtn.textContent = `Bits [${b[3]}${b[2]}${b[1]}${b[0]}] · Clear to 0000`;
+                } else if (['REGISTER_N', 'COUNTER_N', 'SHIFT_REG_N', 'RANDOM'].includes(node.type)) {
+                    const v = node.type === 'RANDOM' ? (node.state?.q ?? 0) : (node.state?.value ?? 0);
+                    toggleValBtn.textContent = `Value = 0x${(v >>> 0).toString(16).toUpperCase()} · Clear to 0`;
                 } else {
                     const q = node.state?.q ? 1 : 0;
                     toggleValBtn.textContent = `Stored Q = ${q} · Click to Toggle Memory`;
@@ -398,12 +927,60 @@
             dupBtn.hidden = false;
 
             $('inspectorGateType').value = node.type;
-            const fixedFanIn = L.SINGLE_INPUT_GATES.has(node.type) || Boolean(spec);
+            const variableFanIn = L.MULTI_INPUT_GATES ? L.MULTI_INPUT_GATES.has(node.type) : !spec;
+            const fixedFanIn = L.SINGLE_INPUT_GATES.has(node.type) || (Boolean(spec) && !variableFanIn);
             $('inspectorFanIn').hidden = fixedFanIn;
             $('inspectorFanInLabel').hidden = fixedFanIn;
             if (!fixedFanIn) {
                 $('inspectorFanIn').value = String(node.fanIn);
             }
+
+            // Extended gate/component attributes (bit width controls removed for clean 1-bit schematic focus)
+            if (!spec) {
+                extCtrls.hidden = false;
+                $('inspectorOutputMode').hidden = false;
+                $('inspectorOutputModeLabel').hidden = false;
+                $('inspectorOutputMode').value = node.outputMode || '01';
+
+                if (node.type === 'XOR' || node.type === 'XNOR') {
+                    $('inspectorXorMode').hidden = false;
+                    $('inspectorXorModeLabel').hidden = false;
+                    $('inspectorXorMode').value = node.xorMode || 'odd';
+                }
+
+                // Input negation bubbles
+                const fanIn = L.normalizeFanIn(node.type, node.fanIn, node, doc());
+                const pills = $('inspectorNegatedPills');
+                pills.replaceChildren();
+                const negMask = node.negatedMask || 0;
+                for (let i = 0; i < fanIn; i++) {
+                    const btn = document.createElement('button');
+                    btn.type = 'button';
+                    btn.className = 'logic-neg-pill';
+                    const isNeg = Boolean((negMask >>> i) & 1);
+                    btn.setAttribute('aria-pressed', String(isNeg));
+                    btn.textContent = isNeg ? `○ In${i}` : `In${i}`;
+                    btn.addEventListener('click', () => {
+                        commitGateMutation(g => {
+                            g.negatedMask = ((g.negatedMask || 0) ^ (1 << i)) >>> 0;
+                        });
+                    });
+                    pills.appendChild(btn);
+                }
+                negRow.hidden = false;
+            }
+            if (spec?.clocked) {
+                extCtrls.hidden = false;
+                $('inspectorTrigger').hidden = false;
+                $('inspectorTriggerLabel').hidden = false;
+                $('inspectorTrigger').value = node.trigger || 'rising';
+            }
+            extCtrls.hidden = false;
+            $('inspectorDelay').hidden = false;
+            $('inspectorDelayLabel').hidden = false;
+            $('inspectorDelay').value = String(node.delay || 1);
+
+            syncInspectorProps(node);
         } else if (kind === 'input') {
             $('inspectorTitle').textContent = `Input ${node.name}`;
             gateCtrls.hidden = true;
@@ -417,7 +994,9 @@
             const sel = $('inspectorIoName');
             sel.replaceChildren();
             const used = new Set(doc().inputs.filter(i => i.id !== node.id).map(i => i.name));
-            for (const name of L.INPUT_NAMES) {
+            const allInNames = [...L.INPUT_NAMES];
+            if (!allInNames.includes(node.name)) allInNames.unshift(node.name);
+            for (const name of allInNames) {
                 const opt = document.createElement('option');
                 opt.value = name;
                 opt.textContent = used.has(name) ? `${name} (swap)` : name;
@@ -436,7 +1015,9 @@
             const sel = $('inspectorIoName');
             sel.replaceChildren();
             const used = new Set(doc().outputs.filter(o => o.id !== node.id).map(o => o.name));
-            for (const name of L.OUTPUT_NAMES) {
+            const allOutNames = [...L.OUTPUT_NAMES];
+            if (!allOutNames.includes(node.name)) allOutNames.unshift(node.name);
+            for (const name of allOutNames) {
                 const opt = document.createElement('option');
                 opt.value = name;
                 opt.textContent = used.has(name) ? `${name} (swap)` : name;
@@ -444,11 +1025,16 @@
                 sel.appendChild(opt);
             }
         } else if (kind === 'const') {
-            $('inspectorTitle').textContent = `Constant ${node.value ? '1' : '0'}`;
+            const isSw = Boolean(node.isSwitch);
+            $('inspectorTitle').textContent = isSw
+                ? `Switch (${node.value ? '1 · Closed' : '0 · Open'})`
+                : `Constant ${node.value ? '1' : '0'}`;
             gateCtrls.hidden = true;
             ioCtrls.hidden = true;
             toggleValBtn.hidden = false;
-            toggleValBtn.textContent = `Constant Value: ${node.value ? '1' : '0'} · Click to Flip`;
+            toggleValBtn.textContent = isSw
+                ? `Switch: ${node.value ? '1 (Closed)' : '0 (Open)'} · Click to Toggle`
+                : `Constant Value: ${node.value ? '1' : '0'} · Click to Flip`;
             rotateBtn.hidden = true;
             dupBtn.hidden = false;
         }
@@ -469,15 +1055,73 @@
         }
     }
 
+    function getEffectiveTruthValue(outName, row) {
+        const edited = editedTruthByOutput.get(outName);
+        if (edited && row.index < edited.length) {
+            return edited[row.index];
+        }
+        return row.outputs[outName];
+    }
+
+    function cycleTruthCell(outName, rowIndex, currentVal) {
+        const nextVal = currentVal === 0 ? 1 : (currentVal === 1 ? '-' : 0);
+        const maxMapVars = Math.min(6, truthTable.vars.length);
+        const numRows = 1 << maxMapVars;
+        if (!editedTruthByOutput.has(outName)) {
+            const arr = [];
+            for (let i = 0; i < numRows; i++) {
+                const r = truthTable.rows[i];
+                const raw = r ? r.outputs[outName] : 0;
+                arr.push((raw === 0 || raw === 1 || raw === '-') ? raw : 0);
+            }
+            editedTruthByOutput.set(outName, arr);
+        }
+        const arr = editedTruthByOutput.get(outName);
+        if (rowIndex < arr.length) arr[rowIndex] = nextVal;
+
+        if (!dontCaresByOutput.has(outName)) dontCaresByOutput.set(outName, new Set());
+        const dcSet = dontCaresByOutput.get(outName);
+        if (nextVal === '-') dcSet.add(rowIndex);
+        else dcSet.delete(rowIndex);
+
+        if (hasSimplifier && maxMapVars > 0) {
+            const style = $('notationSelect')?.value || 'compact';
+            simplifiedByOutput.set(outName, L.simplify({
+                vars: truthTable.vars.slice(0, maxMapVars),
+                truthBits: arr,
+                style
+            }));
+        }
+        $('applyTruthTableBtn').hidden = false;
+        renderTruthTablePanel();
+        if (hasSimplifier) {
+            renderKmapPanel();
+            renderSimplifyPanel();
+        }
+    }
+
     function renderTruthTablePanel() {
         const thead = $('truthTableHead');
         const tbody = $('truthTableBody');
         const idCard = $('functionIdentityCard');
+        const unsupBox = $('truthUnsupportedMsg');
         thead.replaceChildren();
         tbody.replaceChildren();
         idCard.replaceChildren();
 
+        if (truthTable.unsupportedReason) {
+            if (unsupBox) {
+                unsupBox.hidden = false;
+                unsupBox.textContent = truthTable.unsupportedReason === 'memory'
+                    ? 'Truth table extraction is disabled for circuits containing RAM / ROM memory blocks.'
+                    : 'Truth table extraction is disabled for circuits containing multi-bit buses (width > 1) or splitters.';
+            }
+            return;
+        }
+        if (unsupBox) unsupBox.hidden = true;
+
         const { vars, outputs, rows, outputSummaries } = truthTable;
+        $('applyTruthTableBtn').hidden = editedTruthByOutput.size === 0;
 
         const headRow = document.createElement('tr');
         if (vars.length === 0) {
@@ -510,9 +1154,11 @@
         for (const r of rows) {
             const tr = document.createElement('tr');
             if (r.active) tr.className = 'active-row';
-            tr.title = 'Click to apply this input state on the schematic';
+            tr.title = editTruthMode
+                ? 'Click output cells to cycle 0 → 1 → - (don\'t-care)'
+                : 'Click to apply this input state on the schematic';
             tr.addEventListener('click', () => {
-                applyInputCombination(r.inputBits);
+                if (!editTruthMode) applyInputCombination(r.inputBits);
             });
 
             if (vars.length === 0) {
@@ -535,10 +1181,18 @@
                 tr.appendChild(td);
             } else {
                 for (const o of outputs) {
-                    const val = r.outputs[o.name];
+                    const val = getEffectiveTruthValue(o.name, r);
                     const td = document.createElement('td');
-                    td.className = 'out-col ' + (val === 1 ? 'val-1' : 'val-0');
+                    td.className = 'out-col '
+                        + (val === 1 ? 'val-1' : val === '-' ? 'val-dc' : 'val-0')
+                        + (editTruthMode ? ' editable-cell' : '');
                     td.textContent = String(val);
+                    if (editTruthMode) {
+                        td.addEventListener('click', ev => {
+                            ev.stopPropagation();
+                            cycleTruthCell(o.name, r.index, val);
+                        });
+                    }
                     tr.appendChild(td);
                 }
             }
@@ -564,35 +1218,129 @@
             idCard.append(dt, dd);
         };
 
-        addRow(`Output ${focusedSummary.name} Minterms`, focusedSummary.minterms.length ? `Σm(${focusedSummary.minterms.join(', ')})` : '∅ (Always 0)');
-        addRow(`Output ${focusedSummary.name} Maxterms`, focusedSummary.maxterms.length ? `ΠM(${focusedSummary.maxterms.join(', ')})` : '∅ (Always 1)');
-        addRow('16-Bit Truth Mask', `0x${focusedSummary.mask16.toString(16).toUpperCase().padStart(4, '0')}`);
+        const simp = simplifiedByOutput.get(focusedSummary.name);
+        const mins = simp ? simp.minterms : focusedSummary.minterms;
+        const maxs = simp ? simp.maxterms : focusedSummary.maxterms;
+        const dcs = simp?.dontCares || focusedSummary.dontCares || [];
+
+        addRow(`Output ${focusedSummary.name} Minterms`, mins.length ? `Σm(${mins.join(', ')})` : '∅ (Always 0)');
+        if (dcs.length) addRow(`Don't-Cares`, `Σd(${dcs.join(', ')})`);
+        addRow(`Output ${focusedSummary.name} Maxterms`, maxs.length ? `ΠM(${maxs.join(', ')})` : '∅ (Always 1)');
+        if (vars.length <= 4) {
+            addRow('16-Bit Truth Mask', `0x${focusedSummary.mask16.toString(16).toUpperCase().padStart(4, '0')}`);
+        }
+    }
+
+    function sortDocInputs(inputs) {
+        return [...(inputs || [])].sort((a, b) => {
+            const ia = L.INPUT_NAMES.indexOf(a.name);
+            const ib = L.INPUT_NAMES.indexOf(b.name);
+            if (ia >= 0 && ib >= 0) return ia - ib;
+            if (ia >= 0) return -1;
+            if (ib >= 0) return 1;
+            return String(a.name).localeCompare(String(b.name));
+        });
+    }
+
+    function sortDocOutputs(outputs) {
+        return [...(outputs || [])].sort((a, b) => {
+            const ia = L.OUTPUT_NAMES.indexOf(a.name);
+            const ib = L.OUTPUT_NAMES.indexOf(b.name);
+            if (ia >= 0 && ib >= 0) return ia - ib;
+            if (ia >= 0) return -1;
+            if (ib >= 0) return 1;
+            return String(a.name).localeCompare(String(b.name));
+        });
     }
 
     function applyInputCombination(bits) {
-        const sortedInputs = [...doc().inputs].sort(
-            (a, b) => L.INPUT_NAMES.indexOf(a.name) - L.INPUT_NAMES.indexOf(b.name)
-        );
-        if (!sortedInputs.length) return;
-        sortedInputs.forEach((inp, idx) => {
+        const orderedInputs = (truthTable && Array.isArray(truthTable.inputs) && truthTable.inputs.length === doc().inputs.length)
+            ? truthTable.inputs.map(ti => doc().inputs.find(inp => inp.id === ti.id)).filter(Boolean)
+            : sortDocInputs(doc().inputs);
+        if (!orderedInputs.length) return;
+        orderedInputs.forEach((inp, idx) => {
             if (idx < bits.length) inp.value = bits[idx] ? 1 : 0;
         });
         recomputeInputToggle();
     }
 
     function applyMintermIndex(mintermIndex) {
-        const kmapVars = truthTable.vars.slice(0, 4);
+        const kmapVars = truthTable.vars.slice(0, 6);
         const k = kmapVars.length;
         if (!k) return;
-        const sortedInputs = [...doc().inputs].sort(
-            (a, b) => L.INPUT_NAMES.indexOf(a.name) - L.INPUT_NAMES.indexOf(b.name)
-        );
+        const orderedInputs = (truthTable && Array.isArray(truthTable.inputs) && truthTable.inputs.length === doc().inputs.length)
+            ? truthTable.inputs.map(ti => doc().inputs.find(inp => inp.id === ti.id)).filter(Boolean)
+            : sortDocInputs(doc().inputs);
         for (let j = 0; j < k; j++) {
-            if (sortedInputs[j]) {
-                sortedInputs[j].value = (mintermIndex >> (k - 1 - j)) & 1;
+            if (orderedInputs[j]) {
+                orderedInputs[j].value = (mintermIndex >> (k - 1 - j)) & 1;
             }
         }
         recomputeInputToggle();
+    }
+
+    const KMAP_LOOP_COLORS = ['#37e0a1', '#38bdf8', '#f59e0b', '#a855f7', '#f43f5e', '#ec4899', '#14b8a6', '#84cc16'];
+
+    function drawKmapLoopOverlays(table, svg, kmap) {
+        if (!svg || !kmap || !Array.isArray(kmap.loopBoxes) || !kmap.loopBoxes.length) return;
+        const tbody = table.querySelector('tbody');
+        if (!tbody) return;
+        const cellAt = (r, c) => tbody.children[r]?.children[c + 1] || null; // +1 for row header th
+        const R = kmap.cells.length;
+        const C = kmap.cells[0]?.length || 0;
+        if (!R || !C) return;
+
+        svg.setAttribute('width', String(table.offsetWidth));
+        svg.setAttribute('height', String(table.offsetHeight));
+        svg.setAttribute('viewBox', `0 0 ${table.offsetWidth} ${table.offsetHeight}`);
+        svg.replaceChildren();
+
+        const svgNS = 'http://www.w3.org/2000/svg';
+        kmap.loopBoxes.forEach(box => {
+            const col = KMAP_LOOP_COLORS[box.termIndex % KMAP_LOOP_COLORS.length];
+            const isAct = activeKmapGroup === null || activeKmapGroup === box.termIndex;
+            const opacity = activeKmapGroup === null ? 0.8 : (isAct ? 1 : 0.16);
+            const inset = 3 + (box.termIndex % 3) * 2.5;
+
+            const addRect = (r0, rSpan, c0, cSpan) => {
+                const rEnd = (r0 + rSpan - 1) % R;
+                const cEnd = (c0 + cSpan - 1) % C;
+                const tl = cellAt(r0, c0);
+                const br = cellAt(rEnd, cEnd);
+                if (!tl || !br) return;
+                const x = tl.offsetLeft + inset;
+                const y = tl.offsetTop + inset;
+                const w = (br.offsetLeft + br.offsetWidth) - tl.offsetLeft - inset * 2;
+                const h = (br.offsetTop + br.offsetHeight) - tl.offsetTop - inset * 2;
+                if (w <= 2 || h <= 2) return;
+                const rect = document.createElementNS(svgNS, 'rect');
+                rect.setAttribute('x', String(x));
+                rect.setAttribute('y', String(y));
+                rect.setAttribute('width', String(w));
+                rect.setAttribute('height', String(h));
+                rect.setAttribute('rx', '8');
+                rect.setAttribute('fill', 'none');
+                rect.setAttribute('stroke', col);
+                rect.setAttribute('stroke-width', isAct && activeKmapGroup !== null ? '2.5' : '1.8');
+                rect.setAttribute('stroke-opacity', String(opacity));
+                if (box.wrapsH || box.wrapsV) rect.setAttribute('stroke-dasharray', '4 2');
+                svg.appendChild(rect);
+            };
+
+            // Split wrap-around boxes cleanly across edges
+            const rParts = box.wrapsV
+                ? [{ r0: box.rowStart, span: R - box.rowStart }, { r0: 0, span: box.rowSpan - (R - box.rowStart) }]
+                : [{ r0: box.rowStart, span: box.rowSpan }];
+            const cParts = box.wrapsH
+                ? [{ c0: box.colStart, span: C - box.colStart }, { c0: 0, span: box.colSpan - (C - box.colStart) }]
+                : [{ c0: box.colStart, span: box.colSpan }];
+
+            for (const rp of rParts) {
+                for (const cp of cParts) {
+                    if (rp.span > 0 && cp.span > 0) addRect(rp.r0, rp.span, cp.c0, cp.span);
+                }
+            }
+        });
     }
 
     function renderKmapPanel() {
@@ -602,11 +1350,21 @@
         chipsWrap.replaceChildren();
 
         $('kmapOutputLabel').textContent = `Output ${focusedOutputName}`;
-        const simp = simplifiedByOutput.get(focusedOutputName);
-        if (!simp) {
+        if (truthTable.unsupportedReason) {
             const p = document.createElement('p');
             p.className = 'logic-panel-hint';
-            p.textContent = 'Wire a complete combinational circuit to Output ' + focusedOutputName + ' to generate its Karnaugh map.';
+            p.textContent = 'K-Map is unavailable for multi-bit bus or memory circuits.';
+            container.appendChild(p);
+            return;
+        }
+
+        const simp = simplifiedByOutput.get(focusedOutputName);
+        if (!simp || !simp.kmap) {
+            const p = document.createElement('p');
+            p.className = 'logic-panel-hint';
+            p.textContent = truthTable.vars.length > 6
+                ? 'K-Map supports up to 6 variables (current circuit has ' + truthTable.vars.length + ').'
+                : 'Wire a complete combinational circuit to Output ' + focusedOutputName + ' to generate its Karnaugh map.';
             container.appendChild(p);
             return;
         }
@@ -622,17 +1380,20 @@
             }
         }
 
-        if (truthTable.vars.length > 4) {
+        if (truthTable.vars.length > 6) {
             const extraSlice = truthTable.inputs
-                .slice(4)
+                .slice(6)
                 .map(inp => `${inp.name}=${inp.value ? 1 : 0}`)
                 .join(', ');
             const sliceNote = document.createElement('p');
             sliceNote.className = 'logic-panel-hint';
             sliceNote.style.marginBottom = '6px';
-            sliceNote.textContent = `4-Variable K-Map (${kmap.vars.join(', ')}) conditioned on slice: ${extraSlice}`;
+            sliceNote.textContent = `6-Variable K-Map (${kmap.vars.join(', ')}) conditioned on slice: ${extraSlice}`;
             container.appendChild(sliceNote);
         }
+
+        const stage = document.createElement('div');
+        stage.className = 'logic-kmap-stage' + (kLen >= 5 ? ' logic-kmap-compact' : '');
 
         const table = document.createElement('table');
         table.className = 'logic-kmap-table';
@@ -664,11 +1425,13 @@
                 const td = document.createElement('td');
                 const inHighlightGroup = activeKmapGroup !== null && cell.groups.includes(activeKmapGroup);
                 td.className = 'logic-kmap-cell'
-                    + (cell.value === 1 ? ' is-one' : '')
+                    + (cell.value === 1 ? ' is-one' : cell.value === '-' ? ' is-dc' : '')
                     + (cell.minterm === activeMinterm ? ' active-minterm' : '')
                     + (inHighlightGroup ? ' group-highlight' : '');
                 td.dataset.minterm = String(cell.minterm);
-                td.title = `m${cell.minterm} · Click to set inputs to this cell`;
+                td.title = editTruthMode
+                    ? `m${cell.minterm} · Click to cycle 0 → 1 → -`
+                    : `m${cell.minterm} · Click to set inputs to this cell`;
                 td.textContent = String(cell.value);
 
                 const sub = document.createElement('span');
@@ -677,14 +1440,24 @@
                 td.appendChild(sub);
 
                 td.addEventListener('click', () => {
-                    applyMintermIndex(cell.minterm);
+                    if (editTruthMode) {
+                        cycleTruthCell(focusedOutputName, cell.minterm, cell.value);
+                    } else {
+                        applyMintermIndex(cell.minterm);
+                    }
                 });
                 tr.appendChild(td);
             }
             tbody.appendChild(tr);
         });
         table.appendChild(tbody);
-        container.appendChild(table);
+
+        const svgNS = 'http://www.w3.org/2000/svg';
+        const svg = document.createElementNS(svgNS, 'svg');
+        svg.setAttribute('class', 'logic-kmap-svg');
+        stage.append(table, svg);
+        container.appendChild(stage);
+        requestAnimationFrame(() => drawKmapLoopOverlays(table, svg, kmap));
 
         // Render clickable Prime Implicant group chips
         if (sop.constant === 0 || sop.constant === 1) {
@@ -699,8 +1472,10 @@
             const chip = document.createElement('button');
             chip.type = 'button';
             chip.className = 'logic-group-chip' + (activeKmapGroup === gIdx ? ' active' : '');
+            const color = KMAP_LOOP_COLORS[gIdx % KMAP_LOOP_COLORS.length];
+            chip.style.borderColor = color;
             const termStr = L.formatProductTerm(term.literals, style);
-            chip.textContent = `${termStr}  [m${term.minterms.join(',m')}]`;
+            chip.textContent = `${termStr}  [m${(term.minterms || []).join(',m')}]`;
             chip.addEventListener('mouseenter', () => {
                 activeKmapGroup = gIdx;
                 renderKmapPanel();
@@ -783,13 +1558,31 @@
         $('statGates').textContent = String(s.gates);
         $('statInputs').textContent = String(s.inputs);
         $('statOutputs').textContent = String(s.outputs);
+        const maxInputs = L.MAX_INPUTS || L.INPUT_NAMES.length || 8;
+        const maxOutputs = L.MAX_OUTPUTS || L.OUTPUT_NAMES.length || 8;
+        if ($('statInputsMax')) $('statInputsMax').textContent = `/${maxInputs}`;
+        if ($('statOutputsMax')) $('statOutputsMax').textContent = `/${maxOutputs}`;
         $('statDepth').textContent = String(s.depth);
         $('statTransistors').textContent = String(s.transistors);
+        if ($('statSimTick')) $('statSimTick').textContent = String(simTick);
+
+        const oscBadge = $('oscIndicatorBadge');
+        if (oscBadge) {
+            const isOsc = Boolean(evaluation.isOscillating);
+            oscBadge.hidden = !isOsc;
+            if (isOsc) {
+                const pts = evaluation.oscPoints ? evaluation.oscPoints.size : 0;
+                oscBadge.textContent = `⚠ Oscillating${pts ? ` (${pts})` : ''}`;
+            }
+        }
 
         const statusEl = $('statStatus');
-        if (evaluation.hasLoop) {
+        if (evaluation.isOscillating || evaluation.hasLoop) {
             statusEl.className = 'logic-status-err';
-            statusEl.textContent = '⚠ Feedback loop detected';
+            statusEl.textContent = evaluation.isOscillating ? '⚠ Oscillation detected' : '⚠ Feedback loop detected';
+        } else if (evaluation.widthErrors && evaluation.widthErrors.length > 0) {
+            statusEl.className = 'logic-status-warn';
+            statusEl.textContent = `⚠ Width mismatch (${evaluation.widthErrors.length})`;
         } else {
             const anyFloatingOut = doc().outputs.some(o => !evaluation.nodes.get(o.id)?.valid);
             if (anyFloatingOut) {
@@ -824,7 +1617,7 @@
                 currentDoc,
                 cursorWorld,
                 18 / renderer.view.zoom,
-                wireStartPin.role === 'out' ? 'in' : 'out',
+                wireStartPin,
                 geom.pins
             );
             const snapTarget = snapPin || L.snapPoint(cursorWorld, $('snapToggle').checked);
@@ -837,7 +1630,8 @@
             placementPreview = {
                 tool,
                 point: L.snapPoint(cursorWorld, snap),
-                rotation: placementRotation
+                rotation: placementRotation,
+                subcircuitId: activeSubcircuitId
             };
         }
 
@@ -892,11 +1686,15 @@
         } else if (tool === 'wire') {
             setHint('Click any pin to start a wire, click empty space to bend around parts, click a target pin to finish (Backspace undoes bend, Esc cancels).');
         } else if (tool === 'input') {
+            const maxIn = L.MAX_INPUTS || 8;
             const nextName = L.nextInputName(doc());
-            setHint(nextName ? `Click on the canvas to place Input ${nextName} (up to 12 inputs A–P).` : 'Maximum of 12 inputs (A–P) reached.');
+            setHint(nextName && doc().inputs.length < maxIn ? `Click on the canvas to place Input ${nextName} (up to ${maxIn} inputs).` : `Maximum of ${maxIn} inputs reached.`);
         } else if (tool === 'output') {
+            const maxOut = L.MAX_OUTPUTS || 8;
             const nextName = L.nextOutputName(doc());
-            setHint(nextName ? `Click on the canvas to place Output ${nextName} (up to 8 outputs F–V).` : 'Maximum of 8 outputs (F–V) reached.');
+            setHint(nextName && doc().outputs.length < maxOut ? `Click on the canvas to place Output ${nextName} (up to ${maxOut} outputs).` : `Maximum of ${maxOut} outputs reached.`);
+        } else if (tool === 'switch') {
+            setHint('Click on the canvas to place a toggle Switch (0/1 — click to open/close; excluded from Truth Table & K-Map).');
         } else if (tool === 'const1' || tool === 'const0') {
             setHint(`Click on the canvas to place a constant ${tool === 'const1' ? '1' : '0'} source.`);
         } else if (tool === 'pan') {
@@ -910,14 +1708,15 @@
     function autoConnectDroppedNode(targetDoc, nodeId) {
         const found = L.findNode(targetDoc, nodeId);
         if (!found) return;
-        const myPins = L.nodePins(found.node, found.kind);
+        const myPins = L.nodePins(found.node, found.kind, targetDoc);
         const all = L.allPins(targetDoc);
         const occupiedInputs = new Set(targetDoc.wires.map(w => L.pinKey(w.to.nodeId, w.to.pin)));
         for (const mp of myPins) {
             for (const other of all.values()) {
-                if (other.nodeId === nodeId || other.role === mp.role) continue;
+                if (other.nodeId === nodeId) continue;
+                if (!L.canConnectPins(mp, other)) continue;
                 const inPin = mp.role === 'in' ? mp : other;
-                if (occupiedInputs.has(inPin.key)) continue;
+                if (inPin.role === 'in' && !inPin.multiDriver && occupiedInputs.has(inPin.key)) continue;
                 if (Math.hypot(mp.x - other.x, mp.y - other.y) <= 8) {
                     if (L.connectWire(targetDoc, mp, other)) {
                         occupiedInputs.add(inPin.key);
@@ -935,29 +1734,56 @@
         let createdKind = null;
 
         if (tool === 'input') {
+            const maxIn = L.MAX_INPUTS || 8;
+            if (next.inputs.length >= maxIn) {
+                setHint(`Maximum of ${maxIn} inputs reached.`, true);
+                return false;
+            }
             created = L.createInput(next, pt.x, pt.y);
             if (!created) {
-                setHint('Maximum of 12 inputs (A–P) reached.', true);
+                setHint(`Maximum of ${maxIn} inputs reached.`, true);
                 return false;
             }
             next.inputs.push(created);
             createdKind = 'input';
         } else if (tool === 'output') {
+            const maxOut = L.MAX_OUTPUTS || 8;
+            if (next.outputs.length >= maxOut) {
+                setHint(`Maximum of ${maxOut} outputs reached.`, true);
+                return false;
+            }
             created = L.createOutput(next, pt.x, pt.y);
             if (!created) {
-                setHint('Maximum of 8 outputs (F–V) reached.', true);
+                setHint(`Maximum of ${maxOut} outputs reached.`, true);
                 return false;
             }
             next.outputs.push(created);
             focusedOutputName = created.name;
             createdKind = 'output';
+        } else if (tool === 'switch') {
+            created = L.createSwitch ? L.createSwitch(pt.x, pt.y, 0) : L.createConst(0, pt.x, pt.y, { isSwitch: true });
+            next.consts.push(created);
+            createdKind = 'const';
         } else if (tool === 'const1' || tool === 'const0') {
             created = L.createConst(tool === 'const1' ? 1 : 0, pt.x, pt.y);
             next.consts.push(created);
             createdKind = 'const';
-        } else if (L.GATE_TYPES.includes(tool)) {
-            created = L.createGate(tool, pt.x, pt.y, 2);
-            created.rotation = placementRotation;
+        } else if (L.isKnownGateType ? L.isKnownGateType(tool) : L.GATE_TYPES.includes(tool)) {
+            let subId = null;
+            if (tool === 'SUBCIRCUIT') {
+                const subKeys = Object.keys(next.subcircuits || {});
+                if (!subKeys.length) {
+                    setHint('Create or package a Subcircuit first (🧩 Subckts button).', true);
+                    openSubcircuitModal();
+                    return false;
+                }
+                subId = (activeSubcircuitId && next.subcircuits[activeSubcircuitId]) ? activeSubcircuitId : subKeys[0];
+            }
+            created = L.createGate(tool, pt.x, pt.y, 2, null, {
+                rotation: placementRotation,
+                subcircuitId: subId,
+                doc: next
+            });
             next.gates.push(created);
             createdKind = 'gate';
         }
@@ -995,36 +1821,43 @@
         }
     }
 
-    // Populate examples dropdown (starts on empty workspace, matching Circuits Lab)
+    // Populate examples dropdown (clean 1-bit PRESETS)
     const exampleSelect = $('exampleSelect');
-    for (const [id, preset] of Object.entries(L.PRESETS)) {
+    for (const [id, preset] of Object.entries(L.PRESETS || {})) {
         const opt = document.createElement('option');
         opt.value = id;
         opt.textContent = preset.name;
         exampleSelect.appendChild(opt);
     }
 
-    exampleSelect.addEventListener('change', () => {
-        const id = exampleSelect.value;
+    function loadPresetById(id) {
         if (!id) {
             history.commit(L.blank());
             selected = null;
             clearWireDraft();
             activeKmapGroup = null;
+            dontCaresByOutput.clear();
+            editedTruthByOutput.clear();
             renderer.fit(doc());
             recomputeAll();
-            setHint('Workspace cleared. Place inputs (A–P), gates/blocks, and outputs (F–V), or choose an example.');
+            setHint('Workspace cleared. Place inputs, gates/blocks, and outputs, or choose an example.');
             return;
         }
-        const preset = L.PRESETS[id];
+        const preset = L.PRESETS?.[id] || L.EXTENDED_PRESETS?.[id];
         if (!preset) return;
         history.commit(L.makePreset(id));
         selected = null;
         clearWireDraft();
         activeKmapGroup = null;
+        dontCaresByOutput.clear();
+        editedTruthByOutput.clear();
         renderer.fit(doc());
         recomputeAll();
         setHint(preset.description);
+    }
+
+    exampleSelect.addEventListener('change', () => {
+        loadPresetById(exampleSelect.value);
     });
 
     // Header buttons
@@ -1072,8 +1905,9 @@
             if (g.type === 'CLOCK' || g.type === 'TIMER555') {
                 delete g._lastToggleMs;
                 g.running = true;
-            } else if (L.BLOCK_SPECS?.[g.type]?.clocked && g.state) {
+            } else if ((L.BLOCK_SPECS?.[g.type]?.clocked || L.EXTENDED_BLOCK_SPECS?.[g.type]?.clocked) && g.state) {
                 g.state.prevClk = null;
+                if ('prevClkB' in g.state) g.state.prevClkB = null;
             }
         }
         history.commit(clean);
@@ -1318,6 +2152,61 @@
         recomputeAll();
     });
 
+    $('inspectorWidth')?.addEventListener('change', e => {
+        const w = Math.max(1, Math.min(32, Number(e.target.value) || 1));
+        commitNodeMutation(node => {
+            if (w > 1) node.width = w;
+            else delete node.width;
+            if (node.type === 'RAM' || node.type === 'DUAL_RAM' || node.type === 'ROM') {
+                node.props = { ...(node.props || {}), dataBits: w };
+            } else if (node.type === 'SPLITTER') {
+                node.props = { ...(node.props || {}), width: w };
+                delete node.props.branches;
+            }
+        });
+    });
+
+    $('inspectorRadix')?.addEventListener('change', e => {
+        commitNodeMutation((node, kind) => {
+            if (kind === 'gate') {
+                node.props = { ...(node.props || {}), radix: e.target.value };
+            } else {
+                node.radix = e.target.value;
+            }
+        }, false);
+    });
+
+    $('inspectorBusValue')?.addEventListener('change', e => {
+        const raw = e.target.value.trim();
+        let parsed = 0;
+        if (/^0x[0-9a-f]+$/i.test(raw)) parsed = parseInt(raw.slice(2), 16) >>> 0;
+        else if (/^0b[01]+$/i.test(raw)) parsed = parseInt(raw.slice(2), 2) >>> 0;
+        else if (/^0o[0-7]+$/i.test(raw)) parsed = parseInt(raw.slice(2), 8) >>> 0;
+        else parsed = (Number(raw) || 0) >>> 0;
+        commitNodeMutation(node => {
+            const w = Math.max(1, node.width || 1);
+            const mask = w >= 32 ? 0xFFFFFFFF >>> 0 : ((1 << w) - 1) >>> 0;
+            node.value = (parsed & mask) >>> 0;
+        }, false);
+    });
+
+    $('inspectorXorMode')?.addEventListener('change', e => {
+        commitGateMutation(g => { g.xorMode = e.target.value; }, false);
+    });
+
+    $('inspectorOutputMode')?.addEventListener('change', e => {
+        commitGateMutation(g => { g.outputMode = e.target.value; }, false);
+    });
+
+    $('inspectorTrigger')?.addEventListener('change', e => {
+        commitGateMutation(g => { g.trigger = e.target.value; }, false);
+    });
+
+    $('inspectorDelay')?.addEventListener('change', e => {
+        const d = Math.max(1, Math.min(20, Number(e.target.value) || 1));
+        commitGateMutation(g => { g.delay = d; }, false);
+    });
+
     $('toggleSelectedValueBtn').addEventListener('click', () => {
         if (!selected) return;
         if (selected.kind === 'wire') {
@@ -1339,22 +2228,40 @@
         } else if (found.kind === 'const') {
             found.node.value = found.node.value ? 0 : 1;
             recomputeAll({ topologyChanged: false, truthChanged: true });
-        } else if (found.kind === 'gate' && L.BLOCK_SPECS?.[found.node.type]?.stateful) {
-            if (found.node.type === 'CLOCK' || found.node.type === 'TIMER555') {
-                const nextQ = found.node.state?.q ? 0 : 1;
-                found.node.state = { ...(found.node.state || {}), q: nextQ, ticks: (found.node.state?.ticks || 0) + 1 };
-            } else if (found.node.type === 'CNT4' || found.node.type === 'BCD_CNT') {
-                found.node.state = { count: 0, prevClk: found.node.state?.prevClk ?? null, mode: 'CLEAR' };
-            } else if (found.node.type === 'RING4') {
-                found.node.state = { bits: [1, 0, 0, 0], prevClk: found.node.state?.prevClk ?? null, mode: 'INIT' };
-            } else if (['REG4', 'SREG4', 'SISO4', 'PISO4', 'USR4', 'JOHN4'].includes(found.node.type)) {
-                found.node.state = { bits: [0, 0, 0, 0], prevClk: found.node.state?.prevClk ?? null, mode: 'CLEAR' };
-            } else {
-                const prevQ = found.node.state?.q ? 1 : 0;
-                const nextQ = prevQ ? 0 : 1;
-                found.node.state = { q: nextQ, qBar: nextQ ? 0 : 1, prevClk: found.node.state?.prevClk ?? null, invalid: false, mode: 'HOLD' };
+        } else if (found.kind === 'gate') {
+            const g = found.node;
+            const spec = L.getBlockSpec ? L.getBlockSpec(g, doc()) : L.BLOCK_SPECS?.[g.type];
+            if (g.type === 'BUTTON') {
+                g.state = { ...(g.state || {}), pressed: !g.state?.pressed };
+                recomputeAll({ topologyChanged: false, truthChanged: false, clockTick: true });
+            } else if (g.type === 'DIP_SWITCH') {
+                const w = Math.max(1, g.width || 4);
+                const mask = w >= 32 ? 0xFFFFFFFF >>> 0 : ((1 << w) - 1) >>> 0;
+                const nextV = (((g.state?.value ?? 0) + 1) & mask) >>> 0;
+                g.state = { ...(g.state || {}), value: nextV };
+                g.props = { ...(g.props || {}), value: nextV };
+                recomputeAll({ topologyChanged: false, truthChanged: false, clockTick: true });
+            } else if (spec?.stateful) {
+                if (g.type === 'CLOCK' || g.type === 'TIMER555') {
+                    const nextQ = g.state?.q ? 0 : 1;
+                    g.state = { ...(g.state || {}), q: nextQ, ticks: (g.state?.ticks || 0) + 1 };
+                } else if (g.type === 'CNT4' || g.type === 'BCD_CNT') {
+                    g.state = { count: 0, prevClk: g.state?.prevClk ?? null, mode: 'CLEAR' };
+                } else if (g.type === 'RING4') {
+                    g.state = { bits: [1, 0, 0, 0], prevClk: g.state?.prevClk ?? null, mode: 'INIT' };
+                } else if (['REG4', 'SREG4', 'SISO4', 'PISO4', 'USR4', 'JOHN4'].includes(g.type)) {
+                    g.state = { bits: [0, 0, 0, 0], prevClk: g.state?.prevClk ?? null, mode: 'CLEAR' };
+                } else if (['REGISTER_N', 'COUNTER_N', 'SHIFT_REG_N'].includes(g.type)) {
+                    g.state = { value: 0, prevClk: g.state?.prevClk ?? null, mode: 'CLEAR' };
+                } else if (g.type === 'RANDOM') {
+                    g.state = { ...(g.state || {}), q: 0 };
+                } else {
+                    const prevQ = g.state?.q ? 1 : 0;
+                    const nextQ = prevQ ? 0 : 1;
+                    g.state = { q: nextQ, qBar: nextQ ? 0 : 1, prevClk: g.state?.prevClk ?? null, invalid: false, mode: 'HOLD' };
+                }
+                recomputeAll({ topologyChanged: false, truthChanged: false, clockTick: true });
             }
-            recomputeAll({ topologyChanged: false, truthChanged: false, clockTick: true });
         }
     });
 
@@ -1374,14 +2281,25 @@
         if (!found) return;
         const next = L.clone(doc());
         if (found.kind === 'gate') {
-            const copy = L.createGate(found.node.type, found.node.position.x + 48, found.node.position.y + 48, found.node.fanIn);
-            copy.rotation = found.node.rotation || 0;
+            const src = found.node;
+            const copy = L.createGate(src.type, src.position.x + 48, src.position.y + 48, src.fanIn, null, {
+                rotation: src.rotation || 0,
+                width: src.width,
+                negatedMask: src.negatedMask,
+                xorMode: src.xorMode,
+                outputMode: src.outputMode,
+                trigger: src.trigger,
+                subcircuitId: src.subcircuitId,
+                props: src.props,
+                doc: next
+            });
+            if (src.delay) copy.delay = src.delay;
             next.gates.push(copy);
             history.commit(next);
             selected = { kind: 'gate', id: copy.id };
             recomputeAll();
         } else if (found.kind === 'const') {
-            const copy = L.createConst(found.node.value, found.node.position.x + 48, found.node.position.y + 48);
+            const copy = L.createConst(found.node.value, found.node.position.x + 48, found.node.position.y + 48, { width: found.node.width });
             next.consts.push(copy);
             history.commit(next);
             selected = { kind: 'const', id: copy.id };
@@ -1534,9 +2452,9 @@
         // Pin click or drag wiring (works in both 'wire' and 'select' modes)
         if (hit && hit.kind === 'pin') {
             if (wireStartPin) {
-                if (wireStartPin.role !== hit.pin.role && wireStartPin.nodeId !== hit.pin.nodeId) {
+                if (L.canConnectPins ? L.canConnectPins(wireStartPin, hit.pin) : (wireStartPin.role !== hit.pin.role && wireStartPin.nodeId !== hit.pin.nodeId)) {
                     const next = L.clone(currentDoc);
-                    const orderedJoints = wireStartPin.role === 'in'
+                    const orderedJoints = (wireStartPin.role === 'in' || (wireStartPin.role === 'io' && hit.pin.role === 'out'))
                         ? [...wireDraftJoints].reverse()
                         : [...wireDraftJoints];
                     if (L.connectWire(next, wireStartPin, hit.pin, orderedJoints)) {
@@ -1599,12 +2517,35 @@
             selected = { kind: hit.kind, id: hit.id };
             if (hit.kind === 'output') focusedOutputName = hit.node.name;
 
+            let activeButtonId = null;
+            let activeKeypadId = null;
+            if (hit.kind === 'gate' && hit.node.type === 'BUTTON') {
+                hit.node.state = {
+                    ...(hit.node.state || {}),
+                    pressed: hit.node.props?.toggle ? !hit.node.state?.pressed : true
+                };
+                activeButtonId = hit.id;
+                recomputeAll({ topologyChanged: false, truthChanged: false, clockTick: true });
+            } else if (hit.kind === 'gate' && hit.node.type === 'MATRIX_KEYPAD') {
+                const subHit = L.hitGateInteractivePart ? L.hitGateInteractivePart(hit.node, worldPt, currentDoc) : null;
+                if (subHit && subHit.part === 'keypad_key') {
+                    hit.node.state = {
+                        key: subHit.keyIndex,
+                        pressed: hit.node.props?.toggle ? !(hit.node.state?.pressed && hit.node.state?.key === subHit.keyIndex) : true
+                    };
+                    activeKeypadId = hit.id;
+                    recomputeAll({ topologyChanged: false, truthChanged: false, clockTick: true });
+                }
+            }
+
             // Note: Do NOT rebuild DOM or toggle inspector height during pointerdown so canvas bounds never shift mid-click!
             dragState = {
                 type: 'moveNode',
                 kind: hit.kind,
                 id: hit.id,
                 onToggle: Boolean(hit.onToggle),
+                activeButtonId,
+                activeKeypadId,
                 wasSelected,
                 moved: false,
                 freeSnap: e.shiftKey,
@@ -1834,12 +2775,12 @@
                 history.doc,
                 worldPt,
                 snapRadius,
-                action.startPin.role === 'out' ? 'in' : 'out',
+                action.startPin,
                 geom.pins
             );
-            if (endPin && endPin.key !== action.startPin.key && endPin.nodeId !== action.startPin.nodeId) {
+            if (endPin && (L.canConnectPins ? L.canConnectPins(action.startPin, endPin) : (endPin.key !== action.startPin.key && endPin.nodeId !== action.startPin.nodeId))) {
                 const next = L.clone(history.doc);
-                const orderedJoints = action.startPin.role === 'in'
+                const orderedJoints = (action.startPin.role === 'in' || (action.startPin.role === 'io' && endPin.role === 'out'))
                     ? [...wireDraftJoints].reverse()
                     : [...wireDraftJoints];
                 if (L.connectWire(next, action.startPin, endPin, orderedJoints)) {
@@ -1905,6 +2846,30 @@
                 if (found && (found.node.type === 'CLOCK' || found.node.type === 'TIMER555')) {
                     const nextQ = found.node.state?.q ? 0 : 1;
                     found.node.state = { ...(found.node.state || {}), q: nextQ, ticks: (found.node.state?.ticks || 0) + 1 };
+                    recomputeAll({ topologyChanged: false, truthChanged: false, clockTick: true });
+                    return;
+                }
+                if (found && found.node.type === 'BUTTON' && action.activeButtonId) {
+                    if (!found.node.props?.toggle) {
+                        found.node.state = { ...(found.node.state || {}), pressed: false };
+                        recomputeAll({ topologyChanged: false, truthChanged: false, clockTick: true });
+                        return;
+                    }
+                }
+                if (found && found.node.type === 'MATRIX_KEYPAD' && action.activeKeypadId) {
+                    if (!found.node.props?.toggle) {
+                        found.node.state = { ...(found.node.state || {}), pressed: false };
+                        recomputeAll({ topologyChanged: false, truthChanged: false, clockTick: true });
+                        return;
+                    }
+                }
+                if (found && found.node.type === 'DIP_SWITCH') {
+                    const subHit = L.hitGateInteractivePart ? L.hitGateInteractivePart(found.node, worldPt, history.doc) : null;
+                    const bitIdx = subHit ? subHit.bitIndex : 0;
+                    const curVal = (found.node.state?.value ?? 0) >>> 0;
+                    const nextVal = (curVal ^ (1 << bitIdx)) >>> 0;
+                    found.node.state = { ...(found.node.state || {}), value: nextVal };
+                    found.node.props = { ...(found.node.props || {}), value: nextVal };
                     recomputeAll({ topologyChanged: false, truthChanged: false, clockTick: true });
                     return;
                 }
@@ -2011,8 +2976,41 @@
     // Keyboard shortcuts
     window.addEventListener('keydown', e => {
         if ($('gatesMain')?.hidden) return;
+        if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
+            e.preventDefault();
+            openOmniSearch();
+            return;
+        }
+        if (e.key === 'Escape') {
+            let closedAny = false;
+            ['omniSearchModal', 'testVectorModal', 'subcircuitModal', 'bomModal', 'plaModal'].forEach(mid => {
+                if ($(mid) && !$(mid).hidden) { $(mid).hidden = true; closedAny = true; }
+            });
+            if (closedAny) return;
+        }
         const tag = document.activeElement?.tagName;
         if (tag === 'INPUT' || tag === 'SELECT' || tag === 'TEXTAREA') return;
+
+        // Forward keypresses to selected KEYBOARD component if applicable
+        if (selected && selected.kind === 'gate' && !e.ctrlKey && !e.metaKey && !e.altKey) {
+            const found = L.findNode(doc(), selected.id);
+            if (found && found.node.type === 'KEYBOARD') {
+                let code = null;
+                if (e.key === 'Enter') code = 10;
+                else if (e.key === 'Backspace') code = 8;
+                else if (e.key.length === 1) code = e.key.charCodeAt(0) & 0x7F;
+                if (code !== null) {
+                    e.preventDefault();
+                    if (!found.node.state) found.node.state = { buffer: [], prevClk: null };
+                    if (found.node.state.buffer.length < 64) {
+                        found.node.state.buffer.push(code);
+                    }
+                    recomputeAll({ topologyChanged: false, truthChanged: false, clockTick: true });
+                    setHint(`Enqueued ASCII 0x${code.toString(16).toUpperCase()} (${e.key}) into Keyboard FIFO.`);
+                    return;
+                }
+            }
+        }
 
         if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') {
             e.preventDefault();
@@ -2067,7 +3065,7 @@
             return;
         }
         if (e.key.toLowerCase() === 'r') {
-            if (L.GATE_TYPES.includes(tool)) {
+            if (L.isKnownGateType ? L.isKnownGateType(tool) : L.GATE_TYPES.includes(tool)) {
                 placementRotation = (placementRotation + 90) % 360;
                 scheduleRender();
             } else if (selected && selected.kind === 'gate') {
@@ -2214,6 +3212,9 @@
         document.documentElement.dataset.theme = mode;
         const btn = $('themeToggleBtn');
         if (btn) btn.textContent = mode === 'light' ? '☾ Dark' : '☀ Light';
+        if (chronoViewer && typeof chronoViewer.setTheme === 'function') {
+            chronoViewer.setTheme(mode);
+        }
         try { localStorage.setItem('electricsim-theme', mode); } catch (_) {}
         scheduleRender();
     }
@@ -2224,6 +3225,679 @@
     }
     $('themeToggleBtn')?.addEventListener('click', () => {
         applyTheme(document.documentElement.dataset.theme === 'light' ? 'dark' : 'light');
+    });
+
+    // -------------------------------------------------------------------------
+    // M3 Extended UI Controllers: Palette Filter, Expr Synth, Truth Export,
+    // Sim Step, Chronogram Drawer, OmniSearch, Test Vectors, Subcircuits, BOM
+    // -------------------------------------------------------------------------
+
+    function downloadTextFile(filename, text, mime = 'text/plain') {
+        const blob = new Blob([text], { type: mime });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = filename;
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+        setTimeout(() => URL.revokeObjectURL(url), 1000);
+    }
+
+    // 1. Left Palette Filter
+    $('paletteFilterInput')?.addEventListener('input', e => {
+        const q = e.target.value.trim().toLowerCase();
+        document.querySelectorAll('.logic-palette-sidebar .palette-section').forEach(sec => {
+            let anyVisible = false;
+            sec.querySelectorAll('button').forEach(btn => {
+                const txt = (btn.textContent + ' ' + (btn.dataset.tool || '') + ' ' + (btn.title || '')).toLowerCase();
+                const show = !q || txt.includes(q);
+                btn.hidden = !show;
+                if (show) anyVisible = true;
+            });
+            sec.hidden = !anyVisible;
+            if (q && anyVisible && sec.tagName === 'DETAILS') sec.open = true;
+        });
+    });
+
+    // 2. Formula Bar Expression Synthesis
+    function buildCircuitFromExpression() {
+        const inputEl = $('exprInput');
+        const errEl = $('exprErrorMsg');
+        if (!inputEl || typeof L.parseExpression !== 'function' || typeof L.synthesizeFromAst !== 'function') return;
+        const text = inputEl.value.trim();
+        if (!text) {
+            if (errEl) { errEl.textContent = 'Enter a Boolean expression first.'; errEl.hidden = false; }
+            return;
+        }
+        const parsed = L.parseExpression(text, {
+            knownVars: doc().inputs.map(i => i.name),
+            knownOutputs: doc().outputs.map(o => o.name)
+        });
+        if (!parsed.ok) {
+            if (errEl) {
+                errEl.textContent = `Syntax error at col ${(parsed.error?.offset || 0) + 1}: ${parsed.error?.message || 'Invalid expression'}`;
+                errEl.hidden = false;
+            }
+            if (parsed.error && typeof inputEl.setSelectionRange === 'function') {
+                inputEl.focus();
+                inputEl.setSelectionRange(parsed.error.offset, parsed.error.offset + Math.max(1, parsed.error.length || 1));
+            }
+            return;
+        }
+        if (errEl) errEl.hidden = true;
+        try {
+            const targetName = parsed.targetName || focusedOutputName || 'F';
+            const twoInputOnly = Boolean($('exprTwoInputOnly')?.checked);
+            const mode = $('exprSynthMode')?.value || 'mixed';
+            const nextDoc = L.synthesizeFromAst(targetName, parsed.ast, { twoInputOnly, mode });
+            history.commit(nextDoc);
+            selected = null;
+            focusedOutputName = targetName;
+            renderer.fit(doc());
+            recomputeAll();
+            setHint(`Synthesized "${text}" (${mode}${twoInputOnly ? ', 2-input only' : ''}).`);
+        } catch (err) {
+            if (errEl) { errEl.textContent = err.message || 'Synthesis failed.'; errEl.hidden = false; }
+        }
+    }
+    $('buildExprBtn')?.addEventListener('click', buildCircuitFromExpression);
+    $('exprInput')?.addEventListener('keydown', e => {
+        if (e.key === 'Enter') {
+            e.preventDefault();
+            buildCircuitFromExpression();
+        }
+    });
+
+    // 3. Truth Table Edit Toggle, Synthesis from Truth Table & CSV / LaTeX Exports
+    $('editTruthTableToggle')?.addEventListener('change', e => {
+        editTruthMode = Boolean(e.target.checked);
+        $('truthTableHint').textContent = editTruthMode
+            ? 'Edit mode active: click any output cell (or K-map cell) to cycle 0 → 1 → - (don\'t-care).'
+            : 'Click any row to set inputs on the schematic and trace the active path.';
+        renderTruthTablePanel();
+        if (hasSimplifier) renderKmapPanel();
+    });
+
+    $('applyTruthTableBtn')?.addEventListener('click', () => {
+        if (!truthTable || truthTable.unsupportedReason || typeof L.synthesizeFromTruthTable !== 'function') return;
+        try {
+            const maxMapVars = Math.min(6, truthTable.vars.length);
+            const tableClone = {
+                vars: truthTable.vars.slice(0, maxMapVars),
+                inputs: truthTable.inputs.slice(0, maxMapVars),
+                outputs: truthTable.outputs,
+                outputSummaries: new Map()
+            };
+            for (const out of truthTable.outputs) {
+                const sum = truthTable.outputSummaries.get(out.name);
+                if (!sum) continue;
+                const edited = editedTruthByOutput.get(out.name);
+                tableClone.outputSummaries.set(out.name, edited ? { ...sum, valid: true, truthBits: edited } : sum);
+            }
+            const nextDoc = L.synthesizeFromTruthTable(tableClone, { mode: 'sop' });
+            history.commit(nextDoc);
+            editedTruthByOutput.clear();
+            dontCaresByOutput.clear();
+            selected = null;
+            renderer.fit(doc());
+            recomputeAll();
+            setHint('Synthesized minimal circuit from edited truth table (with don\'t-cares).');
+        } catch (err) {
+            setHint(err.message || 'Cannot synthesize from truth table.', true);
+        }
+    });
+
+    $('exportTruthCsvBtn')?.addEventListener('click', () => {
+        if (!truthTable || truthTable.unsupportedReason) return;
+        const header = [...truthTable.vars, ...truthTable.outputs.map(o => o.name)].join(',');
+        const lines = [header];
+        for (const r of truthTable.rows) {
+            lines.push([...r.inputBits, ...truthTable.outputs.map(o => getEffectiveTruthValue(o.name, r))].join(','));
+        }
+        downloadTextFile('truth-table.csv', lines.join('\n'), 'text/csv');
+        setHint('Exported truth-table.csv');
+    });
+
+    $('exportTruthLatexBtn')?.addEventListener('click', () => {
+        if (!truthTable || truthTable.unsupportedReason) return;
+        const cols = 'c'.repeat(Math.max(1, truthTable.vars.length)) + '|' + 'c'.repeat(Math.max(1, truthTable.outputs.length));
+        const head = [...truthTable.vars, ...truthTable.outputs.map(o => o.name)].join(' & ');
+        const rows = truthTable.rows.map(r =>
+            [...r.inputBits, ...truthTable.outputs.map(o => getEffectiveTruthValue(o.name, r))].join(' & ')
+        ).join(' \\\\\n  ');
+        const latex = `\\begin{array}{${cols}}\n  ${head} \\\\\n  \\hline\n  ${rows}\n\\end{array}`;
+        if (navigator.clipboard) navigator.clipboard.writeText(latex).catch(() => {});
+        downloadTextFile('truth-table.tex', latex, 'application/x-tex');
+        setHint('Copied & downloaded truth-table.tex (LaTeX array).');
+    });
+
+    $('exportKmapLatexBtn')?.addEventListener('click', () => {
+        const simp = simplifiedByOutput.get(focusedOutputName);
+        if (!simp || !simp.kmap) return;
+        const km = simp.kmap;
+        const cells = km.cells.flat().map(c => c.value).join(' ');
+        const latex = `% Karnaugh Map for ${focusedOutputName} (${km.vars.join(', ')})\n% Row vars: ${km.rowVars.join('')}, Col vars: ${km.colVars.join('')}\n\\begin{karnaugh-map}[${km.colLabels.length}][${km.rowLabels.length}][1][${km.vars.join('][')}]\n  \\manualterms{${cells}}\n\\end{karnaugh-map}`;
+        if (navigator.clipboard) navigator.clipboard.writeText(latex).catch(() => {});
+        downloadTextFile(`kmap-${focusedOutputName}.tex`, latex, 'application/x-tex');
+        setHint(`Copied & downloaded kmap-${focusedOutputName}.tex`);
+    });
+
+    // 4. Simulation Single-Step, Mode, SimLimit & RandomShift
+    $('simStepBtn')?.addEventListener('click', () => {
+        recomputeAll({ topologyChanged: false, truthChanged: false, clockTick: true, singleStep: true });
+    });
+
+    $('simResetBtn')?.addEventListener('click', () => {
+        if (simPropagator) simPropagator.reset();
+        simTick = 0;
+        for (const g of (doc().gates || [])) {
+            delete g._lastLive;
+            if (g.state) {
+                if ('q' in g.state) g.state.q = g.type === 'POWER_ON_RESET' ? 1 : 0;
+                if ('qBar' in g.state) g.state.qBar = 1;
+                if ('count' in g.state) g.state.count = 0;
+                if ('value' in g.state && !['DIP_SWITCH'].includes(g.type)) g.state.value = 0;
+                if ('bits' in g.state) g.state.bits = g.type === 'RING4' ? [1, 0, 0, 0] : [0, 0, 0, 0];
+                if ('prevClk' in g.state) g.state.prevClk = null;
+                if ('ticks' in g.state) g.state.ticks = 0;
+            }
+        }
+        recomputeAll({ topologyChanged: false, truthChanged: true });
+        setHint('Simulation & sequential states reset.');
+    });
+
+    $('simModeSelect')?.addEventListener('change', e => {
+        simConfig.mode = e.target.value;
+        recomputeAll({ topologyChanged: false, truthChanged: false });
+    });
+
+    $('simLimitInput')?.addEventListener('change', e => {
+        simConfig.simLimit = Math.max(20, Math.min(5000, Number(e.target.value) || 1000));
+        if (simPropagator) simPropagator.setSimLimit(simConfig.simLimit);
+        recomputeAll({ topologyChanged: false, truthChanged: false });
+    });
+
+    $('simJitterSelect')?.addEventListener('change', e => {
+        simConfig.simRandomShift = Math.max(0, Math.min(3, Number(e.target.value) || 0));
+        if (simPropagator) simPropagator.setSimRandomShift(simConfig.simRandomShift);
+        recomputeAll({ topologyChanged: false, truthChanged: false });
+    });
+
+    // 5. Chronogram Drawer Controls
+    $('chronoToggleBtn')?.addEventListener('click', () => {
+        const drawer = $('chronoDrawer');
+        if (!drawer) return;
+        drawer.hidden = !drawer.hidden;
+        if (typeof renderer.resize === 'function') renderer.resize();
+        if (!drawer.hidden && chronoViewer) {
+            const c = $('chronoCanvas');
+            if (c && c.parentElement) {
+                c.width = Math.max(400, c.parentElement.clientWidth || 900);
+                c.height = 170;
+            }
+            chronoViewer.render();
+        }
+        scheduleRender();
+    });
+    $('chronoCloseBtn')?.addEventListener('click', () => {
+        $('chronoDrawer').hidden = true;
+        if (typeof renderer.resize === 'function') renderer.resize();
+        scheduleRender();
+    });
+    $('chronoRecBtn')?.addEventListener('click', () => {
+        chronoRecording = !chronoRecording;
+        $('chronoRecBtn').setAttribute('aria-pressed', String(chronoRecording));
+        $('chronoRecBtn').textContent = chronoRecording ? '● Recording' : '⏸ Paused';
+    });
+    $('chronoModeSelect')?.addEventListener('change', e => {
+        if (chronoRecorder) {
+            chronoRecorder.mode = e.target.value;
+            chronoRecorder._prevClockBit = null;
+        }
+    });
+    $('chronoClearBtn')?.addEventListener('click', () => {
+        if (chronoRecorder) { chronoRecorder.clear(); simTick = 0; }
+        if (chronoViewer) chronoViewer.render();
+    });
+    $('chronoZoomInBtn')?.addEventListener('click', () => chronoViewer?.zoomIn());
+    $('chronoZoomOutBtn')?.addEventListener('click', () => chronoViewer?.zoomOut());
+    $('chronoExportWaveBtn')?.addEventListener('click', () => {
+        if (!chronoRecorder) return;
+        const json = JSON.stringify(chronoRecorder.exportWaveDrom(), null, 2);
+        downloadTextFile('chronogram.wavedrom.json', json, 'application/json');
+        setHint('Exported chronogram.wavedrom.json');
+    });
+    $('chronoExportCsvBtn')?.addEventListener('click', () => {
+        if (!chronoRecorder) return;
+        downloadTextFile('chronogram.csv', chronoRecorder.exportCsv(), 'text/csv');
+        setHint('Exported chronogram.csv');
+    });
+    $('chronoExportPngBtn')?.addEventListener('click', () => {
+        const url = chronoViewer?.exportPngDataUrl();
+        if (!url) return;
+        const a = document.createElement('a');
+        a.href = url; a.download = 'chronogram.png';
+        document.body.appendChild(a); a.click(); a.remove();
+    });
+
+    // 6. Ctrl+K OmniSearch Modal
+    let omniEntries = [];
+    let omniActiveIdx = 0;
+
+    function buildOmniCatalog() {
+        const items = [
+            { kind: 'tool', id: 'input', label: 'Input Terminal', cat: 'I/O' },
+            { kind: 'tool', id: 'output', label: 'Output Probe', cat: 'I/O' },
+            { kind: 'tool', id: 'switch', label: 'Toggle Switch (0/1)', cat: 'I/O' },
+            { kind: 'tool', id: 'const1', label: 'Constant 1', cat: 'I/O' },
+            { kind: 'tool', id: 'const0', label: 'Constant 0', cat: 'I/O' }
+        ];
+        const hiddenTools = new Set([
+            ...(L.WIRING_TYPES || []),
+            ...(L.IO_TYPES || []),
+            'BIT_SELECTOR',
+            'SUBCIRCUIT'
+        ]);
+        const allGates = (L.ALL_GATE_TYPES || L.GATE_TYPES).filter(t => !hiddenTools.has(t));
+        for (const t of allGates) {
+            const spec = L.getBlockSpec ? L.getBlockSpec(t) : L.BLOCK_SPECS?.[t];
+            items.push({
+                kind: 'tool',
+                id: t,
+                label: spec ? `${spec.subLabel} (${t})` : `${t} Gate`,
+                cat: spec?.category || 'gate'
+            });
+        }
+        for (const [id, p] of Object.entries(L.PRESETS || {})) {
+            items.push({ kind: 'preset', id, label: p.name, cat: 'preset' });
+        }
+        return items;
+    }
+
+    function renderOmniList() {
+        const q = ($('omniSearchInput')?.value || '').trim().toLowerCase();
+        const catalog = buildOmniCatalog();
+        omniEntries = catalog.filter(it => !q || `${it.label} ${it.id} ${it.cat}`.toLowerCase().includes(q)).slice(0, 24);
+        if (omniActiveIdx >= omniEntries.length) omniActiveIdx = 0;
+        const ul = $('omniResultsList');
+        ul.replaceChildren();
+        omniEntries.forEach((it, idx) => {
+            const li = document.createElement('li');
+            li.className = 'logic-omni-item' + (idx === omniActiveIdx ? ' active' : '');
+            const lbl = document.createElement('span');
+            lbl.textContent = it.label;
+            const cat = document.createElement('span');
+            cat.className = 'logic-omni-cat';
+            cat.textContent = it.cat;
+            li.append(lbl, cat);
+            li.addEventListener('click', () => activateOmniItem(it));
+            ul.appendChild(li);
+        });
+    }
+
+    function activateOmniItem(item) {
+        if (!item) return;
+        $('omniSearchModal').hidden = true;
+        if (item.kind === 'tool') {
+            setTool(item.id);
+        } else if (item.kind === 'preset') {
+            if ($('exampleSelect')) $('exampleSelect').value = item.id;
+            loadPresetById(item.id);
+        }
+    }
+
+    function openOmniSearch() {
+        const modal = $('omniSearchModal');
+        if (!modal) return;
+        modal.hidden = false;
+        omniActiveIdx = 0;
+        const inp = $('omniSearchInput');
+        inp.value = '';
+        renderOmniList();
+        setTimeout(() => inp.focus(), 10);
+    }
+
+    $('omniSearchBtn')?.addEventListener('click', openOmniSearch);
+    $('omniCloseBtn')?.addEventListener('click', () => { $('omniSearchModal').hidden = true; });
+    $('omniSearchInput')?.addEventListener('input', () => { omniActiveIdx = 0; renderOmniList(); });
+    $('omniSearchInput')?.addEventListener('keydown', e => {
+        if (e.key === 'ArrowDown') {
+            e.preventDefault();
+            if (omniEntries.length) omniActiveIdx = (omniActiveIdx + 1) % omniEntries.length;
+            renderOmniList();
+        } else if (e.key === 'ArrowUp') {
+            e.preventDefault();
+            if (omniEntries.length) omniActiveIdx = (omniActiveIdx - 1 + omniEntries.length) % omniEntries.length;
+            renderOmniList();
+        } else if (e.key === 'Enter') {
+            e.preventDefault();
+            activateOmniItem(omniEntries[omniActiveIdx]);
+        } else if (e.key === 'Escape') {
+            $('omniSearchModal').hidden = true;
+        }
+    });
+
+    // 7. Test Vector Runner Modal
+    function buildVectorTemplate() {
+        const d = doc();
+        const ins = d.inputs || [];
+        const outs = d.outputs || [];
+        if (!ins.length && !outs.length) return '# Place inputs and outputs first\nA B F\n0 0 0\n0 1 0\n1 0 0\n1 1 1\n';
+        const hdr = [
+            ...ins.map(i => (i.width || 1) > 1 ? `${i.name}[${i.width}]` : i.name),
+            ...outs.map(o => (o.width || 1) > 1 ? `${o.name}[${o.width}]` : o.name)
+        ].join(' ');
+        const lines = [`# Test Vectors for Logic Lab`, hdr];
+        if (truthTable && !truthTable.unsupportedReason && truthTable.rows.length) {
+            for (const r of truthTable.rows.slice(0, 16)) {
+                lines.push([...r.inputBits, ...outs.map(o => r.outputs[o.name] === '-' ? '<DC>' : r.outputs[o.name])].join(' '));
+            }
+        } else {
+            const row = [...ins.map(i => (i.width || 1) > 1 ? '0x0' : '0'), ...outs.map(() => '<DC>')].join(' ');
+            lines.push(row);
+        }
+        return lines.join('\n') + '\n';
+    }
+
+    $('testVectorBtn')?.addEventListener('click', () => {
+        if (!$('tvInputText').value.trim()) $('tvInputText').value = buildVectorTemplate();
+        $('testVectorModal').hidden = false;
+    });
+    $('tvCloseBtn')?.addEventListener('click', () => { $('testVectorModal').hidden = true; });
+    $('tvTemplateBtn')?.addEventListener('click', () => { $('tvInputText').value = buildVectorTemplate(); });
+    $('tvLoadFileBtn')?.addEventListener('click', () => { $('tvFileInput').click(); });
+    $('tvFileInput')?.addEventListener('change', async e => {
+        const f = e.target.files?.[0];
+        if (!f) return;
+        $('tvInputText').value = await f.text();
+    });
+    $('tvRunBtn')?.addEventListener('click', () => {
+        if (!TestVec) return;
+        const parsed = TestVec.parse($('tvInputText').value);
+        const wrap = $('tvResultsWrap');
+        wrap.replaceChildren();
+        if (parsed.errors.length) {
+            $('tvSummaryBadge').textContent = `Parse Error (${parsed.errors.length})`;
+            const p = document.createElement('p');
+            p.className = 'logic-expr-error';
+            p.textContent = parsed.errors.map(er => `Line ${er.line}: ${er.message}`).join(' | ');
+            wrap.appendChild(p);
+            return;
+        }
+        let workDoc = L.clone(doc());
+        let lastEval = null;
+        const adapter = {
+            reset() { workDoc = L.clone(doc()); },
+            setInputs(rowVals) {
+                for (const inp of workDoc.inputs) {
+                    if (Object.prototype.hasOwnProperty.call(rowVals, inp.name)) {
+                        const lv = rowVals[inp.name];
+                        inp._logicValue = lv;
+                        inp.value = lv && lv.isFullyDefined && lv.isFullyDefined() ? lv.toInt() : 0;
+                    }
+                }
+            },
+            stepClock() {
+                for (const g of workDoc.gates) {
+                    if (g.type === 'CLOCK' || g.type === 'TIMER555') {
+                        g.state = { ...(g.state || {}), q: g.state?.q ? 0 : 1, ticks: (g.state?.ticks || 0) + 1 };
+                    }
+                }
+            },
+            propagate() {
+                lastEval = L.evaluateCircuit(workDoc, { evalMode: 'event', simLimit: simConfig.simLimit, simRandomShift: simConfig.simRandomShift });
+                return { isOscillating: Boolean(lastEval.isOscillating) };
+            },
+            readOutputs() {
+                const m = new Map();
+                for (const out of workDoc.outputs) {
+                    const n = lastEval?.nodes.get(out.id);
+                    m.set(out.name, n?.logicValue || (n?.valid ? n.live : 'Z'));
+                }
+                return m;
+            }
+        };
+        const res = TestVec.run(parsed, adapter);
+        $('tvSummaryBadge').textContent = `Passed ${res.passed} / ${res.total}` + (res.oscillating ? ' (Oscillating)' : '');
+        const tbl = document.createElement('table');
+        tbl.className = 'logic-tv-table';
+        const thead = document.createElement('thead');
+        thead.innerHTML = '<tr><th>#</th><th>Status</th><th>Details</th></tr>';
+        tbl.appendChild(thead);
+        const tbody = document.createElement('tbody');
+        for (const r of res.results) {
+            const tr = document.createElement('tr');
+            const tdI = document.createElement('td'); tdI.textContent = String(r.rowIndex + 1);
+            const tdS = document.createElement('td');
+            tdS.className = r.pass ? 'logic-tv-pass' : 'logic-tv-fail';
+            tdS.textContent = r.pass ? 'PASS' : 'FAIL';
+            const tdD = document.createElement('td');
+            tdD.textContent = r.pass
+                ? 'OK'
+                : (r.diffs || []).map(d => `${d.name}: exp ${d.expected}, got ${d.actual}`).join('; ') || r.error || 'Mismatch';
+            tr.append(tdI, tdS, tdD);
+            tbody.appendChild(tr);
+        }
+        tbl.appendChild(tbody);
+        wrap.appendChild(tbl);
+    });
+
+    // 8. Subcircuit Manager Modal & Drill-Down Banner
+    function renderSubcircuitList() {
+        const list = $('subcktListWrap');
+        list.replaceChildren();
+        const subs = Object.values(doc().subcircuits || {});
+        if (!subs.length) {
+            const p = document.createElement('p');
+            p.className = 'logic-panel-hint';
+            p.textContent = 'No subcircuits defined in this document yet.';
+            list.appendChild(p);
+            return;
+        }
+        for (const sub of subs) {
+            const item = document.createElement('div');
+            item.className = 'logic-subckt-item';
+            const meta = document.createElement('div');
+            const inC = sub.doc?.inputs?.length || 0;
+            const outC = sub.doc?.outputs?.length || 0;
+            const gC = sub.doc?.gates?.length || 0;
+            meta.innerHTML = `<strong>${sub.name}</strong><br><small style="color:#94a3b8;">${inC} in · ${outC} out · ${gC} gates</small>`;
+            const acts = document.createElement('div');
+            acts.className = 'logic-mini-actions';
+
+            const placeBtn = document.createElement('button');
+            placeBtn.type = 'button'; placeBtn.className = 'logic-mini-btn logic-accent-btn';
+            placeBtn.textContent = 'Place';
+            placeBtn.addEventListener('click', () => {
+                activeSubcircuitId = sub.id;
+                $('subcircuitModal').hidden = true;
+                setTool('SUBCIRCUIT');
+            });
+
+            const editBtn = document.createElement('button');
+            editBtn.type = 'button'; editBtn.className = 'logic-mini-btn';
+            editBtn.textContent = 'Edit';
+            editBtn.addEventListener('click', () => {
+                $('subcircuitModal').hidden = true;
+                enterSubcircuitEditor(sub.id);
+            });
+
+            const delBtn = document.createElement('button');
+            delBtn.type = 'button'; delBtn.className = 'logic-mini-btn logic-danger-btn';
+            delBtn.textContent = 'Delete';
+            delBtn.addEventListener('click', () => {
+                const next = L.clone(doc());
+                if (next.subcircuits) delete next.subcircuits[sub.id];
+                next.gates = next.gates.filter(g => !(g.type === 'SUBCIRCUIT' && g.subcircuitId === sub.id));
+                L.repairDocument(next);
+                history.commit(next);
+                renderSubcircuitList();
+                recomputeAll();
+            });
+
+            acts.append(placeBtn, editBtn, delBtn);
+            item.append(meta, acts);
+            list.appendChild(item);
+        }
+    }
+
+    function openSubcircuitModal() {
+        renderSubcircuitList();
+        $('subcircuitModal').hidden = false;
+    }
+
+    $('subcircuitMgrBtn')?.addEventListener('click', openSubcircuitModal);
+    $('paletteManageSubcktsBtn')?.addEventListener('click', openSubcircuitModal);
+    $('subcktModalCloseBtn')?.addEventListener('click', () => { $('subcircuitModal').hidden = true; });
+    $('subcktPackageBtn')?.addEventListener('click', () => {
+        const name = ($('subcktNewNameInput').value || '').trim() || `SUB_${Object.keys(doc().subcircuits || {}).length + 1}`;
+        const next = L.clone(doc());
+        if (!next.subcircuits) next.subcircuits = {};
+        const subDoc = L.clone(doc());
+        delete subDoc.subcircuits;
+        const def = L.createSubcircuitDef(name, subDoc);
+        next.subcircuits[def.id] = def;
+        history.commit(next);
+        activeSubcircuitId = def.id;
+        $('subcktNewNameInput').value = '';
+        renderSubcircuitList();
+        recomputeAll({ topologyChanged: false, truthChanged: false });
+        setHint(`Packaged current circuit as subcircuit "${def.name}".`);
+    });
+
+    $('subcircuitSaveReturnBtn')?.addEventListener('click', () => {
+        if (!subcircuitNavStack.length) return;
+        const topNav = subcircuitNavStack.pop();
+        const updatedSubDoc = L.clone(doc());
+        const parentDoc = L.clone(topNav.parentDoc);
+        const subDef = parentDoc.subcircuits?.[topNav.subcircuitId];
+        if (subDef) {
+            subDef.doc = updatedSubDoc;
+            const sortedIns = sortDocInputs(updatedSubDoc.inputs || []);
+            const sortedOuts = sortDocOutputs(updatedSubDoc.outputs || []);
+            const prevInLayout = Array.isArray(subDef.pinLayout?.inputs) ? subDef.pinLayout.inputs : [];
+            const prevOutLayout = Array.isArray(subDef.pinLayout?.outputs) ? subDef.pinLayout.outputs : [];
+            subDef.pinLayout = {
+                inputs: sortedIns.map((inp, idx) => {
+                    const prev = prevInLayout.find(p => p && p.sourceId === inp.id);
+                    return {
+                        pin: `in${idx}`,
+                        label: inp.name,
+                        sourceId: inp.id,
+                        width: Math.max(1, inp.width || 1),
+                        ...(prev && prev.y != null && sortedIns.length === prevInLayout.length ? { y: prev.y } : {})
+                    };
+                }),
+                outputs: sortedOuts.map((outp, idx) => {
+                    const prev = prevOutLayout.find(p => p && p.sourceId === outp.id);
+                    return {
+                        pin: idx === 0 ? 'out' : `out${idx}`,
+                        label: outp.name,
+                        sourceId: outp.id,
+                        width: Math.max(1, outp.width || 1),
+                        ...(prev && prev.y != null && sortedOuts.length === prevOutLayout.length ? { y: prev.y } : {})
+                    };
+                })
+            };
+        }
+        if (typeof L.repairDocument === 'function') {
+            L.repairDocument(parentDoc);
+        }
+        history.undoStack = Array.isArray(topNav.undoStack) ? topNav.undoStack : [];
+        history.redoStack = Array.isArray(topNav.redoStack) ? topNav.redoStack : [];
+        history.replaceSilent(parentDoc);
+        selected = topNav.parentSelected;
+        renderer.view = topNav.parentView;
+        recomputeAll();
+        setHint('Saved subcircuit definition and returned to parent schematic.');
+    });
+
+    $('subcircuitCancelReturnBtn')?.addEventListener('click', () => {
+        if (!subcircuitNavStack.length) return;
+        const topNav = subcircuitNavStack.pop();
+        history.undoStack = Array.isArray(topNav.undoStack) ? topNav.undoStack : [];
+        history.redoStack = Array.isArray(topNav.redoStack) ? topNav.redoStack : [];
+        history.replaceSilent(topNav.parentDoc);
+        selected = topNav.parentSelected;
+        renderer.view = topNav.parentView;
+        recomputeAll();
+        setHint('Cancelled subcircuit edit.');
+    });
+
+    // 9. BOM Modal
+    $('bomBtn')?.addEventListener('click', () => {
+        const bom = typeof L.computeBomStatistics === 'function' ? L.computeBomStatistics(doc()) : null;
+        const body = $('bomModalBody');
+        body.replaceChildren();
+        if (!bom) return;
+        const grid = document.createElement('div');
+        grid.className = 'logic-bom-grid';
+        [
+            ['Simple Total', bom.simple.total, `${bom.simple.wires} wires`],
+            ['Unique Types', bom.unique.gateTypes, `${bom.unique.subcircuits} subcircuits`],
+            ['Recursive Gates', bom.recursive.gates, `${bom.recursive.transistors} CMOS`]
+        ].forEach(([lbl, val, sub]) => {
+            const c = document.createElement('div');
+            c.className = 'logic-bom-card';
+            c.innerHTML = `<span class="logic-card-kicker">${lbl}</span><strong>${val}</strong><small>${sub}</small>`;
+            grid.appendChild(c);
+        });
+        body.appendChild(grid);
+
+        const tbl = document.createElement('table');
+        tbl.className = 'logic-tv-table';
+        tbl.innerHTML = '<thead><tr><th>Type</th><th>Top-Level</th><th>Recursive</th></tr></thead>';
+        const tb = document.createElement('tbody');
+        const allTypes = Array.from(new Set([...Object.keys(bom.simple.byType || {}), ...Object.keys(bom.recursive.byType || {})])).sort();
+        for (const t of allTypes) {
+            const tr = document.createElement('tr');
+            tr.innerHTML = `<td>${t}</td><td>${bom.simple.byType[t] || 0}</td><td>${bom.recursive.byType[t] || 0}</td>`;
+            tb.appendChild(tr);
+        }
+        tbl.appendChild(tb);
+        body.appendChild(tbl);
+        $('bomModal').hidden = false;
+    });
+    $('bomCloseBtn')?.addEventListener('click', () => { $('bomModal').hidden = true; });
+    $('bomCopyCsvBtn')?.addEventListener('click', () => {
+        const bom = typeof L.computeBomStatistics === 'function' ? L.computeBomStatistics(doc()) : null;
+        if (!bom) return;
+        const lines = ['Type,TopLevel,Recursive'];
+        const allTypes = Array.from(new Set([...Object.keys(bom.simple.byType || {}), ...Object.keys(bom.recursive.byType || {})])).sort();
+        for (const t of allTypes) lines.push(`${t},${bom.simple.byType[t] || 0},${bom.recursive.byType[t] || 0}`);
+        if (navigator.clipboard) navigator.clipboard.writeText(lines.join('\n')).catch(() => {});
+        setHint('Copied BOM CSV to clipboard.');
+    });
+
+    // 10. PLA Modal
+    $('plaCloseBtn')?.addEventListener('click', () => { $('plaModal').hidden = true; plaEditingGateId = null; });
+    $('plaApplyBtn')?.addEventListener('click', () => {
+        if (!plaEditingGateId) return;
+        const lines = ($('plaRowsInput').value || '').split(/\r?\n/).map(s => s.trim()).filter(Boolean);
+        const rows = [];
+        for (const ln of lines) {
+            const parts = ln.split(/->|:|\s+/);
+            if (parts.length >= 2) {
+                rows.push({ inPattern: parts[0], outPattern: parts[parts.length - 1] });
+            }
+        }
+        const next = L.clone(doc());
+        const g = next.gates.find(x => x.id === plaEditingGateId);
+        if (g) {
+            g.props = { ...(g.props || {}), rows };
+            history.commit(next);
+            recomputeAll({ topologyChanged: false, truthChanged: true });
+        }
+        $('plaModal').hidden = true;
+        plaEditingGateId = null;
+    });
+
+    // Close modals on backdrop click
+    ['omniSearchModal', 'testVectorModal', 'subcircuitModal', 'bomModal', 'plaModal'].forEach(mid => {
+        $(mid)?.addEventListener('click', e => {
+            if (e.target === $(mid)) $(mid).hidden = true;
+        });
     });
 
     // Initial fit & render

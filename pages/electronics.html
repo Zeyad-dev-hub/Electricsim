@@ -52,6 +52,12 @@
           </label>
           <label><input id="icSnapToggle" type="checkbox" checked> Snap</label>
           <label><input id="icRepeatToggle" type="checkbox"> Keep placing</label>
+          <select id="icClkFreqSelect" aria-label="Bench clock frequency">
+            <option value="0.5">0.5 Hz</option>
+            <option value="1" selected>1 Hz</option>
+            <option value="2">2 Hz</option>
+            <option value="4">4 Hz</option>
+          </select>
           <button id="icRotatePlacementBtn" type="button" hidden>↻ Rotate (R)</button>
         </div>
 
@@ -381,7 +387,7 @@
           </details>
 
           <details class="palette-section" data-cat="74xx" open>
-            <summary class="palette-group-title"><span>74xx Basic Gates, Buffers &amp; Schmitt</span><span class="palette-count">21</span></summary>
+            <summary class="palette-group-title"><span>74xx Basic Gates, Buffers &amp; Schmitt</span><span class="palette-count">34</span></summary>
             <div class="palette-grid">
               <button type="button" data-ic-tool="7400" class="ic-chip-btn" aria-pressed="false" data-keywords="7400 quad 2 input nand gate" title="SN74LS00N Quad 2-Input NAND Gate (14-Pin)">7400 <small>NAND</small></button>
               <button type="button" data-ic-tool="7401" class="ic-chip-btn" aria-pressed="false" data-keywords="7401 quad 2 input nand open collector reversed" title="SN74LS01N Quad 2-Input NAND Gate Open-Collector (14-Pin)">7401 <small>NAND-OC</small></button>
@@ -394,33 +400,51 @@
               <button type="button" data-ic-tool="7408" class="ic-chip-btn" aria-pressed="false" data-keywords="7408 quad 2 input and gate" title="SN74LS08N Quad 2-Input AND Gate (14-Pin)">7408 <small>AND</small></button>
               <button type="button" data-ic-tool="7410" class="ic-chip-btn" aria-pressed="false" data-keywords="7410 triple 3 input nand gate" title="SN74LS10N Triple 3-Input NAND Gate (14-Pin)">7410 <small>3-NAND</small></button>
               <button type="button" data-ic-tool="7411" class="ic-chip-btn" aria-pressed="false" data-keywords="7411 triple 3 input and gate" title="SN74LS11N Triple 3-Input AND Gate (14-Pin)">7411 <small>3-AND</small></button>
+              <button type="button" data-ic-tool="7413" class="ic-chip-btn" aria-pressed="false" data-keywords="7413 dual 4 input nand schmitt trigger" title="SN74LS13N Dual 4-Input NAND Schmitt Trigger (14-Pin)">7413 <small>4ND-ST</small></button>
               <button type="button" data-ic-tool="7414" class="ic-chip-btn" aria-pressed="false" data-keywords="7414 hex schmitt trigger inverter hysteresis not" title="SN74LS14N Hex Schmitt-Trigger Inverter (14-Pin)">7414 <small>SCHMITT</small></button>
+              <button type="button" data-ic-tool="7418" class="ic-chip-btn" aria-pressed="false" data-keywords="7418 dual 4 input nand schmitt trigger" title="SN74LS18N Dual 4-Input NAND Schmitt Trigger (14-Pin)">7418 <small>4ND-ST</small></button>
+              <button type="button" data-ic-tool="7419" class="ic-chip-btn" aria-pressed="false" data-keywords="7419 hex schmitt trigger inverter" title="SN74LS19N Hex Schmitt-Trigger Inverter (14-Pin)">7419 <small>6×ST-INV</small></button>
               <button type="button" data-ic-tool="7420" class="ic-chip-btn" aria-pressed="false" data-keywords="7420 dual 4 input nand gate" title="SN74LS20N Dual 4-Input NAND Gate (14-Pin)">7420 <small>4-NAND</small></button>
               <button type="button" data-ic-tool="7421" class="ic-chip-btn" aria-pressed="false" data-keywords="7421 dual 4 input and gate" title="SN74LS21N Dual 4-Input AND Gate (14-Pin)">7421 <small>4-AND</small></button>
+              <button type="button" data-ic-tool="7424" class="ic-chip-btn" aria-pressed="false" data-keywords="7424 quad 2 input nand schmitt trigger" title="SN74LS24N Quad 2-Input NAND Schmitt Trigger (14-Pin)">7424 <small>ND-ST</small></button>
               <button type="button" data-ic-tool="7425" class="ic-chip-btn" aria-pressed="false" data-keywords="7425 dual 4 input nor strobe gate" title="SN7425N Dual 4-Input NOR Gate w/ Strobe (14-Pin)">7425 <small>4-NOR-G</small></button>
               <button type="button" data-ic-tool="7427" class="ic-chip-btn" aria-pressed="false" data-keywords="7427 triple 3 input nor gate" title="SN74LS27N Triple 3-Input NOR Gate (14-Pin)">7427 <small>3-NOR</small></button>
               <button type="button" data-ic-tool="7430" class="ic-chip-btn" aria-pressed="false" data-keywords="7430 single 8 input nand gate" title="SN74LS30N Single 8-Input NAND Gate (14-Pin)">7430 <small>8-NAND</small></button>
               <button type="button" data-ic-tool="7432" class="ic-chip-btn" aria-pressed="false" data-keywords="7432 quad 2 input or gate" title="SN74LS32N Quad 2-Input OR Gate (14-Pin)">7432 <small>OR</small></button>
+              <button type="button" data-ic-tool="7434" class="ic-chip-btn" aria-pressed="false" data-keywords="7434 hex non inverting buffer" title="SN74LS34N Hex Non-Inverting Buffer (14-Pin)">7434 <small>6×BUF</small></button>
+              <button type="button" data-ic-tool="7436" class="ic-chip-btn" aria-pressed="false" data-keywords="7436 quad 2 input nor standard pinout" title="SN7436N Quad 2-Input NOR Gate Standard Pinout (14-Pin)">7436 <small>NOR-STD</small></button>
+              <button type="button" data-ic-tool="7438" class="ic-chip-btn" aria-pressed="false" data-keywords="7438 quad 2 input nand buffer open collector" title="SN74LS38N Quad 2-Input NAND Buffer Open-Collector (14-Pin)">7438 <small>ND-BUF</small></button>
+              <button type="button" data-ic-tool="7451" class="ic-chip-btn" aria-pressed="false" data-keywords="7451 dual and or invert aoi gate" title="SN74LS51N Dual 2-Wide 2-Input AOI Gate (14-Pin)">7451 <small>2×AOI</small></button>
+              <button type="button" data-ic-tool="7454" class="ic-chip-btn" aria-pressed="false" data-keywords="7454 4 wide and or invert aoi gate" title="SN74LS54N 4-Wide 2-Input AOI Gate (14-Pin)">7454 <small>AOI-4</small></button>
+              <button type="button" data-ic-tool="7458" class="ic-chip-btn" aria-pressed="false" data-keywords="7458 dual and or ao gate" title="SN74LS58N Dual AND-OR Gate (14-Pin)">7458 <small>2×AO</small></button>
+              <button type="button" data-ic-tool="7464" class="ic-chip-btn" aria-pressed="false" data-keywords="7464 4 2 3 2 and or invert aoi gate" title="SN74LS64N 4-2-3-2-Input AOI Gate (14-Pin)">7464 <small>AOI-4232</small></button>
               <button type="button" data-ic-tool="7486" class="ic-chip-btn" aria-pressed="false" data-keywords="7486 quad 2 input xor exclusive or" title="SN74LS86N Quad 2-Input XOR Gate (14-Pin)">7486 <small>XOR</small></button>
               <button type="button" data-ic-tool="74132" class="ic-chip-btn" aria-pressed="false" data-keywords="74132 quad 2 input nand schmitt trigger hysteresis" title="SN74LS132N Quad 2-Input NAND Schmitt Trigger (14-Pin)">74132 <small>SCH-ND</small></button>
-              <button type="button" data-ic-tool="74266" class="ic-chip-btn" aria-pressed="false" data-keywords="74266 quad 2 input xnor exclusive nor" title="SN74LS266N Quad 2-Input XNOR Gate (14-Pin)">74266 <small>XNOR</small></button>
+              <button type="button" data-ic-tool="74266" class="ic-chip-btn" aria-pressed="false" data-keywords="74266 quad 2 input xnor open collector exclusive nor" title="SN74LS266N Quad 2-Input XNOR Open-Collector Gate (14-Pin)">74266 <small>XNOR-OC</small></button>
+              <button type="button" data-ic-tool="744075" class="ic-chip-btn" aria-pressed="false" data-keywords="744075 triple 3 input or gate cmos" title="CD74HC4075E Triple 3-Input OR Gate (14-Pin)">744075 <small>3×OR3</small></button>
+              <button type="button" data-ic-tool="747266" class="ic-chip-btn" aria-pressed="false" data-keywords="747266 quad 2 input xnor totem pole exclusive nor" title="CD74HC7266E Quad 2-Input XNOR Gate Totem-Pole (14-Pin)">747266 <small>XNOR</small></button>
             </div>
           </details>
 
           <details class="palette-section" data-cat="74xx" open>
-            <summary class="palette-group-title"><span>74xx Bus Buffers, 3-State &amp; One-Shots</span><span class="palette-count">6</span></summary>
+            <summary class="palette-group-title"><span>74xx Bus Buffers, 3-State &amp; One-Shots</span><span class="palette-count">11</span></summary>
             <div class="palette-grid">
               <button type="button" data-ic-tool="74121" class="ic-chip-btn" aria-pressed="false" data-keywords="74121 monostable multivibrator one shot pulse timer" title="SN74121N Monostable Multivibrator / One-Shot (14-Pin)">74121 <small>1-Shot</small></button>
               <button type="button" data-ic-tool="74123" class="ic-chip-btn" aria-pressed="false" data-keywords="74123 dual retriggerable monostable multivibrator one shot" title="SN74LS123N Dual Retriggerable Monostable One-Shot (16-Pin)">74123 <small>2×1Shot</small></button>
               <button type="button" data-ic-tool="74125" class="ic-chip-btn" aria-pressed="false" data-keywords="74125 quad 3 state tristate bus buffer active low oe" title="SN74LS125AN Quad 3-State Bus Buffer, Active-Low OE' (14-Pin)">74125 <small>3ST-LO</small></button>
               <button type="button" data-ic-tool="74126" class="ic-chip-btn" aria-pressed="false" data-keywords="74126 quad 3 state tristate bus buffer active high oe" title="SN74LS126AN Quad 3-State Bus Buffer, Active-High OE (14-Pin)">74126 <small>3ST-HI</small></button>
+              <button type="button" data-ic-tool="74240" class="ic-chip-btn" aria-pressed="false" data-keywords="74240 octal inverting 3 state buffer driver 20 pin" title="SN74LS240N Octal Inverting 3-State Buffer (20-Pin)">74240 <small>8×INV-Z</small></button>
+              <button type="button" data-ic-tool="74241" class="ic-chip-btn" aria-pressed="false" data-keywords="74241 octal 3 state buffer complementary enable 20 pin" title="SN74LS241N Octal 3-State Buffer w/ 1G', 2G (20-Pin)">74241 <small>8×BUF-C</small></button>
               <button type="button" data-ic-tool="74244" class="ic-chip-btn" aria-pressed="false" data-keywords="74244 octal 3 state bus buffer line driver 20 pin" title="SN74LS244N Octal 3-State Bus Buffer / Line Driver (20-Pin)">74244 <small>8B-BUF</small></button>
               <button type="button" data-ic-tool="74245" class="ic-chip-btn" aria-pressed="false" data-keywords="74245 octal bidirectional bus transceiver 3 state 20 pin" title="SN74LS245N Octal Bidirectional 3-State Bus Transceiver (20-Pin)">74245 <small>8B-XCVR</small></button>
+              <button type="button" data-ic-tool="74365" class="ic-chip-btn" aria-pressed="false" data-keywords="74365 hex 3 state bus buffer driver" title="SN74LS365AN Hex 3-State Bus Driver (16-Pin)">74365 <small>6×BUF-Z</small></button>
+              <button type="button" data-ic-tool="74541" class="ic-chip-btn" aria-pressed="false" data-keywords="74541 octal 3 state buffer line driver 20 pin" title="SN74LS541N Octal 3-State Buffer / Line Driver (20-Pin)">74541 <small>8×541</small></button>
+              <button type="button" data-ic-tool="74640" class="ic-chip-btn" aria-pressed="false" data-keywords="74640 octal inverting bus transceiver 3 state 20 pin" title="SN74LS640N Octal Inverting 3-State Transceiver (20-Pin)">74640 <small>XCVR-N</small></button>
             </div>
           </details>
 
           <details class="palette-section" data-cat="74xx" open>
-            <summary class="palette-group-title"><span>74xx Flip-Flops, Latches &amp; Registers</span><span class="palette-count">14</span></summary>
+            <summary class="palette-group-title"><span>74xx Flip-Flops, Latches &amp; Registers</span><span class="palette-count">17</span></summary>
             <div class="palette-grid">
               <button type="button" data-ic-tool="7473" class="ic-chip-btn" aria-pressed="false" data-keywords="7473 dual jk flip flop clear negative edge" title="SN74LS73AN Dual Negative-Edge JK Flip-Flop w/ Clear (14-Pin)">7473 <small>JK-CLR</small></button>
               <button type="button" data-ic-tool="7474" class="ic-chip-btn" aria-pressed="false" data-keywords="7474 dual d flip flop dff preset clear" title="SN74LS74AN Dual Positive-Edge D Flip-Flop (14-Pin)">7474 <small>D-FF</small></button>
@@ -432,15 +456,18 @@
               <button type="button" data-ic-tool="74173" class="ic-chip-btn" aria-pressed="false" data-keywords="74173 4 bit d register clock enable tristate" title="SN74LS173AN 4-Bit D-Type Register w/ Enable &amp; 3-State (16-Pin)">74173 <small>4B-3ST</small></button>
               <button type="button" data-ic-tool="74174" class="ic-chip-btn" aria-pressed="false" data-keywords="74174 hex 6 bit d flip flop register clear" title="SN74LS174N Hex 6-Bit D Flip-Flop Register w/ Clear (16-Pin)">74174 <small>6B-Reg</small></button>
               <button type="button" data-ic-tool="74175" class="ic-chip-btn" aria-pressed="false" data-keywords="74175 quad d flip flop 4 bit register" title="SN74LS175N Quad D Flip-Flop / 4-Bit Register (16-Pin)">74175 <small>4B-Reg</small></button>
+              <button type="button" data-ic-tool="74259" class="ic-chip-btn" aria-pressed="false" data-keywords="74259 8 bit addressable latch demux" title="SN74LS259BN 8-Bit Addressable Latch (16-Pin)">74259 <small>8B-ALAT</small></button>
               <button type="button" data-ic-tool="74273" class="ic-chip-btn" aria-pressed="false" data-keywords="74273 octal 8 bit d flip flop register clear 20 pin" title="SN74LS273N Octal 8-Bit D Flip-Flop Register w/ Clear (20-Pin)">74273 <small>8B-Reg</small></button>
               <button type="button" data-ic-tool="74279" class="ic-chip-btn" aria-pressed="false" data-keywords="74279 quad sr latch bistable set reset" title="SN74LS279AN Quad S-R Bistable Latch (16-Pin)">74279 <small>SR-Lat</small></button>
               <button type="button" data-ic-tool="74373" class="ic-chip-btn" aria-pressed="false" data-keywords="74373 octal 8 bit transparent d latch 3 state 20 pin" title="SN74LS373N Octal Transparent 3-State D-Latch (20-Pin)">74373 <small>8B-LAT</small></button>
               <button type="button" data-ic-tool="74374" class="ic-chip-btn" aria-pressed="false" data-keywords="74374 octal 8 bit edge d flip flop 3 state 20 pin" title="SN74LS374N Octal Edge-Triggered 3-State D Flip-Flop (20-Pin)">74374 <small>8B-DFF</small></button>
+              <button type="button" data-ic-tool="74377" class="ic-chip-btn" aria-pressed="false" data-keywords="74377 octal d flip flop clock enable 20 pin" title="SN74LS377N Octal D Flip-Flop w/ Enable (20-Pin)">74377 <small>8B-EN</small></button>
+              <button type="button" data-ic-tool="74670" class="ic-chip-btn" aria-pressed="false" data-keywords="74670 4x4 register file ram 3 state" title="SN74LS670N 4×4 Register File w/ 3-State Outputs (16-Pin)">74670 <small>4×4-RF</small></button>
             </div>
           </details>
 
           <details class="palette-section" data-cat="74xx" open>
-            <summary class="palette-group-title"><span>74xx / 40xx Shift Registers &amp; Counters</span><span class="palette-count">18</span></summary>
+            <summary class="palette-group-title"><span>74xx / 40xx Shift Registers &amp; Counters</span><span class="palette-count">24</span></summary>
             <div class="palette-grid">
               <button type="button" data-ic-tool="7490" class="ic-chip-btn" aria-pressed="false" data-keywords="7490 bcd decade counter divide by 2 5 10" title="SN74LS90N BCD Decade Counter ÷2 &amp; ÷5 (14-Pin)">7490 <small>BCD-10</small></button>
               <button type="button" data-ic-tool="7492" class="ic-chip-btn" aria-pressed="false" data-keywords="7492 divide by 12 counter mod 12 clock" title="SN74LS92N Divide-by-12 Binary Counter ÷2 &amp; ÷6 (14-Pin)">7492 <small>DIV-12</small></button>
@@ -458,17 +485,26 @@
               <button type="button" data-ic-tool="74193" class="ic-chip-btn" aria-pressed="false" data-keywords="74193 synchronous dual clock up down binary counter borrow carry" title="SN74LS193N Dual-Clock Up/Down Binary Counter (16-Pin)">74193 <small>2C-BIN</small></button>
               <button type="button" data-ic-tool="74194" class="ic-chip-btn" aria-pressed="false" data-keywords="74194 4 bit bidirectional universal shift register" title="SN74LS194AN 4-Bit Bidirectional Universal Shift Register (16-Pin)">74194 <small>Univ-SR</small></button>
               <button type="button" data-ic-tool="74195" class="ic-chip-btn" aria-pressed="false" data-keywords="74195 4 bit parallel access shift register jk" title="SN74LS195AN 4-Bit Parallel-Access Shift Register (16-Pin)">74195 <small>4B-SR</small></button>
+              <button type="button" data-ic-tool="74299" class="ic-chip-btn" aria-pressed="false" data-keywords="74299 8 bit universal shift storage register 3 state 20 pin" title="SN74LS299N 8-Bit Universal Shift Register w/ 3-State I/O (20-Pin)">74299 <small>8B-USR</small></button>
+              <button type="button" data-ic-tool="74390" class="ic-chip-btn" aria-pressed="false" data-keywords="74390 dual decade ripple counter bcd" title="SN74LS390N Dual 4-Bit Decade Ripple Counter (16-Pin)">74390 <small>2×BCD</small></button>
+              <button type="button" data-ic-tool="74393" class="ic-chip-btn" aria-pressed="false" data-keywords="74393 dual 4 bit binary ripple counter" title="SN74LS393N Dual 4-Bit Binary Ripple Counter (14-Pin)">74393 <small>2×BIN</small></button>
+              <button type="button" data-ic-tool="74594" class="ic-chip-btn" aria-pressed="false" data-keywords="74594 8 bit shift storage register dual clear" title="SN74HC594N 8-Bit Shift Register w/ Storage Register (16-Pin)">74594 <small>8B-594</small></button>
               <button type="button" data-ic-tool="74595" class="ic-chip-btn" aria-pressed="false" data-keywords="74595 8 bit shift register sipo latch serial output" title="SN74HC595N 8-Bit Shift Register w/ Output Latch (16-Pin)">74595 <small>8B-595</small></button>
               <button type="button" data-ic-tool="4017" class="ic-chip-btn" aria-pressed="false" data-keywords="4017 cd4017 johnson decade counter led chaser 10 stage" title="CD4017BE 10-Stage Johnson Decade Counter / Chaser (16-Pin)">4017 <small>Chaser</small></button>
+              <button type="button" data-ic-tool="744060" class="ic-chip-btn" aria-pressed="false" data-keywords="744060 14 stage binary ripple counter" title="CD74HC4060E 14-Stage Binary Ripple Counter (16-Pin)">744060 <small>14B-CNT</small></button>
+              <button type="button" data-ic-tool="744094" class="ic-chip-btn" aria-pressed="false" data-keywords="744094 8 stage shift store register 3 state" title="CD74HC4094E 8-Stage Shift-and-Store Bus Register (16-Pin)">744094 <small>8B-SSR</small></button>
             </div>
           </details>
 
           <details class="palette-section" data-cat="74xx" open>
-            <summary class="palette-group-title"><span>74xx Decoders, 7-Seg, MUX &amp; ALU</span><span class="palette-count">19</span></summary>
+            <summary class="palette-group-title"><span>74xx Decoders, 7-Seg, MUX &amp; ALU</span><span class="palette-count">26</span></summary>
             <div class="palette-grid">
               <button type="button" data-ic-tool="7442" class="ic-chip-btn" aria-pressed="false" data-keywords="7442 bcd to decimal 4 to 10 decoder" title="SN74LS42N BCD-to-Decimal 4-to-10 Decoder (16-Pin)">7442 <small>BCD:10</small></button>
+              <button type="button" data-ic-tool="7443" class="ic-chip-btn" aria-pressed="false" data-keywords="7443 excess 3 to decimal decoder" title="SN7443AN Excess-3-to-Decimal Decoder (16-Pin)">7443 <small>XS3:10</small></button>
+              <button type="button" data-ic-tool="7444" class="ic-chip-btn" aria-pressed="false" data-keywords="7444 gray code to decimal decoder" title="SN7444AN Gray-to-Decimal Decoder (16-Pin)">7444 <small>GRY:10</small></button>
               <button type="button" data-ic-tool="7447" class="ic-chip-btn" aria-pressed="false" data-keywords="7447 bcd to 7 segment decoder driver common anode active low" title="SN74LS47N BCD-to-7-Segment Decoder/Driver, Active-Low (16-Pin)">7447 <small>7SEG-L</small></button>
               <button type="button" data-ic-tool="7448" class="ic-chip-btn" aria-pressed="false" data-keywords="7448 bcd to 7 segment decoder driver common cathode active high" title="SN74LS48N BCD-to-7-Segment Decoder/Driver, Active-High (16-Pin)">7448 <small>7SEG-H</small></button>
+              <button type="button" data-ic-tool="7487" class="ic-chip-btn" aria-pressed="false" data-keywords="7487 4 bit true complement zero one element" title="SN74H87N 4-Bit True/Complement/Zero/One Element (14-Pin)">7487 <small>T/C-4B</small></button>
               <button type="button" data-ic-tool="74138" class="ic-chip-btn" aria-pressed="false" data-keywords="74138 3 to 8 line decoder demux" title="SN74LS138N 3-to-8 Line Decoder / Demux (16-Pin)">74138 <small>DEC 3:8</small></button>
               <button type="button" data-ic-tool="74139" class="ic-chip-btn" aria-pressed="false" data-keywords="74139 dual 2 to 4 line decoder demux" title="SN74LS139AN Dual 2-to-4 Line Decoder / Demux (16-Pin)">74139 <small>2×2:4</small></button>
               <button type="button" data-ic-tool="74147" class="ic-chip-btn" aria-pressed="false" data-keywords="74147 10 to 4 line decimal bcd priority encoder" title="SN74LS147N 10-to-4 Decimal-to-BCD Priority Encoder (16-Pin)">74147 <small>ENC 10:4</small></button>
@@ -478,12 +514,16 @@
               <button type="button" data-ic-tool="74154" class="ic-chip-btn" aria-pressed="false" data-keywords="74154 4 to 16 line decoder demux 24 pin" title="SN74LS154N 4-to-16 Line Decoder / Demux (24-Pin)">74154 <small>DEC 4:16</small></button>
               <button type="button" data-ic-tool="74155" class="ic-chip-btn" aria-pressed="false" data-keywords="74155 dual 2 to 4 decoder demux 3 to 8" title="SN74LS155AN Dual 2-to-4 Decoder / Demultiplexer (16-Pin)">74155 <small>DMX 2×4</small></button>
               <button type="button" data-ic-tool="74157" class="ic-chip-btn" aria-pressed="false" data-keywords="74157 quad 2 to 1 mux multiplexer" title="SN74LS157N Quad 2-to-1 Data Multiplexer (16-Pin)">74157 <small>MUX 2:1</small></button>
+              <button type="button" data-ic-tool="74158" class="ic-chip-btn" aria-pressed="false" data-keywords="74158 quad 2 to 1 mux inverted outputs" title="SN74LS158N Quad 2:1 Multiplexer, Inverted Outputs (16-Pin)">74158 <small>MUX-INV</small></button>
               <button type="button" data-ic-tool="74251" class="ic-chip-btn" aria-pressed="false" data-keywords="74251 8 to 1 multiplexer 3 state tristate mux" title="SN74LS251N 8-to-1 3-State Multiplexer (16-Pin)">74251 <small>3S-MUX</small></button>
+              <button type="button" data-ic-tool="74257" class="ic-chip-btn" aria-pressed="false" data-keywords="74257 quad 2 to 1 3 state mux multiplexer" title="SN74LS257BN Quad 2:1 Multiplexer w/ 3-State Outputs (16-Pin)">74257 <small>4×MUX-Z</small></button>
               <button type="button" data-ic-tool="7483" class="ic-chip-btn" aria-pressed="false" data-keywords="7483 4 bit binary full adder carry alu" title="SN74LS83AN 4-Bit Binary Full Adder (16-Pin)">7483 <small>ADD-83</small></button>
               <button type="button" data-ic-tool="7485" class="ic-chip-btn" aria-pressed="false" data-keywords="7485 4 bit magnitude comparator alu" title="SN74LS85N 4-Bit Magnitude Comparator (16-Pin)">7485 <small>CMP 4B</small></button>
               <button type="button" data-ic-tool="74181" class="ic-chip-btn" aria-pressed="false" data-keywords="74181 4 bit alu arithmetic logic unit 24 pin cpu" title="SN74LS181N 4-Bit Arithmetic Logic Unit / Function Generator (24-Pin)">74181 <small>4B-ALU</small></button>
+              <button type="button" data-ic-tool="74182" class="ic-chip-btn" aria-pressed="false" data-keywords="74182 look ahead carry generator cla alu" title="SN74LS182N Look-Ahead Carry Generator (16-Pin)">74182 <small>CLA-182</small></button>
               <button type="button" data-ic-tool="74280" class="ic-chip-btn" aria-pressed="false" data-keywords="74280 9 bit odd even parity generator checker" title="SN74LS280N 9-Bit Odd/Even Parity Generator &amp; Checker (14-Pin)">74280 <small>PARITY</small></button>
               <button type="button" data-ic-tool="74283" class="ic-chip-btn" aria-pressed="false" data-keywords="74283 4 bit binary full adder carry alu" title="SN74LS283N 4-Bit Binary Full Adder (16-Pin)">74283 <small>ADD 4B</small></button>
+              <button type="button" data-ic-tool="74381" class="ic-chip-btn" aria-pressed="false" data-keywords="74381 4 bit alu function generator 20 pin" title="SN74LS381AN 4-Bit ALU / Function Generator (20-Pin)">74381 <small>ALU-381</small></button>
               <button type="button" data-ic-tool="74688" class="ic-chip-btn" aria-pressed="false" data-keywords="74688 8 bit magnitude identity comparator equal 20 pin" title="SN74LS688N 8-Bit Identity / Magnitude Comparator (20-Pin)">74688 <small>CMP 8B</small></button>
             </div>
           </details>
@@ -550,13 +590,15 @@
     </footer>
   </main>
 
-  <script src="../js/electronics-solver.js?v=15"></script>
+  <script src="../js/logic-value.js?v=1"></script>
+  <script src="../js/logic-propagator.js?v=1"></script>
+  <script src="../js/electronics-solver.js?v=16"></script>
   <script src="../js/electronics-components.js?v=6"></script>
   <script src="../js/hardware-renderer.js?v=10"></script>
   <script src="../js/schematic-io.js?v=3"></script>
   <script src="../js/electronics-export.js?v=14"></script>
-  <script src="../js/logic-ic-74xx-pack.js?v=5"></script>
-  <script src="../js/logic-ic-lab.js?v=44"></script>
+  <script src="../js/logic-ic-74xx-pack.js?v=6"></script>
+  <script src="../js/logic-ic-lab.js?v=45"></script>
   <script src="../js/shared-bg.js"></script>
 </body>
 </html>

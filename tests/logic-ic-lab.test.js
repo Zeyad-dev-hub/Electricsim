@@ -673,9 +673,9 @@ check('4.3: Stateful SR-Latch & D-Latch blocks + gate-level cross-coupled NOR la
     assert.equal(evGL.nodes.get(gQ.id).live, 1, 'Cross-coupled NOR latch holds Q=1 when S=0, R=0');
 });
 
-check('4.4: Large-scale experiment support — 12 inputs, 8 outputs, and 2-bit Ripple Adder preset', () => {
-    assert.equal(L.INPUT_NAMES.length, 12, 'Supports 12 named inputs');
-    assert.equal(L.OUTPUT_NAMES.length, 8, 'Supports 8 named outputs');
+check('4.4: Large-scale experiment support — 8 inputs, 8 outputs, and 2-bit Ripple Adder preset', () => {
+    assert.equal(L.INPUT_NAMES.length, 8, 'Supports 8 named inputs (A-H)');
+    assert.equal(L.OUTPUT_NAMES.length, 8, 'Supports 8 named outputs (Y0-Y7)');
 
     const docAdder = L.makePreset('rippleAdder2Bit');
     const evAdder = L.evaluateCircuit(docAdder);
@@ -1234,12 +1234,12 @@ check('6.8: B&W schematic print hides all 0/1 live values and flip-flop/latch/bl
     bwRen.render(doc, ev, {});
 
     assert.ok(drawnTexts.includes('A') && drawnTexts.includes('B'), 'Variable input names must print in B&W');
-    assert.ok(drawnTexts.includes('F') && drawnTexts.includes('G'), 'Output names must print in B&W');
+    assert.ok(drawnTexts.includes('Y0') && drawnTexts.includes('Y1'), 'Output names must print in B&W');
     assert.ok(drawnTexts.includes('SR') && drawnTexts.includes('JK FF') && drawnTexts.includes('CNT 4B') && drawnTexts.includes('HA'), 'Block titles must print in B&W');
 
     assert.equal(drawnTexts.includes('0'), false, 'Live value "0" must NOT appear in B&W print');
     assert.equal(drawnTexts.includes('1'), false, 'Live value "1" must NOT appear in B&W print');
-    assert.equal(drawnTexts.some(t => /^[FG]\s*=/.test(t)), false, 'Output live "= 0 / = 1" values must NOT appear in B&W print');
+    assert.equal(drawnTexts.some(t => /^Y[01]\s*=/.test(t)), false, 'Output live "= 0 / = 1" values must NOT appear in B&W print');
     assert.equal(drawnTexts.some(t => /^Q=|^INV!/.test(t)), false, 'Flip-flop / latch Q=0/Q=1 stored value must NOT appear in B&W print');
     assert.equal(drawnTexts.some(t => /^0x|Σ=|Hz ·/.test(t)), false, 'Counter hex, Adder sum, and Clock HI/LO must NOT appear in B&W print');
 });

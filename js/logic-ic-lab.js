@@ -35,6 +35,14 @@
         return null;
     }
 
+    function getPropagatorMod() {
+        if (root.LogicPropagator) return root.LogicPropagator;
+        if (typeof require === 'function') {
+            try { return require('./logic-propagator.js'); } catch (_) { return null; }
+        }
+        return null;
+    }
+
     const WIRE_PALETTE = [
         { id: 'auto',   label: 'Auto',   hex: null },
         { id: 'red',    label: 'Red',    hex: '#ef4444' },
@@ -206,15 +214,21 @@
         '74266': {
             model: '74266',
             partNumber: 'SN74LS266N',
-            description: 'Quad 2-Input Exclusive-NOR (XNOR) Gate',
-            gateType: 'XNOR',
+            description: 'Quad 2-Input Exclusive-NOR (XNOR) Gate (Open-Collector)',
+            gateType: 'XNOR-OC',
             fanIn: 2,
             pinCount: 14,
             vccPin: 14,
             gndPin: 7,
             iccMa: 10.0,
-            tpdNs: 16,
-            gates: QUAD_STD_GATES('XNOR')
+            tpdNs: 18,
+            openCollector: true,
+            gates: [
+                { id: 'G1', type: 'XNOR', inputs: [1, 2], output: 3, gx: -60, gy: 25, dir: 1 },
+                { id: 'G2', type: 'XNOR', inputs: [5, 6], output: 4, gx: 42, gy: 25, dir: -1 },
+                { id: 'G3', type: 'XNOR', inputs: [8, 9], output: 10, gx: 68, gy: -25, dir: 1 },
+                { id: 'G4', type: 'XNOR', inputs: [12, 13], output: 11, gx: -36, gy: -25, dir: -1 }
+            ]
         },
         '7410': {
             model: '7410',
@@ -1566,8 +1580,8 @@
                 } else if (spec?.msi) {
                     const lbl = spec.pinLabels?.[p] || '';
                     const isOut = Array.isArray(spec.outputs) && spec.outputs.includes(p);
-                    role = isOut ? 'out' : 'in';
-                    title = `Pin ${p} (${lbl || spec.gateType} ${isOut ? 'Out' : 'In'})`;
+                    role = (spec.pinRoles && spec.pinRoles[p]) ? spec.pinRoles[p] : (isOut ? 'out' : 'in');
+                    title = `Pin ${p} (${lbl || spec.gateType} ${role === 'io' ? 'I/O' : isOut ? 'Out' : 'In'})`;
                 } else if (spec) {
                     for (let gi = 0; gi < spec.gates.length; gi++) {
                         const g = spec.gates[gi];
@@ -2163,36 +2177,45 @@
         if (!vals.length) return null;
         const has0 = vals.some(v => v === 0);
         const has1 = vals.some(v => v === 1);
+        const hasE = vals.some(v => v === 'E');
         const allKnown = vals.every(v => v === 0 || v === 1);
         // Logisim-evolution 4-state dominant-input semantics:
-        // AND(0, X)=0, NAND(0, X)=1, OR(1, X)=1, NOR(1, X)=0 (enables cross-coupled 7400/7402 SR latches!)
+        // AND(0, X)=0, NAND(0, X)=1, OR(1, X)=1, NOR(1, X)=0 (enables cross-coupled 7400/7402 SR latches & contention masking!)
         switch (type) {
             case 'NOT':
+                if (hasE) return 'E';
                 return allKnown ? (vals[0] === 1 ? 0 : 1) : null;
             case 'BUF':
+                if (hasE) return 'E';
                 return allKnown ? (vals[0] === 1 ? 1 : 0) : null;
             case 'AND':
                 if (has0) return 0;
+                if (hasE) return 'E';
                 return allKnown ? 1 : null;
             case 'NAND':
                 if (has0) return 1;
+                if (hasE) return 'E';
                 return allKnown ? 0 : null;
             case 'OR':
                 if (has1) return 1;
+                if (hasE) return 'E';
                 return allKnown ? 0 : null;
             case 'NOR':
                 if (has1) return 0;
+                if (hasE) return 'E';
                 return allKnown ? 1 : null;
             case 'XOR':
+                if (hasE) return 'E';
                 return allKnown ? vals.reduce((a, b) => a ^ b, 0) : null;
             case 'XNOR':
+                if (hasE) return 'E';
                 return allKnown ? (vals.reduce((a, b) => a ^ b, 0) === 1 ? 0 : 1) : null;
             default:
                 return null;
         }
     }
 
-    function evalMsiIC(comp, spec, getPin, phase = 'settle') {
+    function evalMsiIC(comp, spec, getPin, phase = 'settle', dtSec = 0, monostableStepped = null) {
         if (!comp.state) {
             comp.state = {
                 q: [0, 0, 0, 0],
@@ -2635,18 +2658,20 @@
         } else if (comp.model === '4017') {
             const clk = P(14, 0), enN = P(13, 0), rst = P(15, 0);
             let step = (st.step4017 || 0) % 10;
+            const clkRise = st.prevClk4017 === 0 && clk === 1 && enN === 0;
+            const enFall = st.prevEn4017 === 1 && enN === 0 && clk === 1;
             if (rst === 1) {
                 step = 0;
-            } else if (isCommit && enN === 0 && st.prevClk4017 === 0 && clk === 1) {
+            } else if (isCommit && (clkRise || enFall)) {
                 step = (step + 1) % 10;
             }
-            if (isCommit) { st.step4017 = step; st.prevClk4017 = clk; }
+            if (isCommit) { st.step4017 = step; st.prevClk4017 = clk; st.prevEn4017 = enN; }
             const qPins = [3, 2, 4, 7, 10, 1, 5, 6, 9, 11];
             for (let i = 0; i < 10; i++) outPins.set(qPins[i], i === step ? 1 : 0);
             outPins.set(12, step < 5 ? 1 : 0);
             summary = `ACTIVE=Q${step}`;
         } else if (extra74xxPack && typeof extra74xxPack.evalExtra74xxIC === 'function') {
-            const extraRes = extra74xxPack.evalExtra74xxIC(comp, spec, P, st, isCommit);
+            const extraRes = extra74xxPack.evalExtra74xxIC(comp, spec, P, st, isCommit, dtSec, monostableStepped);
             if (extraRes) return extraRes;
         }
 
@@ -2719,6 +2744,8 @@
             return res;
         }
 
+        const dt = Math.max(0, Number(simOpts?.dt) || 0);
+        const monostableStepped = new Set();
         const pins = allICPins(doc);
         const adj = new Map();
         const wireConnectedPins = new Set();
@@ -2906,7 +2933,15 @@
 
         resolveNets();
 
-        function runCombinationalSettle(maxIter = 32) {
+        const SEQ_MSI_MODELS = new Set([
+            '7473', '7474', '7475', '7476', '7490', '7492', '7493', '74107', '74109', '74112',
+            '74121', '74123', '74160', '74161', '74162', '74163', '74164', '74165', '74166',
+            '74173', '74174', '74175', '74190', '74191', '74192', '74193', '74194', '74195',
+            '74259', '74273', '74279', '74299', '74373', '74374', '74377', '74390', '74393',
+            '74594', '74595', '74670', '744060', '744094', '4017', 'NE555'
+        ]);
+
+        function runCombinationalSettle(maxIter = 32, combOnly = false) {
             for (let iter = 0; iter < maxIter; iter++) {
                 let changed = false;
 
@@ -2914,6 +2949,7 @@
                     if (comp.kind !== 'ic') continue;
                     const spec = IC_CATALOG[comp.model];
                     if (!spec) continue;
+                    if (combOnly && spec.msi && SEQ_MSI_MODELS.has(comp.model)) continue;
 
                     const vccPinKey = `${comp.id}:${spec.vccPin}`;
                     const gndPinKey = `${comp.id}:${spec.gndPin}`;
@@ -2946,7 +2982,16 @@
                             continue;
                         }
 
-                        const { outPins, summary } = evalMsiIC(comp, spec, getPinValue, 'settle');
+                        const { outPins, summary } = evalMsiIC(comp, spec, getPinValue, 'settle', 0, null);
+                        for (const p of outList) {
+                            if (!outPins.has(p)) {
+                                const outKey = `${comp.id}:${p}`;
+                                if (icOutputDrivers.has(outKey)) {
+                                    icOutputDrivers.delete(outKey);
+                                    changed = true;
+                                }
+                            }
+                        }
                         for (const [p, outVal] of outPins.entries()) {
                             const outKey = `${comp.id}:${p}`;
                             const prev = icOutputDrivers.get(outKey) ?? null;
@@ -3017,41 +3062,52 @@
         runCombinationalSettle(32);
 
         // Phase B: Synchronous master-slave edge sample & commit using settled pre-edge net values
-        const preEdgeNetValues = nets.map(n => n.value);
-        const getPreEdgePinValue = pinKey => {
-            const netIdx = pinToNet.get(pinKey);
-            if (netIdx === undefined) return null;
-            return preEdgeNetValues[netIdx];
-        };
+        // (up to 16 ripple-clock cascade passes + combOnly post-commit combinational settle)
+        for (let ripplePass = 0; ripplePass < 16; ripplePass++) {
+            const preEdgeNetValues = nets.map(n => n.value);
+            const getPreEdgePinValue = pinKey => {
+                const netIdx = pinToNet.get(pinKey);
+                if (netIdx === undefined) return null;
+                return preEdgeNetValues[netIdx];
+            };
 
-        let edgeChanged = false;
-        for (const comp of doc.components) {
-            if (comp.kind !== 'ic') continue;
-            const spec = IC_CATALOG[comp.model];
-            if (!spec || !spec.msi) continue;
-            const st = icStates.get(comp.id);
-            if (!st || !st.powered) continue;
+            let edgeChanged = false;
+            for (const comp of doc.components) {
+                if (comp.kind !== 'ic') continue;
+                const spec = IC_CATALOG[comp.model];
+                if (!spec || !spec.msi) continue;
+                const st = icStates.get(comp.id);
+                if (!st || !st.powered) continue;
 
-            const { outPins, summary } = evalMsiIC(comp, spec, getPreEdgePinValue, 'commit');
-            st.msiSummary = summary;
-            for (const [p, outVal] of outPins.entries()) {
-                const outKey = `${comp.id}:${p}`;
-                const prev = icOutputDrivers.get(outKey) ?? null;
-                if (outVal === 0 || outVal === 1) {
-                    if (prev !== outVal) {
-                        icOutputDrivers.set(outKey, outVal);
+                const { outPins, summary } = evalMsiIC(comp, spec, getPreEdgePinValue, 'commit', dt, monostableStepped);
+                st.msiSummary = summary;
+                for (const p of (spec.outputs || [])) {
+                    if (!outPins.has(p)) {
+                        const outKey = `${comp.id}:${p}`;
+                        if (icOutputDrivers.has(outKey)) {
+                            icOutputDrivers.delete(outKey);
+                            edgeChanged = true;
+                        }
+                    }
+                }
+                for (const [p, outVal] of outPins.entries()) {
+                    const outKey = `${comp.id}:${p}`;
+                    const prev = icOutputDrivers.get(outKey) ?? null;
+                    if (outVal === 0 || outVal === 1) {
+                        if (prev !== outVal) {
+                            icOutputDrivers.set(outKey, outVal);
+                            edgeChanged = true;
+                        }
+                    } else if (icOutputDrivers.has(outKey)) {
+                        icOutputDrivers.delete(outKey);
                         edgeChanged = true;
                     }
-                } else if (icOutputDrivers.has(outKey)) {
-                    icOutputDrivers.delete(outKey);
-                    edgeChanged = true;
                 }
             }
-        }
 
-        if (edgeChanged) {
+            if (!edgeChanged) break;
             resolveNets();
-            runCombinationalSettle(16);
+            runCombinationalSettle(32, true);
         }
 
         // Evaluate lamps, 7-seg displays, and logic probes
@@ -3133,16 +3189,19 @@
         const anyShort = nets.some(n => n.conflict);
         const anyReverse = [...icStates.values()].some(s => s.reversePower);
 
-        // Compute realistic electrical & timing telemetry
+        // Compute realistic electrical & topological critical-path timing telemetry
         let iccMa = 0;
         let maxDelayNs = 0;
+        const poweredIcIds = [];
+        const poweredIcMap = new Map();
         for (const comp of doc.components) {
             if (comp.kind === 'ic') {
                 const st = icStates.get(comp.id);
                 const spec = IC_CATALOG[comp.model];
                 if (st?.powered && spec) {
                     iccMa += spec.iccMa || 8.0;
-                    maxDelayNs += spec.tpdNs || 10;
+                    poweredIcIds.push(comp.id);
+                    poweredIcMap.set(comp.id, { comp, spec });
                 }
             } else if (comp.kind === 'lamp') {
                 if (lampStates.get(comp.id)?.lit) {
@@ -3151,6 +3210,51 @@
             } else if (comp.kind === 'seg7') {
                 if (segStates.get(comp.id)?.value !== null) {
                     iccMa += 28.0;
+                }
+            }
+        }
+        if (poweredIcIds.length > 0) {
+            const propMod = getPropagatorMod();
+            if (propMod && typeof propMod.computeSccCriticalPath === 'function') {
+                const netDrivers = new Map();
+                for (const id of poweredIcIds) {
+                    const { spec } = poweredIcMap.get(id);
+                    const outs = spec.msi ? (spec.outputs || []) : (spec.gates || []).map(g => g.output);
+                    for (const pNum of outs) {
+                        const nid = pinToNet.get(`${id}:${pNum}`);
+                        if (nid === undefined) continue;
+                        if (!netDrivers.has(nid)) netDrivers.set(nid, []);
+                        netDrivers.get(nid).push(id);
+                    }
+                }
+                const edges = [];
+                for (const id of poweredIcIds) {
+                    const { spec } = poweredIcMap.get(id);
+                    const vccPin = spec.vccPin || 14;
+                    const gndPin = spec.gndPin || 7;
+                    const outSet = new Set(spec.msi ? (spec.outputs || []) : (spec.gates || []).map(g => g.output));
+                    const pinCount = spec.pinCount || 14;
+                    for (let p = 1; p <= pinCount; p++) {
+                        if (p === vccPin || p === gndPin) continue;
+                        const role = spec.pinRoles && spec.pinRoles[p];
+                        if (outSet.has(p) && role !== 'io') continue;
+                        const nid = pinToNet.get(`${id}:${p}`);
+                        const drivers = netDrivers.get(nid);
+                        if (!drivers) continue;
+                        for (const srcId of drivers) {
+                            if (srcId !== id) edges.push([srcId, id]);
+                        }
+                    }
+                }
+                const resCrit = propMod.computeSccCriticalPath(
+                    poweredIcIds,
+                    edges,
+                    id => poweredIcMap.get(id)?.spec.tpdNs || 10
+                );
+                maxDelayNs = resCrit.criticalDelay;
+            } else {
+                for (const id of poweredIcIds) {
+                    maxDelayNs = Math.max(maxDelayNs, poweredIcMap.get(id)?.spec.tpdNs || 10);
                 }
             }
         }
@@ -3747,8 +3851,8 @@
             }
         },
         ic_comparator_xnor: {
-            title: '74266 + 7408 — 2-Bit Equality Comparator Bench (A = B Detector)',
-            description: 'Compares two 2-bit binary numbers A(A1,A0) and B(B1,B0) using a 74266 Quad XNOR IC and a 7408 Quad AND IC. The EQUAL lamp illuminates when A1=B1 and A0=B0.',
+            title: '747266 + 7408 — 2-Bit Equality Comparator Bench (A = B Detector)',
+            description: 'Compares two 2-bit binary numbers A(A1,A0) and B(B1,B0) using a 747266 Quad XNOR IC and a 7408 Quad AND IC. The EQUAL lamp illuminates when A1=B1 and A0=B0.',
             build() {
                 const doc = blankICDoc();
                 doc.autoPower = true;
@@ -3757,7 +3861,7 @@
                 const swA1 = createICComponent('switch', -360, 54, { id: 'swA1', closed: false, label: 'A1' });
                 const swB1 = createICComponent('switch', -360, 126, { id: 'swB1', closed: false, label: 'B1' });
 
-                const icXnor = createICComponent('74266', -90, 0, { id: 'ic74266' });
+                const icXnor = createICComponent('747266', -90, 0, { id: 'ic74266' });
                 const icAnd = createICComponent('7408', 180, 0, { id: 'ic7408' });
                 const lampEq = createICComponent('lamp', 360, 126, { id: 'lampEq', color: 'cyan', label: 'A = B' });
                 const gndEq = createICComponent('gnd', 414, 198, { id: 'gndEq' });
@@ -6178,6 +6282,7 @@
         let lastTransientHudTs = 0;
         const hasTransientParts = doc => Boolean(doc && Array.isArray(doc.components) && doc.components.some(
             c => c.kind === 'capacitor' || c.kind === 'capacitor_elec' || c.kind === 'inductor' || c.kind === 'ic555' || c.kind === 'scope_mini'
+                || (c.kind === 'ic' && (c.model === '74121' || c.model === '74123') && (c.state?.pulseRemainingS || 0) > 0)
         ));
         function animTick(ts) {
             const dt = Math.min(0.04, Math.max(0.001, (ts - lastAnimTs) / 1000));
@@ -8959,16 +9064,30 @@
             }
         });
 
-        // 1 Hz Clock Interval
-        setInterval(() => {
-            if (icMain.hidden || (dragState && dragState.moved)) return;
-            const clocks = currentDoc.components.filter(c => c.kind === 'clock' && c.running !== false);
-            if (!clocks.length) return;
-            for (const clk of clocks) {
-                clk.value = clk.value ? 0 : 1;
+        // Unified Clock Rate Interval (0.5–4 Hz)
+        let elClockFreqHz = Math.max(0.5, Math.min(4, Number($('icClkFreqSelect')?.value) || 1));
+        let elClockTimerId = null;
+        function restartElClockInterval() {
+            if (elClockTimerId) {
+                clearInterval(elClockTimerId);
+                elClockTimerId = null;
             }
-            recompute();
-        }, 500);
+            const halfPeriodMs = Math.max(100, Math.round(500 / elClockFreqHz));
+            elClockTimerId = setInterval(() => {
+                if (icMain.hidden || (dragState && dragState.moved)) return;
+                const clocks = currentDoc.components.filter(c => c.kind === 'clock' && c.running !== false);
+                if (!clocks.length) return;
+                for (const clk of clocks) {
+                    clk.value = clk.value ? 0 : 1;
+                }
+                recompute();
+            }, halfPeriodMs);
+        }
+        $('icClkFreqSelect')?.addEventListener('change', e => {
+            elClockFreqHz = Math.max(0.5, Math.min(4, Number(e.target.value) || 1));
+            restartElClockInterval();
+        });
+        restartElClockInterval();
 
         renderer.onResize = () => {
             renderPaletteThumbnails();

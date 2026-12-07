@@ -38,6 +38,16 @@
         { id: 'G1', type: 'NAND', inputs: [1, 2, 3, 4, 5, 6, 11, 12], output: 8, gx: 10, gy: 0, dir: 1 }
     ];
 
+    const TRIPLE_3IN_OR_4075 = [
+        { id: 'G1', type: 'OR', inputs: [3, 4, 5], output: 6, gx: 10, gy: 24, dir: 1 },
+        { id: 'G2', type: 'OR', inputs: [1, 2, 8], output: 9, gx: 0, gy: 0, dir: 1 },
+        { id: 'G3', type: 'OR', inputs: [11, 12, 13], output: 10, gx: -10, gy: -24, dir: 1 }
+    ];
+
+    const TT74190_UP = [1, 2, 3, 4, 5, 6, 7, 8, 9, 0, 9, 4, 9, 0, 9, 0];
+    const TT74190_DN = [9, 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 3, 4, 5, 6];
+    const TT7444_GRAY = [2, 6, 7, 5, 4, 12, 13, 15, 14, 10];
+
     // Standard BCD-to-7-Segment lookup (bit0=a, bit1=b, bit2=c, bit3=d, bit4=e, bit5=f, bit6=g)
     const SEG7_TABLE = [
         0b0111111, // 0
@@ -204,7 +214,9 @@
                 1: 'B', 2: 'C', 3: 'LT\'', 4: 'BI\'', 5: 'RBI\'', 6: 'D', 7: 'A', 8: 'GND',
                 9: 'e\'', 10: 'd\'', 11: 'c\'', 12: 'b\'', 13: 'a\'', 14: 'g\'', 15: 'f\'', 16: 'VCC'
             },
-            outputs: [13, 12, 11, 10, 9, 15, 14], gates: []
+            pinRoles: { 4: 'io' },
+            openCollectorPins: [4],
+            outputs: [13, 12, 11, 10, 9, 15, 14, 4], gates: []
         },
         '7448': {
             model: '7448', partNumber: 'SN74LS48N',
@@ -530,10 +542,383 @@
                 9: '2A\'', 10: '2B', 11: '2CLR\'', 12: '2Q\'', 13: '1Q', 14: '1C', 15: '1RC', 16: 'VCC'
             },
             outputs: [13, 4, 5, 12], gates: []
+        },
+        // ---- 34 Logisim-evolution TTL 74xx Parity Pack ----
+        '7413': {
+            model: '7413', partNumber: 'SN74LS13N',
+            description: 'Dual 4-Input NAND Schmitt Trigger (Pins 3 & 11 NC)',
+            gateType: '2×NAND4-ST', fanIn: 4, pinCount: 14, vccPin: 14, gndPin: 7, iccMa: 6.5, tpdNs: 18,
+            pinLabels: {
+                1: '1A', 2: '1B', 3: 'NC', 4: '1C', 5: '1D', 6: '1Y', 7: 'GND',
+                8: '2Y', 9: '2D', 10: '2C', 11: 'NC', 12: '2B', 13: '2A', 14: 'VCC'
+            },
+            gates: DUAL_4IN('NAND')
+        },
+        '7418': {
+            model: '7418', partNumber: 'SN74LS18N',
+            description: 'Dual 4-Input Positive-NAND Schmitt Trigger (Pins 3 & 11 NC)',
+            gateType: '2×NAND4-ST', fanIn: 4, pinCount: 14, vccPin: 14, gndPin: 7, iccMa: 6.5, tpdNs: 18,
+            pinLabels: {
+                1: '1A', 2: '1B', 3: 'NC', 4: '1C', 5: '1D', 6: '1Y', 7: 'GND',
+                8: '2Y', 9: '2D', 10: '2C', 11: 'NC', 12: '2B', 13: '2A', 14: 'VCC'
+            },
+            gates: DUAL_4IN('NAND')
+        },
+        '7419': {
+            model: '7419', partNumber: 'SN74LS19N',
+            description: 'Hex Schmitt-Trigger Inverter',
+            gateType: '6×INV-ST', fanIn: 1, pinCount: 14, vccPin: 14, gndPin: 7, iccMa: 12.0, tpdNs: 15,
+            pinLabels: {
+                1: '1A', 2: '1Y', 3: '2A', 4: '2Y', 5: '3A', 6: '3Y', 7: 'GND',
+                8: '4Y', 9: '4A', 10: '5Y', 11: '5A', 12: '6Y', 13: '6A', 14: 'VCC'
+            },
+            gates: HEX_GATES('NOT')
+        },
+        '7424': {
+            model: '7424', partNumber: 'SN74LS24N',
+            description: 'Quad 2-Input NAND Schmitt Trigger',
+            gateType: '4×NAND-ST', fanIn: 2, pinCount: 14, vccPin: 14, gndPin: 7, iccMa: 9.0, tpdNs: 18,
+            pinLabels: {
+                1: '1A', 2: '1B', 3: '1Y', 4: '2A', 5: '2B', 6: '2Y', 7: 'GND',
+                8: '3Y', 9: '3B', 10: '3A', 11: '4Y', 12: '4B', 13: '4A', 14: 'VCC'
+            },
+            gates: QUAD_STD('NAND')
+        },
+        '7434': {
+            model: '7434', partNumber: 'SN74LS34N',
+            description: 'Hex Non-Inverting Buffer',
+            gateType: '6×BUF', fanIn: 1, pinCount: 14, vccPin: 14, gndPin: 7, iccMa: 12.0, tpdNs: 10,
+            pinLabels: {
+                1: '1A', 2: '1Y', 3: '2A', 4: '2Y', 5: '3A', 6: '3Y', 7: 'GND',
+                8: '4Y', 9: '4A', 10: '5Y', 11: '5A', 12: '6Y', 13: '6A', 14: 'VCC'
+            },
+            gates: HEX_GATES('BUF')
+        },
+        '7436': {
+            model: '7436', partNumber: 'SN7436N',
+            description: 'Quad 2-Input Positive-NOR Gate (Standard Pinout)',
+            gateType: '4×NOR', fanIn: 2, pinCount: 14, vccPin: 14, gndPin: 7, iccMa: 8.0, tpdNs: 10,
+            pinLabels: {
+                1: '1A', 2: '1B', 3: '1Y', 4: '2A', 5: '2B', 6: '2Y', 7: 'GND',
+                8: '3Y', 9: '3B', 10: '3A', 11: '4Y', 12: '4B', 13: '4A', 14: 'VCC'
+            },
+            gates: QUAD_STD('NOR')
+        },
+        '7438': {
+            model: '7438', partNumber: 'SN74LS38N',
+            description: 'Quad 2-Input NAND Buffer (Open-Collector Outputs)',
+            gateType: '4×NAND-OC', fanIn: 2, pinCount: 14, vccPin: 14, gndPin: 7, iccMa: 11.0, tpdNs: 16, openCollector: true,
+            pinLabels: {
+                1: '1A', 2: '1B', 3: '1Y', 4: '2A', 5: '2B', 6: '2Y', 7: 'GND',
+                8: '3Y', 9: '3B', 10: '3A', 11: '4Y', 12: '4B', 13: '4A', 14: 'VCC'
+            },
+            gates: QUAD_STD('NAND')
+        },
+        '744075': {
+            model: '744075', partNumber: 'CD74HC4075E',
+            description: 'Triple 3-Input Positive-OR Gate',
+            gateType: '3×OR3', fanIn: 3, pinCount: 14, vccPin: 14, gndPin: 7, iccMa: 4.0, tpdNs: 10,
+            pinLabels: {
+                1: '2A', 2: '2B', 3: '1A', 4: '1B', 5: '1C', 6: '1Y', 7: 'GND',
+                8: '2C', 9: '2Y', 10: '3Y', 11: '3A', 12: '3B', 13: '3C', 14: 'VCC'
+            },
+            gates: TRIPLE_3IN_OR_4075
+        },
+        '747266': {
+            model: '747266', partNumber: 'CD74HC7266E',
+            description: 'Quad 2-Input Exclusive-NOR Gate (Totem-Pole Outputs)',
+            gateType: '4×XNOR', fanIn: 2, pinCount: 14, vccPin: 14, gndPin: 7, iccMa: 4.0, tpdNs: 11, openCollector: false,
+            pinLabels: {
+                1: '1A', 2: '1B', 3: '1Y', 4: '2A', 5: '2B', 6: '2Y', 7: 'GND',
+                8: '3Y', 9: '3B', 10: '3A', 11: '4Y', 12: '4B', 13: '4A', 14: 'VCC'
+            },
+            gates: QUAD_STD('XNOR')
+        },
+        '7451': {
+            model: '7451', partNumber: 'SN74LS51N',
+            description: 'Dual 2-Wide 2-Input AND-OR-INVERT Gate',
+            gateType: '2×AOI', fanIn: 4, pinCount: 14, vccPin: 14, gndPin: 7, iccMa: 4.5, tpdNs: 13,
+            msi: true,
+            pinLabels: {
+                1: '1A', 2: '2A', 3: '2B', 4: '2C', 5: '2D', 6: '2Y', 7: 'GND',
+                8: '1Y', 9: '1C', 10: '1D', 11: 'NC', 12: 'NC', 13: '1B', 14: 'VCC'
+            },
+            outputs: [6, 8], gates: []
+        },
+        '7454': {
+            model: '7454', partNumber: 'SN74LS54N',
+            description: '4-Wide 2-Input AND-OR-INVERT Gate',
+            gateType: 'AOI-4×2', fanIn: 8, pinCount: 14, vccPin: 14, gndPin: 7, iccMa: 4.0, tpdNs: 13,
+            msi: true,
+            pinLabels: {
+                1: 'A', 2: 'C', 3: 'D', 4: 'E', 5: 'F', 6: 'NC', 7: 'GND',
+                8: 'Y', 9: 'G', 10: 'H', 11: 'NC', 12: 'NC', 13: 'B', 14: 'VCC'
+            },
+            outputs: [8], gates: []
+        },
+        '7458': {
+            model: '7458', partNumber: 'SN74LS58N',
+            description: 'Dual AND-OR Gate (2-Wide 2-In / 3-In)',
+            gateType: '2×AO', fanIn: 6, pinCount: 14, vccPin: 14, gndPin: 7, iccMa: 5.0, tpdNs: 13,
+            msi: true,
+            pinLabels: {
+                1: '1A', 2: '2A', 3: '2B', 4: '2C', 5: '2D', 6: '2Y', 7: 'GND',
+                8: '1Y', 9: '1D', 10: '1E', 11: '1F', 12: '1B', 13: '1C', 14: 'VCC'
+            },
+            outputs: [6, 8], gates: []
+        },
+        '7464': {
+            model: '7464', partNumber: 'SN74LS64N',
+            description: '4-2-3-2-Input AND-OR-INVERT Gate',
+            gateType: 'AOI-4232', fanIn: 11, pinCount: 14, vccPin: 14, gndPin: 7, iccMa: 5.0, tpdNs: 13,
+            msi: true,
+            pinLabels: {
+                1: 'A', 2: 'E', 3: 'F', 4: 'G', 5: 'H', 6: 'I', 7: 'GND',
+                8: 'Y', 9: 'J', 10: 'K', 11: 'B', 12: 'C', 13: 'D', 14: 'VCC'
+            },
+            outputs: [8], gates: []
+        },
+        '7443': {
+            model: '7443', partNumber: 'SN7443AN',
+            description: 'Excess-3-to-Decimal Decoder (1-of-10 Active-Low)',
+            gateType: 'XS3-DEC', fanIn: 4, pinCount: 16, vccPin: 16, gndPin: 8, iccMa: 28.0, tpdNs: 22,
+            msi: true,
+            pinLabels: {
+                1: 'Y0\'', 2: 'Y1\'', 3: 'Y2\'', 4: 'Y3\'', 5: 'Y4\'', 6: 'Y5\'', 7: 'Y6\'', 8: 'GND',
+                9: 'Y7\'', 10: 'Y8\'', 11: 'Y9\'', 12: 'D', 13: 'C', 14: 'B', 15: 'A', 16: 'VCC'
+            },
+            outputs: [1, 2, 3, 4, 5, 6, 7, 9, 10, 11], gates: []
+        },
+        '7444': {
+            model: '7444', partNumber: 'SN7444AN',
+            description: 'Gray-to-Decimal Decoder (1-of-10 Active-Low)',
+            gateType: 'GRAY-DEC', fanIn: 4, pinCount: 16, vccPin: 16, gndPin: 8, iccMa: 28.0, tpdNs: 22,
+            msi: true,
+            pinLabels: {
+                1: 'Y0\'', 2: 'Y1\'', 3: 'Y2\'', 4: 'Y3\'', 5: 'Y4\'', 6: 'Y5\'', 7: 'Y6\'', 8: 'GND',
+                9: 'Y7\'', 10: 'Y8\'', 11: 'Y9\'', 12: 'D', 13: 'C', 14: 'B', 15: 'A', 16: 'VCC'
+            },
+            outputs: [1, 2, 3, 4, 5, 6, 7, 9, 10, 11], gates: []
+        },
+        '7487': {
+            model: '7487', partNumber: 'SN74H87N',
+            description: '4-Bit True / Complement / Zero / One Element',
+            gateType: '4B-T/C', fanIn: 6, pinCount: 14, vccPin: 14, gndPin: 7, iccMa: 18.0, tpdNs: 16,
+            msi: true,
+            pinLabels: {
+                1: 'C', 2: 'A1', 3: 'Y1', 4: 'NC', 5: 'A2', 6: 'Y2', 7: 'GND',
+                8: 'B', 9: 'Y3', 10: 'A3', 11: 'NC', 12: 'Y4', 13: 'A4', 14: 'VCC'
+            },
+            outputs: [3, 6, 9, 12], gates: []
+        },
+        '74158': {
+            model: '74158', partNumber: 'SN74LS158N',
+            description: 'Quad 2:1 Data Selector / Multiplexer (Inverted Outputs)',
+            gateType: '4×MUX-INV', fanIn: 10, pinCount: 16, vccPin: 16, gndPin: 8, iccMa: 6.5, tpdNs: 12,
+            msi: true,
+            pinLabels: {
+                1: 'S', 2: '1A', 3: '1B', 4: '1Y\'', 5: '2A', 6: '2B', 7: '2Y\'', 8: 'GND',
+                9: '3Y\'', 10: '3B', 11: '3A', 12: '4Y\'', 13: '4B', 14: '4A', 15: 'EN\'', 16: 'VCC'
+            },
+            outputs: [4, 7, 9, 12], gates: []
+        },
+        '74182': {
+            model: '74182', partNumber: 'SN74LS182N',
+            description: 'Look-Ahead Carry Generator for 74181 / 74381 ALUs',
+            gateType: 'CLA-GEN', fanIn: 9, pinCount: 16, vccPin: 16, gndPin: 8, iccMa: 19.0, tpdNs: 13,
+            msi: true,
+            pinLabels: {
+                1: 'G1\'', 2: 'P1\'', 3: 'G0\'', 4: 'P0\'', 5: 'G3\'', 6: 'P3\'', 7: 'P\'', 8: 'GND',
+                9: 'Cn+z', 10: 'G\'', 11: 'Cn+y', 12: 'Cn+x', 13: 'Cn', 14: 'G2\'', 15: 'P2\'', 16: 'VCC'
+            },
+            outputs: [7, 10, 12, 11, 9], gates: []
+        },
+        '74240': {
+            model: '74240', partNumber: 'SN74LS240N',
+            description: 'Octal Inverting Buffer / Line Driver (3-State · 20-Pin)',
+            gateType: '8×INV-3S', fanIn: 10, pinCount: 20, vccPin: 20, gndPin: 10, iccMa: 28.0, tpdNs: 12,
+            msi: true,
+            pinLabels: {
+                1: '1G\'', 2: '1A1', 3: '2Y4\'', 4: '1A2', 5: '2Y3\'', 6: '1A3', 7: '2Y2\'', 8: '1A4', 9: '2Y1\'', 10: 'GND',
+                11: '2A1', 12: '1Y4\'', 13: '2A2', 14: '1Y3\'', 15: '2A3', 16: '1Y2\'', 17: '2A4', 18: '1Y1\'', 19: '2G\'', 20: 'VCC'
+            },
+            outputs: [18, 16, 14, 12, 9, 7, 5, 3], gates: []
+        },
+        '74241': {
+            model: '74241', partNumber: 'SN74LS241N',
+            description: 'Octal Buffer / Line Driver w/ Complementary Enables (3-State · 20-Pin)',
+            gateType: '8×BUF-3S', fanIn: 10, pinCount: 20, vccPin: 20, gndPin: 10, iccMa: 28.0, tpdNs: 12,
+            msi: true,
+            pinLabels: {
+                1: '1G\'', 2: '1A1', 3: '2Y4', 4: '1A2', 5: '2Y3', 6: '1A3', 7: '2Y2', 8: '1A4', 9: '2Y1', 10: 'GND',
+                11: '2A1', 12: '1Y4', 13: '2A2', 14: '1Y3', 15: '2A3', 16: '1Y2', 17: '2A4', 18: '1Y1', 19: '2G', 20: 'VCC'
+            },
+            outputs: [18, 16, 14, 12, 9, 7, 5, 3], gates: []
+        },
+        '74257': {
+            model: '74257', partNumber: 'SN74LS257BN',
+            description: 'Quad 2:1 Multiplexer w/ 3-State Outputs',
+            gateType: '4×MUX-3S', fanIn: 10, pinCount: 16, vccPin: 16, gndPin: 8, iccMa: 10.0, tpdNs: 15,
+            msi: true,
+            pinLabels: {
+                1: 'S', 2: '1A', 3: '1B', 4: '1Y', 5: '2A', 6: '2B', 7: '2Y', 8: 'GND',
+                9: '3Y', 10: '3B', 11: '3A', 12: '4Y', 13: '4B', 14: '4A', 15: 'OE\'', 16: 'VCC'
+            },
+            outputs: [4, 7, 9, 12], gates: []
+        },
+        '74259': {
+            model: '74259', partNumber: 'SN74LS259BN',
+            description: '8-Bit Addressable Latch / 1-of-8 Demultiplexer',
+            gateType: '8B-ALATCH', fanIn: 6, pinCount: 16, vccPin: 16, gndPin: 8, iccMa: 22.0, tpdNs: 20,
+            msi: true,
+            pinLabels: {
+                1: 'A0', 2: 'A1', 3: 'A2', 4: 'Q0', 5: 'Q1', 6: 'Q2', 7: 'Q3', 8: 'GND',
+                9: 'Q4', 10: 'Q5', 11: 'Q6', 12: 'Q7', 13: 'D', 14: 'LE\'', 15: 'MR\'', 16: 'VCC'
+            },
+            outputs: [4, 5, 6, 7, 9, 10, 11, 12], gates: []
+        },
+        '74299': {
+            model: '74299', partNumber: 'SN74LS299N',
+            description: '8-Bit Universal Shift / Storage Register w/ 3-State I/O (20-Pin)',
+            gateType: '8B-USR', fanIn: 14, pinCount: 20, vccPin: 20, gndPin: 10, iccMa: 35.0, tpdNs: 22,
+            msi: true,
+            pinLabels: {
+                1: 'S0', 2: 'OE1\'', 3: 'OE2\'', 4: 'IOG', 5: 'IOE', 6: 'IOC', 7: 'IOA', 8: 'QA', 9: 'CLR\'', 10: 'GND',
+                11: 'SR', 12: 'CLK', 13: 'IOB', 14: 'IOD', 15: 'IOF', 16: 'IOH', 17: 'QH', 18: 'SL', 19: 'S1', 20: 'VCC'
+            },
+            pinRoles: {
+                4: 'io', 5: 'io', 6: 'io', 7: 'io', 13: 'io', 14: 'io', 15: 'io', 16: 'io'
+            },
+            outputs: [8, 17, 7, 13, 6, 14, 5, 15, 4, 16], gates: []
+        },
+        '74365': {
+            model: '74365', partNumber: 'SN74LS365AN',
+            description: 'Hex Bus Driver w/ 3-State Outputs (Common OE1\', OE2\')',
+            gateType: '6×BUF-3S', fanIn: 8, pinCount: 16, vccPin: 16, gndPin: 8, iccMa: 14.0, tpdNs: 14,
+            msi: true,
+            pinLabels: {
+                1: 'OE1\'', 2: '1A', 3: '1Y', 4: '2A', 5: '2Y', 6: '3A', 7: '3Y', 8: 'GND',
+                9: '4Y', 10: '4A', 11: '5Y', 12: '5A', 13: '6Y', 14: '6A', 15: 'OE2\'', 16: 'VCC'
+            },
+            outputs: [3, 5, 7, 9, 11, 13], gates: []
+        },
+        '74377': {
+            model: '74377', partNumber: 'SN74LS377N',
+            description: 'Octal D-Type Flip-Flop w/ Clock Enable (20-Pin)',
+            gateType: '8×DFF-EN', fanIn: 10, pinCount: 20, vccPin: 20, gndPin: 10, iccMa: 28.0, tpdNs: 20,
+            msi: true,
+            pinLabels: {
+                1: 'CE\'', 2: 'Q0', 3: 'D0', 4: 'D1', 5: 'Q1', 6: 'Q2', 7: 'D2', 8: 'D3', 9: 'Q3', 10: 'GND',
+                11: 'CLK', 12: 'Q4', 13: 'D4', 14: 'D5', 15: 'Q5', 16: 'Q6', 17: 'D6', 18: 'D7', 19: 'Q7', 20: 'VCC'
+            },
+            outputs: [2, 5, 6, 9, 12, 15, 16, 19], gates: []
+        },
+        '74381': {
+            model: '74381', partNumber: 'SN74LS381AN',
+            description: '4-Bit Arithmetic Logic Unit / Function Generator (20-Pin)',
+            gateType: '4B-ALU381', fanIn: 12, pinCount: 20, vccPin: 20, gndPin: 10, iccMa: 35.0, tpdNs: 20,
+            msi: true,
+            pinLabels: {
+                1: 'A1', 2: 'B1', 3: 'A0', 4: 'B0', 5: 'S0', 6: 'S1', 7: 'S2', 8: 'F0', 9: 'F1', 10: 'GND',
+                11: 'F2', 12: 'F3', 13: 'G\'', 14: 'P\'', 15: 'Cn', 16: 'B3', 17: 'A3', 18: 'B2', 19: 'A2', 20: 'VCC'
+            },
+            outputs: [8, 9, 11, 12, 14, 13], gates: []
+        },
+        '74390': {
+            model: '74390', partNumber: 'SN74LS390N',
+            description: 'Dual 4-Bit Decade Ripple Counter (÷2 + ÷5)',
+            gateType: '2×BCD-CNT', fanIn: 6, pinCount: 16, vccPin: 16, gndPin: 8, iccMa: 15.0, tpdNs: 24,
+            msi: true,
+            pinLabels: {
+                1: '1CKA\'', 2: '1CLR', 3: '1QA', 4: '1CKB\'', 5: '1QB', 6: '1QC', 7: '1QD', 8: 'GND',
+                9: '2QD', 10: '2QC', 11: '2QB', 12: '2CKB\'', 13: '2QA', 14: '2CLR', 15: '2CKA\'', 16: 'VCC'
+            },
+            outputs: [3, 5, 6, 7, 9, 10, 11, 13], gates: []
+        },
+        '74393': {
+            model: '74393', partNumber: 'SN74LS393N',
+            description: 'Dual 4-Bit Binary Ripple Counter',
+            gateType: '2×BIN-CNT', fanIn: 4, pinCount: 14, vccPin: 14, gndPin: 7, iccMa: 15.0, tpdNs: 24,
+            msi: true,
+            pinLabels: {
+                1: '1CLK\'', 2: '1CLR', 3: '1QA', 4: '1QB', 5: '1QC', 6: '1QD', 7: 'GND',
+                8: '2QD', 9: '2QC', 10: '2QB', 11: '2QA', 12: '2CLR', 13: '2CLK\'', 14: 'VCC'
+            },
+            outputs: [3, 4, 5, 6, 8, 9, 10, 11], gates: []
+        },
+        '74541': {
+            model: '74541', partNumber: 'SN74LS541N',
+            description: 'Octal Buffer / Line Driver w/ 3-State Outputs (20-Pin)',
+            gateType: '8×BUF-3S', fanIn: 10, pinCount: 20, vccPin: 20, gndPin: 10, iccMa: 25.0, tpdNs: 12,
+            msi: true,
+            pinLabels: {
+                1: 'OE1\'', 2: 'A1', 3: 'A2', 4: 'A3', 5: 'A4', 6: 'A5', 7: 'A6', 8: 'A7', 9: 'A8', 10: 'GND',
+                11: 'Y8', 12: 'Y7', 13: 'Y6', 14: 'Y5', 15: 'Y4', 16: 'Y3', 17: 'Y2', 18: 'Y1', 19: 'OE2\'', 20: 'VCC'
+            },
+            outputs: [18, 17, 16, 15, 14, 13, 12, 11], gates: []
+        },
+        '74594': {
+            model: '74594', partNumber: 'SN74HC594N',
+            description: '8-Bit Shift Register w/ Output Storage Register (Dual Clear)',
+            gateType: '8B-SIPO-R', fanIn: 5, pinCount: 16, vccPin: 16, gndPin: 8, iccMa: 8.0, tpdNs: 18,
+            msi: true,
+            pinLabels: {
+                1: 'QB', 2: 'QC', 3: 'QD', 4: 'QE', 5: 'QF', 6: 'QG', 7: 'QH', 8: 'GND',
+                9: 'QH\'', 10: 'SRCLR\'', 11: 'SRCLK', 12: 'RCLK', 13: 'RCLR\'', 14: 'SER', 15: 'QA', 16: 'VCC'
+            },
+            outputs: [15, 1, 2, 3, 4, 5, 6, 7, 9], gates: []
+        },
+        '74640': {
+            model: '74640', partNumber: 'SN74LS640N',
+            description: 'Octal Inverting Bus Transceiver w/ 3-State Outputs (20-Pin)',
+            gateType: '8B-XCVR-N', fanIn: 10, pinCount: 20, vccPin: 20, gndPin: 10, iccMa: 42.0, tpdNs: 12,
+            msi: true,
+            pinLabels: {
+                1: 'DIR', 2: 'A1', 3: 'A2', 4: 'A3', 5: 'A4', 6: 'A5', 7: 'A6', 8: 'A7', 9: 'A8', 10: 'GND',
+                11: 'B8', 12: 'B7', 13: 'B6', 14: 'B5', 15: 'B4', 16: 'B3', 17: 'B2', 18: 'B1', 19: 'OE\'', 20: 'VCC'
+            },
+            pinRoles: {
+                2: 'io', 3: 'io', 4: 'io', 5: 'io', 6: 'io', 7: 'io', 8: 'io', 9: 'io',
+                11: 'io', 12: 'io', 13: 'io', 14: 'io', 15: 'io', 16: 'io', 17: 'io', 18: 'io'
+            },
+            outputs: [2, 3, 4, 5, 6, 7, 8, 9, 18, 17, 16, 15, 14, 13, 12, 11], gates: []
+        },
+        '74670': {
+            model: '74670', partNumber: 'SN74LS670N',
+            description: '4-by-4 Register File w/ 3-State Outputs',
+            gateType: '4×4-RF', fanIn: 10, pinCount: 16, vccPin: 16, gndPin: 8, iccMa: 30.0, tpdNs: 22,
+            msi: true,
+            pinLabels: {
+                1: 'D2', 2: 'D3', 3: 'D4', 4: 'RA1', 5: 'RA0', 6: 'Q4', 7: 'Q3', 8: 'GND',
+                9: 'Q2', 10: 'Q1', 11: 'RE\'', 12: 'WE\'', 13: 'WA1', 14: 'WA0', 15: 'D1', 16: 'VCC'
+            },
+            outputs: [10, 9, 7, 6], gates: []
+        },
+        '744060': {
+            model: '744060', partNumber: 'CD74HC4060E',
+            description: '14-Stage Binary Ripple Counter (Q4–Q14)',
+            gateType: '14B-CNT', fanIn: 2, pinCount: 16, vccPin: 16, gndPin: 8, iccMa: 6.0, tpdNs: 28,
+            msi: true,
+            pinLabels: {
+                1: 'Q12', 2: 'Q13', 3: 'Q14', 4: 'Q6', 5: 'Q5', 6: 'Q7', 7: 'Q4', 8: 'GND',
+                9: 'CTC', 10: 'RTC', 11: 'RS', 12: 'MR', 13: 'Q9', 14: 'Q8', 15: 'Q10', 16: 'VCC'
+            },
+            outputs: [1, 2, 3, 4, 5, 6, 7, 13, 14, 15], gates: []
+        },
+        '744094': {
+            model: '744094', partNumber: 'CD74HC4094E',
+            description: '8-Stage Shift-and-Store Bus Register w/ 3-State Outputs',
+            gateType: '8B-SSR', fanIn: 4, pinCount: 16, vccPin: 16, gndPin: 8, iccMa: 8.0, tpdNs: 18,
+            msi: true,
+            pinLabels: {
+                1: 'STR', 2: 'D', 3: 'CP', 4: 'QP0', 5: 'QP1', 6: 'QP2', 7: 'QP3', 8: 'GND',
+                9: 'QS1', 10: 'QS2', 11: 'QP7', 12: 'QP6', 13: 'QP5', 14: 'QP4', 15: 'OE', 16: 'VCC'
+            },
+            outputs: [4, 5, 6, 7, 9, 10, 14, 13, 12, 11], gates: []
         }
     };
 
-    function evalExtra74xxIC(comp, spec, P, st, isCommit) {
+    function evalExtra74xxIC(comp, spec, P, st, isCommit, dt = 0, monostableStepped = null) {
         const outPins = new Map();
         let summary = '';
 
@@ -602,7 +987,8 @@
                 const ltN = P(3, 1), biN = P(4, 1), rbiN = P(5, 1);
                 const val = (P(6, 0) << 3) | (P(2, 0) << 2) | (P(1, 0) << 1) | P(7, 0);
                 let mask = 0;
-                if (biN === 0) mask = 0;
+                const rboBlank = activeLow && (ltN !== 0 && rbiN === 0 && val === 0);
+                if (biN === 0 || rboBlank) mask = 0;
                 else if (ltN === 0) mask = 0b1111111;
                 else if (val === 0 && rbiN === 0) mask = 0;
                 else mask = SEG7_TABLE[val & 0x0f];
@@ -611,7 +997,11 @@
                     const lit = Boolean(mask & (1 << i));
                     outPins.set(segPins[i], activeLow ? (lit ? 0 : 1) : (lit ? 1 : 0));
                 }
-                summary = biN === 0 ? 'BLANK' : ltN === 0 ? 'LAMP TEST' : `DIGIT=${val <= 9 ? val : 'SYM'}`;
+                if (activeLow) {
+                    // Bidirectional Open-Collector BI'/RBO' on Pin 4: pulls LOW during ripple blanking, Hi-Z release otherwise
+                    outPins.set(4, rboBlank ? 0 : 1);
+                }
+                summary = (biN === 0 || rboBlank) ? 'BLANK' : ltN === 0 ? 'LAMP TEST' : `DIGIT=${val <= 9 ? val : 'SYM'}`;
                 return { outPins, summary };
             }
             case '74139': {
@@ -869,13 +1259,18 @@
                 let cnt = (st.cnt19x || 0) & 0x0F;
                 if (ldN === 0) {
                     cnt = (P(9, 0) << 3) | (P(10, 0) << 2) | (P(1, 0) << 1) | P(15, 0);
-                    if (isBcd && cnt > 9) cnt = 9;
                 } else if (isCommit && enN === 0 && st.prevClk19x === 0 && clk === 1) {
-                    if (dnUp === 0) cnt = cnt >= maxVal ? 0 : cnt + 1; // 0 = UP
-                    else cnt = cnt <= 0 ? maxVal : cnt - 1;            // 1 = DOWN
+                    if (isBcd) {
+                        cnt = (dnUp === 1 ? TT74190_DN : TT74190_UP)[cnt & 0x0F];
+                    } else {
+                        if (dnUp === 0) cnt = cnt >= maxVal ? 0 : cnt + 1; // 0 = UP
+                        else cnt = cnt <= 0 ? maxVal : cnt - 1;            // 1 = DOWN
+                    }
                 }
                 if (isCommit) { st.cnt19x = cnt; st.prevClk19x = clk; }
-                const atLimit = (dnUp === 0 && cnt === maxVal) || (dnUp === 1 && cnt === 0);
+                const atLimit = isBcd
+                    ? (dnUp === 1 ? cnt === 0 : (cnt & 0x9) === 0x9)
+                    : ((dnUp === 0 && cnt === maxVal) || (dnUp === 1 && cnt === 0));
                 // Preserve authentic t_pd setup/hold window on RCO' during pre-edge settle so
                 // synchronous cascades (U0:RCO' -> U1:EN' with shared CLK) AND ripple cascades (U0:RCO' -> U1:CLK) both work!
                 const rcoClk = (!isCommit && st.prevClk19x === 0 && clk === 1) ? 0 : clk;
@@ -891,11 +1286,13 @@
             }
             case '74192': {
                 const up = P(5, 1), dn = P(4, 1), ldN = P(11, 1), clr = P(14, 0);
-                let cnt = Math.min(9, Math.max(0, st.cnt192 || 0));
+                let cnt = (st.cnt192 || 0) & 0x0F;
+                if (cnt > 9) cnt = 0;
                 if (clr === 1) {
                     cnt = 0;
                 } else if (ldN === 0) {
-                    cnt = Math.min(9, (P(9, 0) << 3) | (P(10, 0) << 2) | (P(1, 0) << 1) | P(15, 0));
+                    const loaded = (P(9, 0) << 3) | (P(10, 0) << 2) | (P(1, 0) << 1) | P(15, 0);
+                    cnt = loaded > 9 ? 0 : loaded;
                 } else if (isCommit) {
                     if (st.prevUp192 === 0 && up === 1 && dn === 1) cnt = cnt >= 9 ? 0 : cnt + 1;
                     else if (st.prevDn192 === 0 && dn === 1 && up === 1) cnt = cnt <= 0 ? 9 : cnt - 1;
@@ -974,9 +1371,17 @@
                 outPins.set(11, (res >> 2) & 1);
                 outPins.set(13, (res >> 3) & 1);
                 outPins.set(14, res === 0x0F ? 1 : 0); // A=B open-collector high when F=1111
-                outPins.set(15, pGroup ? 0 : 1);       // P' active-low carry propagate
-                outPins.set(16, cout ? 0 : 1);         // Cn+4 active-low carry out
-                outPins.set(17, gGroup ? 0 : 1);       // G' active-low carry generate
+                if (comp.logisimCarryMode) {
+                    // Opt-in literal TI / Logisim gate-level active-low P'/G' & M=1 Cn+4' = !G
+                    const cn4 = m === 1 ? (gGroup ? 0 : 1) : (cout ? 0 : 1);
+                    outPins.set(15, pGroup ? 0 : 1);
+                    outPins.set(16, cn4);
+                    outPins.set(17, gGroup ? 0 : 1);
+                } else {
+                    outPins.set(15, pGroup ? 0 : 1);       // P' active-low carry propagate
+                    outPins.set(16, cout ? 0 : 1);         // Cn+4 active-low carry out
+                    outPins.set(17, gGroup ? 0 : 1);       // G' active-low carry generate
+                }
                 summary = `${m ? 'LOG' : 'ALU'} S=${s.toString(16).toUpperCase()} F=0x${res.toString(16).toUpperCase()}`;
                 return { outPins, summary };
             }
@@ -1009,38 +1414,416 @@
                 // TTL unconnected inputs float HIGH (1) so leaving A2' open lets A1' trigger cleanly!
                 const a1 = P(3, 1), a2 = P(4, 1), b = P(5, 1);
                 const gate = ((a1 === 0 || a2 === 0) && b === 1) ? 1 : 0;
+                const dur = Math.max(0.01, Number(comp.pulseDurationS) || 0.1);
                 let q = st.q121 ? 1 : 0;
+                let rem = Number.isFinite(st.pulseRemainingS) ? st.pulseRemainingS : 0;
                 if (isCommit) {
-                    if (st.prevGate121 === 0 && gate === 1) q = 1;
-                    else if (gate === 0) q = 0;
+                    if (dt > 0 && rem > 0 && !(monostableStepped && monostableStepped.has(comp.id))) {
+                        rem = Math.max(0, rem - dt);
+                        if (rem === 0) q = 0;
+                        if (monostableStepped) monostableStepped.add(comp.id);
+                    }
+                    if (st.prevGate121 === 0 && gate === 1 && q === 0) {
+                        q = 1;
+                        rem = dur;
+                    }
                     st.q121 = q;
+                    st.pulseRemainingS = rem;
                     st.prevGate121 = gate;
                 }
                 outPins.set(6, q);
                 outPins.set(1, q ? 0 : 1);
-                summary = q ? 'PULSE HIGH' : 'IDLE';
+                summary = q ? `PULSE (${Math.round(rem * 1000)}ms)` : 'IDLE';
                 return { outPins, summary };
             }
             case '74123': {
-                const stepOS = (a, b, clr, prevQ, prevG) => {
+                const dur = Math.max(0.01, Number(comp.pulseDurationS) || 0.1);
+                const canStep = !(monostableStepped && monostableStepped.has(comp.id));
+                const stepOS = (a, b, clr, prevQ, prevRem, prevG) => {
                     const g = (a === 0 && b === 1 && clr === 1) ? 1 : 0;
                     let q = prevQ;
-                    if (clr === 0) q = 0;
-                    else if (isCommit) {
-                        if (prevG === 0 && g === 1) q = 1;
-                        else if (g === 0) q = 0;
+                    let rem = Number.isFinite(prevRem) ? prevRem : 0;
+                    if (clr === 0) {
+                        q = 0;
+                        rem = 0;
+                    } else if (isCommit) {
+                        if (dt > 0 && rem > 0 && canStep) {
+                            rem = Math.max(0, rem - dt);
+                            if (rem === 0) q = 0;
+                        }
+                        if (prevG === 0 && g === 1) {
+                            q = 1;
+                            rem = dur;
+                        }
                     }
-                    return [q, g];
+                    return [q, rem, g];
                 };
-                const [q1, g1] = stepOS(P(1, 1), P(2, 1), P(3, 1), st.q123_1 ? 1 : 0, st.prevG123_1);
-                const [q2, g2] = stepOS(P(9, 1), P(10, 1), P(11, 1), st.q123_2 ? 1 : 0, st.prevG123_2);
+                const [q1, r1, g1] = stepOS(P(1, 1), P(2, 1), P(3, 1), st.q123_1 ? 1 : 0, st.pulseRem123_1, st.prevG123_1);
+                const [q2, r2, g2] = stepOS(P(9, 1), P(10, 1), P(11, 1), st.q123_2 ? 1 : 0, st.pulseRem123_2, st.prevG123_2);
                 if (isCommit) {
-                    st.q123_1 = q1; st.prevG123_1 = g1;
-                    st.q123_2 = q2; st.prevG123_2 = g2;
+                    if (dt > 0 && canStep && monostableStepped) monostableStepped.add(comp.id);
+                    st.q123_1 = q1; st.pulseRem123_1 = r1; st.prevG123_1 = g1;
+                    st.q123_2 = q2; st.pulseRem123_2 = r2; st.prevG123_2 = g2;
+                    st.pulseRemainingS = Math.max(r1, r2);
                 }
                 outPins.set(13, q1); outPins.set(4, q1 ? 0 : 1);
                 outPins.set(5, q2); outPins.set(12, q2 ? 0 : 1);
                 summary = `1Q=${q1} 2Q=${q2}`;
+                return { outPins, summary };
+            }
+            case '7451': {
+                const y2 = ((P(2, 0) & P(3, 0)) | (P(4, 0) & P(5, 0))) ? 0 : 1;
+                const y1 = ((P(1, 0) & P(13, 0)) | (P(9, 0) & P(10, 0))) ? 0 : 1;
+                outPins.set(6, y2);
+                outPins.set(8, y1);
+                summary = `1Y=${y1} 2Y=${y2}`;
+                return { outPins, summary };
+            }
+            case '7454': {
+                const y = ((P(1, 0) & P(13, 0)) | (P(2, 0) & P(3, 0)) | (P(4, 0) & P(5, 0)) | (P(9, 0) & P(10, 0))) ? 0 : 1;
+                outPins.set(8, y);
+                summary = `Y=${y}`;
+                return { outPins, summary };
+            }
+            case '7458': {
+                const y1 = ((P(2, 0) & P(3, 0)) | (P(4, 0) & P(5, 0))) ? 1 : 0;
+                const y0 = ((P(1, 0) & P(12, 0) & P(13, 0)) | (P(9, 0) & P(10, 0) & P(11, 0))) ? 1 : 0;
+                outPins.set(6, y1);
+                outPins.set(8, y0);
+                summary = `1Y=${y0} 2Y=${y1}`;
+                return { outPins, summary };
+            }
+            case '7464': {
+                const y = ((P(2, 0) & P(3, 0)) | (P(4, 0) & P(5, 0) & P(6, 0)) | (P(9, 0) & P(10, 0)) | (P(1, 0) & P(11, 0) & P(12, 0) & P(13, 0))) ? 0 : 1;
+                outPins.set(8, y);
+                summary = `Y=${y}`;
+                return { outPins, summary };
+            }
+            case '7443':
+            case '7444': {
+                const raw = (P(12, 0) << 3) | (P(13, 0) << 2) | (P(14, 0) << 1) | P(15, 0);
+                const digit = comp.model === '7443' ? (raw - 3) : TT7444_GRAY.indexOf(raw);
+                const yPins = [1, 2, 3, 4, 5, 6, 7, 9, 10, 11];
+                for (let i = 0; i < 10; i++) outPins.set(yPins[i], i === digit ? 0 : 1);
+                summary = (digit >= 0 && digit <= 9) ? `DEC=Y${digit}'` : `INVALID (${raw})`;
+                return { outPins, summary };
+            }
+            case '7487': {
+                const c = P(1, 0), b = P(8, 0);
+                const pairs = [[2, 3], [5, 6], [10, 9], [13, 12]];
+                for (const [ap, yp] of pairs) {
+                    const a = P(ap, 0);
+                    const y = b === 0 ? (c === 0 ? (a ? 0 : 1) : a) : (c === 0 ? 1 : 0);
+                    outPins.set(yp, y);
+                }
+                summary = b === 0 ? (c === 0 ? 'COMP (!A)' : 'TRUE (A)') : (c === 0 ? 'ALL 1' : 'ALL 0');
+                return { outPins, summary };
+            }
+            case '74158': {
+                const sel = P(1, 0), enN = P(15, 0);
+                const pairs = [[2, 3, 4], [5, 6, 7], [11, 10, 9], [14, 13, 12]];
+                for (const [ap, bp, yp] of pairs) {
+                    const val = enN === 1 ? 0 : (sel === 1 ? P(bp, 0) : P(ap, 0));
+                    outPins.set(yp, val ? 0 : 1);
+                }
+                summary = enN === 1 ? 'STROBE=1 (Y=1)' : (sel === 1 ? 'SEL !B' : 'SEL !A');
+                return { outPins, summary };
+            }
+            case '74182': {
+                const p = [P(4, 1) ? 0 : 1, P(2, 1) ? 0 : 1, P(15, 1) ? 0 : 1, P(6, 1) ? 0 : 1];
+                const g = [P(3, 1) ? 0 : 1, P(1, 1) ? 0 : 1, P(14, 1) ? 0 : 1, P(5, 1) ? 0 : 1];
+                const ci = P(13, 0);
+                const po = p[3] & p[2] & p[1] & p[0];
+                const go = g[3] | (p[3] & g[2]) | (p[3] & p[2] & g[1]) | (p[3] & p[2] & p[1] & g[0]);
+                const cx = g[0] | (p[0] & ci);
+                const cy = g[1] | (p[1] & g[0]) | (p[1] & p[0] & ci);
+                const cz = g[2] | (p[2] & g[1]) | (p[2] & p[1] & g[0]) | (p[2] & p[1] & p[0] & ci);
+                outPins.set(7, po ? 0 : 1);
+                outPins.set(10, go ? 0 : 1);
+                outPins.set(12, cx ? 1 : 0);
+                outPins.set(11, cy ? 1 : 0);
+                outPins.set(9, cz ? 1 : 0);
+                summary = `P'=${po ? 0 : 1} G'=${go ? 0 : 1}`;
+                return { outPins, summary };
+            }
+            case '74240':
+            case '74241': {
+                const inv = comp.model === '74240';
+                const g1 = P(1, 0) === 0;
+                const g2 = comp.model === '74241' ? (P(19, 1) === 1) : (P(19, 0) === 0);
+                const bank1 = [[2, 18], [4, 16], [6, 14], [8, 12]];
+                const bank2 = [[11, 9], [13, 7], [15, 5], [17, 3]];
+                if (g1) for (const [a, y] of bank1) { const v = P(a, 0); outPins.set(y, inv ? (v ? 0 : 1) : v); }
+                if (g2) for (const [a, y] of bank2) { const v = P(a, 0); outPins.set(y, inv ? (v ? 0 : 1) : v); }
+                summary = `1G:${g1 ? 'ON' : 'Z'} 2G:${g2 ? 'ON' : 'Z'}`;
+                return { outPins, summary };
+            }
+            case '74257': {
+                const sel = P(1, 0), oeN = P(15, 0);
+                const units = [[2, 3, 4], [5, 6, 7], [11, 10, 9], [14, 13, 12]];
+                if (oeN === 0) {
+                    for (const [ap, bp, yp] of units) {
+                        outPins.set(yp, sel === 1 ? P(bp, 0) : P(ap, 0));
+                    }
+                    summary = sel === 1 ? 'SEL B' : 'SEL A';
+                } else {
+                    summary = 'HI-Z (OE\'=1)';
+                }
+                return { outPins, summary };
+            }
+            case '74259': {
+                const addr = (P(3, 0) << 2) | (P(2, 0) << 1) | P(1, 0);
+                const d = P(13, 0), leN = P(14, 1), mrN = P(15, 1);
+                let byte = (st.bits259 || 0) & 0xFF;
+                if (mrN === 0 && leN === 1) {
+                    byte = 0;
+                } else if (mrN === 0 && leN === 0) {
+                    byte = d ? (1 << addr) : 0;
+                } else if (mrN === 1 && leN === 0) {
+                    if (d) byte |= (1 << addr);
+                    else byte &= ~(1 << addr);
+                }
+                if (isCommit) st.bits259 = byte;
+                const qPins = [4, 5, 6, 7, 9, 10, 11, 12];
+                for (let i = 0; i < 8; i++) outPins.set(qPins[i], (byte >> i) & 1);
+                summary = `Q=0x${byte.toString(16).toUpperCase().padStart(2, '0')}`;
+                return { outPins, summary };
+            }
+            case '74299': {
+                const s0 = P(1, 0), s1 = P(19, 0), oe1 = P(2, 0), oe2 = P(3, 0);
+                const clrN = P(9, 1), clk = P(12, 0), sr = P(11, 0), sl = P(18, 0);
+                const dataPins = [16, 4, 15, 5, 14, 6, 13, 7]; // IOH..IOA (0..7)
+                let reg = Array.isArray(st.reg299) && st.reg299.length === 8 ? st.reg299.slice() : [0, 0, 0, 0, 0, 0, 0, 0];
+                const mode = (s1 << 1) | s0;
+                if (clrN === 0) {
+                    reg = [0, 0, 0, 0, 0, 0, 0, 0];
+                } else if (isCommit && st.prevClk299 === 0 && clk === 1) {
+                    if (mode === 3) {
+                        for (let i = 0; i < 8; i++) reg[i] = P(dataPins[i], 0);
+                    } else if (mode === 2) {
+                        // SHIFT_LEFT (pushUp SL -> index 0=IOH)
+                        for (let i = 7; i > 0; i--) reg[i] = reg[i - 1];
+                        reg[0] = sl;
+                    } else if (mode === 1) {
+                        // SHIFT_RIGHT (pushDown SR -> index 7=IOA)
+                        for (let i = 0; i < 7; i++) reg[i] = reg[i + 1];
+                        reg[7] = sr;
+                    }
+                }
+                if (isCommit) { st.reg299 = reg; st.prevClk299 = clk; }
+                outPins.set(8, reg[7]);  // QA
+                outPins.set(17, reg[0]); // QH
+                const oe = oe1 === 0 && oe2 === 0 && (s0 === 0 || s1 === 0);
+                if (oe) {
+                    for (let i = 0; i < 8; i++) outPins.set(dataPins[i], reg[i]);
+                }
+                const byteVal = reg.reduce((acc, b, i) => acc | ((b & 1) << (7 - i)), 0);
+                summary = `0x${byteVal.toString(16).toUpperCase().padStart(2, '0')} ${oe ? 'OUT' : 'Z'}`;
+                return { outPins, summary };
+            }
+            case '74365': {
+                const en = P(1, 0) === 0 && P(15, 0) === 0;
+                const pairs = [[2, 3], [4, 5], [6, 7], [10, 9], [12, 11], [14, 13]];
+                if (en) for (const [ap, yp] of pairs) outPins.set(yp, P(ap, 0));
+                summary = en ? 'ENABLED' : 'HI-Z';
+                return { outPins, summary };
+            }
+            case '74377': {
+                const ceN = P(1, 0), clk = P(11, 0);
+                const dPins = [3, 4, 7, 8, 13, 14, 17, 18];
+                const qPins = [2, 5, 6, 9, 12, 15, 16, 19];
+                let byte = (st.byte377 || 0) & 0xFF;
+                if (isCommit && ceN === 0 && st.prevClk377 === 0 && clk === 1) {
+                    byte = 0;
+                    for (let i = 0; i < 8; i++) if (P(dPins[i], 0)) byte |= (1 << i);
+                }
+                if (isCommit) { st.byte377 = byte; st.prevClk377 = clk; }
+                for (let i = 0; i < 8; i++) outPins.set(qPins[i], (byte >> i) & 1);
+                summary = `Q=0x${byte.toString(16).toUpperCase().padStart(2, '0')}`;
+                return { outPins, summary };
+            }
+            case '74381': {
+                const a = [P(3, 0), P(1, 0), P(19, 0), P(17, 0)];
+                const b = [P(4, 0), P(2, 0), P(18, 0), P(16, 0)];
+                const s = [P(5, 0), P(6, 0), P(7, 0)];
+                const ci = P(15, 0);
+                const an = a.map(x => x ? 0 : 1), bn = b.map(x => x ? 0 : 1);
+                const u = s[0] | s[1], v = s[1] | s[2], w = s[0] | (1 - s[1]);
+                const x = (1 - (s[0] & s[1])) | s[2], y = (s[0] & s[1]) | (1 - s[2]), z = (1 - s[2]) & u;
+                const l1 = [...a, ...an, ...b, ...bn, y, x, w, v, u];
+                const pal = (vec, prods) => {
+                    for (let pi = 0; pi < prods.length; pi++) {
+                        const prod = prods[pi];
+                        let and = true;
+                        for (let j = 0; j < vec.length; j++) {
+                            if ((prod & (1 << j)) !== 0 && !vec[j]) { and = false; break; }
+                        }
+                        if (and) return 0; // Active low NOR
+                    }
+                    return 1;
+                };
+                const j = [
+                    pal(l1, [0x000c1010, 0x00161001, 0x000a0110]),
+                    pal(l1, [0x000c2020, 0x00162002, 0x000a0220]),
+                    pal(l1, [0x000c4040, 0x00164004, 0x000a0440]),
+                    pal(l1, [0x000c8080, 0x00168008, 0x000a0880])
+                ];
+                const k = [
+                    pal(l1, [0x00131010, 0x000c1001, 0x000c0110, 0x00120101]),
+                    pal(l1, [0x00132020, 0x000c2002, 0x000c0220, 0x00120202]),
+                    pal(l1, [0x00134040, 0x000c4004, 0x000c0440, 0x00120404]),
+                    pal(l1, [0x00138080, 0x000c8008, 0x000c0880, 0x00120808])
+                ];
+                const l2 = [...j, ...k, z, ci];
+                const l = [
+                    pal(l2, [0x00000300]),
+                    pal(l2, [0x00000301, 0x00000111]),
+                    pal(l2, [0x00000303, 0x00000113, 0x00000122]),
+                    pal(l2, [0x00000307, 0x00000117, 0x00000126, 0x00000144])
+                ];
+                const pOut = pal(l2, [0x0000000f]);
+                const gOut = pal(l2, [0x00000088, 0x0000004c, 0x0000002e, 0x0000001f]);
+                const f = [l[0] ^ k[0], l[1] ^ k[1], l[2] ^ k[2], l[3] ^ k[3]];
+                outPins.set(8, f[0]); outPins.set(9, f[1]); outPins.set(11, f[2]); outPins.set(12, f[3]);
+                outPins.set(14, pOut); outPins.set(13, gOut);
+                const fVal = (f[3] << 3) | (f[2] << 2) | (f[1] << 1) | f[0];
+                const sVal = (s[2] << 2) | (s[1] << 1) | s[0];
+                summary = `S=${sVal} F=0x${fVal.toString(16).toUpperCase()}`;
+                return { outPins, summary };
+            }
+            case '74390': {
+                const cp0 = [P(1, 0), P(15, 0)], cp1 = [P(4, 0), P(12, 0)], mr = [P(2, 0), P(14, 0)];
+                let q0 = Array.isArray(st.q0_390) ? st.q0_390.slice(0, 2) : [0, 0];
+                let mod5 = Array.isArray(st.mod5_390) ? st.mod5_390.slice(0, 2) : [0, 0];
+                const prev0 = Array.isArray(st.prevCp0_390) ? st.prevCp0_390 : [undefined, undefined];
+                const prev1 = Array.isArray(st.prevCp1_390) ? st.prevCp1_390 : [undefined, undefined];
+                for (let h = 0; h < 2; h++) {
+                    if (mr[h] === 1) {
+                        q0[h] = 0; mod5[h] = 0;
+                    } else if (isCommit) {
+                        if (prev0[h] === 1 && cp0[h] === 0) q0[h] = q0[h] ? 0 : 1;
+                        if (prev1[h] === 1 && cp1[h] === 0) mod5[h] = (mod5[h] + 1) % 5;
+                    }
+                }
+                if (isCommit) {
+                    st.q0_390 = q0; st.mod5_390 = mod5;
+                    st.prevCp0_390 = cp0; st.prevCp1_390 = cp1;
+                }
+                outPins.set(3, q0[0]); outPins.set(5, mod5[0] & 1); outPins.set(6, (mod5[0] >> 1) & 1); outPins.set(7, (mod5[0] >> 2) & 1);
+                outPins.set(13, q0[1]); outPins.set(11, mod5[1] & 1); outPins.set(10, (mod5[1] >> 1) & 1); outPins.set(9, (mod5[1] >> 2) & 1);
+                summary = `1:${(mod5[0] << 1) | q0[0]} 2:${(mod5[1] << 1) | q0[1]}`;
+                return { outPins, summary };
+            }
+            case '74393': {
+                const cp = [P(1, 0), P(13, 0)], mr = [P(2, 0), P(12, 0)];
+                let cnt = Array.isArray(st.cnt393) ? st.cnt393.slice(0, 2) : [0, 0];
+                const prev = Array.isArray(st.prevCp393) ? st.prevCp393 : [undefined, undefined];
+                for (let h = 0; h < 2; h++) {
+                    if (mr[h] === 1) cnt[h] = 0;
+                    else if (isCommit && prev[h] === 1 && cp[h] === 0) cnt[h] = (cnt[h] + 1) & 0x0F;
+                }
+                if (isCommit) { st.cnt393 = cnt; st.prevCp393 = cp; }
+                const qPins = [[3, 4, 5, 6], [11, 10, 9, 8]];
+                for (let h = 0; h < 2; h++) {
+                    for (let b = 0; b < 4; b++) outPins.set(qPins[h][b], (cnt[h] >> b) & 1);
+                }
+                summary = `1:0x${cnt[0].toString(16).toUpperCase()} 2:0x${cnt[1].toString(16).toUpperCase()}`;
+                return { outPins, summary };
+            }
+            case '74541': {
+                const en = P(1, 0) === 0 && P(19, 0) === 0;
+                const inP = [2, 3, 4, 5, 6, 7, 8, 9];
+                const outP = [18, 17, 16, 15, 14, 13, 12, 11];
+                if (en) for (let i = 0; i < 8; i++) outPins.set(outP[i], P(inP[i], 0));
+                summary = en ? 'ENABLED' : 'HI-Z';
+                return { outPins, summary };
+            }
+            case '74594': {
+                const srClrN = P(10, 1), srClk = P(11, 0), rClk = P(12, 0), rClrN = P(13, 1), ser = P(14, 0);
+                let shift = (st.shift594 || 0) & 0xFF;
+                let latch = (st.latch594 || 0) & 0xFF;
+                const preShift = shift;
+                const shiftEdge = isCommit && st.prevSrClk594 === 0 && srClk === 1;
+                const storeEdge = isCommit && st.prevRClk594 === 0 && rClk === 1;
+                if (srClrN === 0) shift = 0;
+                else if (shiftEdge) shift = ((shift << 1) | ser) & 0xFF;
+                if (rClrN === 0) latch = 0;
+                else if (storeEdge) latch = (shiftEdge && srClrN !== 0) ? preShift : shift;
+                if (isCommit) {
+                    st.shift594 = shift; st.latch594 = latch;
+                    st.prevSrClk594 = srClk; st.prevRClk594 = rClk;
+                }
+                const qPins = [15, 1, 2, 3, 4, 5, 6, 7];
+                for (let i = 0; i < 8; i++) outPins.set(qPins[i], (latch >> i) & 1);
+                outPins.set(9, (shift >> 7) & 1); // QH'
+                summary = `OUT=0x${latch.toString(16).toUpperCase().padStart(2, '0')}`;
+                return { outPins, summary };
+            }
+            case '74640': {
+                const dir = P(1, 1), oeN = P(19, 0);
+                const aPins = [2, 3, 4, 5, 6, 7, 8, 9];
+                const bPins = [18, 17, 16, 15, 14, 13, 12, 11];
+                if (oeN === 0) {
+                    for (let i = 0; i < 8; i++) {
+                        if (dir === 1) outPins.set(bPins[i], P(aPins[i], 0) ? 0 : 1);
+                        else outPins.set(aPins[i], P(bPins[i], 0) ? 0 : 1);
+                    }
+                    summary = dir === 1 ? 'DIR: !A → B' : 'DIR: !B → A';
+                } else {
+                    summary = 'HI-Z (OE\'=1)';
+                }
+                return { outPins, summary };
+            }
+            case '74670': {
+                const weN = P(12, 1), oeN = P(11, 1);
+                const wa = (P(13, 0) << 1) | P(14, 0);
+                const ra = (P(4, 0) << 1) | P(5, 0);
+                const regs = Array.isArray(st.rf670) && st.rf670.length === 4 ? st.rf670.slice() : [0, 0, 0, 0];
+                const dVal = (P(3, 0) << 3) | (P(2, 0) << 2) | (P(1, 0) << 1) | P(15, 0);
+                if (weN === 0) regs[wa] = dVal;
+                if (isCommit) st.rf670 = regs;
+                const readVal = regs[ra];
+                if (oeN === 0) {
+                    outPins.set(10, (readVal >> 0) & 1);
+                    outPins.set(9, (readVal >> 1) & 1);
+                    outPins.set(7, (readVal >> 2) & 1);
+                    outPins.set(6, (readVal >> 3) & 1);
+                }
+                summary = `${weN === 0 ? 'WR' : 'RD'} R[${ra}]=0x${readVal.toString(16).toUpperCase()}`;
+                return { outPins, summary };
+            }
+            case '744060': {
+                const rs = P(11, 0), mr = P(12, 0);
+                let cnt = (st.cnt4060 || 0) & 0x3FFF;
+                if (mr === 1) cnt = 0;
+                else if (isCommit && st.prevRs4060 === 1 && rs === 0) cnt = (cnt + 1) & 0x3FFF;
+                if (isCommit) { st.cnt4060 = cnt; st.prevRs4060 = rs; }
+                const outMap = [[7, 3], [5, 4], [4, 5], [6, 6], [14, 7], [13, 8], [15, 9], [1, 11], [2, 12], [3, 13]];
+                for (const [pin, bit] of outMap) outPins.set(pin, (cnt >> bit) & 1);
+                summary = `CNT=${cnt}`;
+                return { outPins, summary };
+            }
+            case '744094': {
+                const str = P(1, 0), d = P(2, 0), cp = P(3, 0), oe = P(15, 1);
+                let shift = (st.shift4094 || 0) & 0xFF;
+                let store = (st.store4094 || 0) & 0xFF;
+                let qs2 = st.qs2_4094 ? 1 : 0;
+                if (isCommit && st.prevCp4094 === 0 && cp === 1) {
+                    shift = ((shift << 1) | d) & 0xFF;
+                }
+                if (isCommit && st.prevCp4094 === 1 && cp === 0) {
+                    qs2 = (shift >> 7) & 1;
+                }
+                if (str === 1) store = shift;
+                if (isCommit) {
+                    st.shift4094 = shift; st.store4094 = store;
+                    st.qs2_4094 = qs2; st.prevCp4094 = cp;
+                }
+                const qPins = [4, 5, 6, 7, 14, 13, 12, 11];
+                if (oe === 1) for (let i = 0; i < 8; i++) outPins.set(qPins[i], (store >> i) & 1);
+                outPins.set(9, (shift >> 7) & 1); // QS1
+                outPins.set(10, qs2);            // QS2
+                summary = `0x${store.toString(16).toUpperCase().padStart(2, '0')} ${oe === 1 ? 'OUT' : 'Z'}`;
                 return { outPins, summary };
             }
             default:

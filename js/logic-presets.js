@@ -5,7 +5,7 @@
         : (root.LogicLab || (root.LogicLab = {}));
 
     function makeBasicAndOr() {
-        // Simple 2-gate circuit: F = (A · B) + C
+        // Simple 2-gate circuit: Y0 = (A · B) + C
         const doc = L.blank();
         const inA = L.createInput(doc, -240, -72, 'A', 1);
         const inB = L.createInput(doc, -240, 0, 'B', 1);
@@ -16,7 +16,7 @@
         const or1 = L.createGate('OR', 120, 24, 2);
         doc.gates.push(and1, or1);
 
-        const outF = L.createOutput(doc, 288, 24, 'F');
+        const outF = L.createOutput(doc, 288, 24, 'Y0');
         doc.outputs.push(outF);
 
         L.connectWire(doc, { nodeId: inA.id, pin: 'out' }, { nodeId: and1.id, pin: 'in0' });
@@ -244,22 +244,18 @@
         L.connectWire(doc, { nodeId: inB.id, pin: 'out' }, { nodeId: notB.id, pin: 'in0' });
         L.connectWire(doc, { nodeId: inC.id, pin: 'out' }, { nodeId: notC.id, pin: 'in0' });
 
-        // m3 = A' B C
         L.connectWire(doc, { nodeId: notA.id, pin: 'out' }, { nodeId: m3.id, pin: 'in0' });
         L.connectWire(doc, { nodeId: inB.id, pin: 'out' }, { nodeId: m3.id, pin: 'in1' });
         L.connectWire(doc, { nodeId: inC.id, pin: 'out' }, { nodeId: m3.id, pin: 'in2' });
 
-        // m5 = A B' C
         L.connectWire(doc, { nodeId: inA.id, pin: 'out' }, { nodeId: m5.id, pin: 'in0' });
         L.connectWire(doc, { nodeId: notB.id, pin: 'out' }, { nodeId: m5.id, pin: 'in1' });
         L.connectWire(doc, { nodeId: inC.id, pin: 'out' }, { nodeId: m5.id, pin: 'in2' });
 
-        // m6 = A B C'
         L.connectWire(doc, { nodeId: inA.id, pin: 'out' }, { nodeId: m6.id, pin: 'in0' });
         L.connectWire(doc, { nodeId: inB.id, pin: 'out' }, { nodeId: m6.id, pin: 'in1' });
         L.connectWire(doc, { nodeId: notC.id, pin: 'out' }, { nodeId: m6.id, pin: 'in2' });
 
-        // m7 = A B C
         L.connectWire(doc, { nodeId: inA.id, pin: 'out' }, { nodeId: m7.id, pin: 'in0' });
         L.connectWire(doc, { nodeId: inB.id, pin: 'out' }, { nodeId: m7.id, pin: 'in1' });
         L.connectWire(doc, { nodeId: inC.id, pin: 'out' }, { nodeId: m7.id, pin: 'in2' });
@@ -272,8 +268,6 @@
         return doc;
     }
 
-    // 9. 2-Bit Ripple-Carry Adder using Half Adder (HA) + Full Adder (FA) blocks
-    //    Inputs: A (A0), B (B0), C (A1), D (B1) -> Outputs: F (S0), G (S1), H (Cout)
     function makeRippleAdder2Bit() {
         const doc = L.blank();
         const inA0 = L.createInput(doc, -264, -120, 'A', 1);
@@ -309,7 +303,6 @@
         return doc;
     }
 
-    // 10. 4-to-2 Priority Encoder Interrupt Controller (ENC42 Block)
     function makePriorityEncoder() {
         const doc = L.blank();
         const d0 = L.createInput(doc, -240, -108, 'A', 1);
@@ -342,7 +335,6 @@
         return doc;
     }
 
-    // 11. 4:1 Multiplexer Data Router (MUX4 Block)
     function makeMux4Router() {
         const doc = L.blank();
         const d0 = L.createInput(doc, -264, -144, 'A', 0);
@@ -355,12 +347,12 @@
         doc.inputs.push(d3);
         const s1 = L.createInput(doc, -264, 72, 'E', 0);
         doc.inputs.push(s1);
-        const s0 = L.createInput(doc, -264, 120, 'I', 1);
+        const s0 = L.createInput(doc, -264, 120, 'F', 1);
         doc.inputs.push(s0);
 
         const mux = L.createGate('MUX4', 0, 0);
         doc.gates.push(mux);
-        const outY = L.createOutput(doc, 240, 0, 'F');
+        const outY = L.createOutput(doc, 240, 0, 'Y0');
         doc.outputs.push(outY);
 
         L.connectWire(doc, { nodeId: d0.id, pin: 'out' }, { nodeId: mux.id, pin: 'in0' });
@@ -373,7 +365,6 @@
         return doc;
     }
 
-    // 12. SR-Latch & D-Latch Sequential Memory Bench
     function makeLatchesDemo() {
         const doc = L.blank();
         const inS = L.createInput(doc, -240, -108, 'A', 1);
@@ -549,6 +540,44 @@
         return doc;
     }
 
+    function makeBusAdder4Bit() {
+        const doc = L.blank();
+        const inA = L.createInput(doc, -240, -48, 'A', 5, { width: 4 });
+        const inB = L.createInput(doc, -240, 48, 'B', 7, { width: 4 });
+        const adder = L.createGate('ADDER_N', 0, 0, 3, 'ADD4', { width: 4 });
+        const hex = L.createGate('HEX_DIGIT', 216, -24);
+        const outS = L.createOutput(doc, 216, 72, 'F', { width: 4 });
+        doc.inputs.push(inA, inB);
+        doc.gates.push(adder, hex);
+        doc.outputs.push(outS);
+
+        L.connectWire(doc, { nodeId: inA.id, pin: 'out' }, { nodeId: adder.id, pin: 'in0' });
+        L.connectWire(doc, { nodeId: inB.id, pin: 'out' }, { nodeId: adder.id, pin: 'in1' });
+        L.connectWire(doc, { nodeId: adder.id, pin: 'out' }, { nodeId: hex.id, pin: 'in0' });
+        L.connectWire(doc, { nodeId: adder.id, pin: 'out' }, { nodeId: outS.id, pin: 'in0' });
+        return doc;
+    }
+
+    function makeSubcircuitDemo() {
+        const doc = L.blank();
+        const subDoc = makeHalfAdder();
+        const subDef = L.createSubcircuitDef('HALF_ADD', subDoc);
+        const inA = L.createInput(doc, -216, -48, 'A', 1);
+        const inB = L.createInput(doc, -216, 48, 'B', 1);
+        doc.inputs.push(inA, inB);
+        const sub = L.addSubcircuitInstance(doc, subDef, 0, 0);
+        doc.gates.push(sub);
+        const outC = L.createOutput(doc, 216, -48, 'F');
+        const outS = L.createOutput(doc, 216, 48, 'G');
+        doc.outputs.push(outC, outS);
+
+        L.connectWire(doc, { nodeId: inA.id, pin: 'out' }, { nodeId: sub.id, pin: 'in0' });
+        L.connectWire(doc, { nodeId: inB.id, pin: 'out' }, { nodeId: sub.id, pin: 'in1' });
+        L.connectWire(doc, { nodeId: sub.id, pin: 'out' }, { nodeId: outC.id, pin: 'in0' });
+        L.connectWire(doc, { nodeId: sub.id, pin: 'out1' }, { nodeId: outS.id, pin: 'in0' });
+        return doc;
+    }
+
     const PRESETS = {
         basicAndOr: {
             name: 'Basic AND / OR circuit · F = A·B + C',
@@ -632,6 +661,19 @@
         }
     };
 
+    const EXTENDED_PRESETS = {
+        busAdder4Bit: {
+            name: '4-Bit Bus Adder & Hex Digit Display',
+            description: 'Multi-bit 4-wire buses A[4] + B[4] feeding ADDER_N and live HEX_DIGIT display.',
+            make: makeBusAdder4Bit
+        },
+        subcircuitHalfAdder: {
+            name: 'Hierarchical Subcircuit · Half Adder IC',
+            description: 'Packages the Half Adder schematic inside a reusable SUBCIRCUIT instance.',
+            make: makeSubcircuitDemo
+        }
+    };
+
     const EXTRA_PRESETS = {
         xorNand: makeXorFromNand,
         fullAdder: makeFullAdder,
@@ -642,12 +684,14 @@
 
     function makePreset(id) {
         if (PRESETS[id]) return PRESETS[id].make();
+        if (EXTENDED_PRESETS[id]) return EXTENDED_PRESETS[id].make();
         if (EXTRA_PRESETS[id]) return EXTRA_PRESETS[id]();
         return L.blank();
     }
 
     Object.assign(L, {
         PRESETS,
+        EXTENDED_PRESETS,
         makePreset
     });
 

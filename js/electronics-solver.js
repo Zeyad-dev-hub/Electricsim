@@ -1,6 +1,11 @@
 (function (root) {
     'use strict';
 
+    const PropagatorMod = (typeof module !== 'undefined' && module.exports && typeof require === 'function')
+        ? require('./logic-propagator.js')
+        : (root.LogicPropagator || null);
+    const _hybridTopoCache = new WeakMap();
+
     // =========================================================================
     // ELECTRONSIM — UNIFIED HYBRID ANALOG + DIGITAL ELECTRONICS BENCH SOLVER
     // =========================================================================
@@ -323,317 +328,366 @@
         const dt = Math.max(0, Number(simOpts?.dt) || 0);
         const pins = allICPins(doc);
 
-        // 4.1 Build topological ideal-wire equivalence classes (wires + closed switches + breadboard strips + plug-in snapped pins)
-        const parent = new Map();
-        const find = k => {
-            let r = k;
-            while (parent.get(r) !== r) r = parent.get(r);
-            let cur = k;
-            while (cur !== r) {
-                const nxt = parent.get(cur);
-                parent.set(cur, r);
-                cur = nxt;
-            }
-            return r;
-        };
-        const union = (a, b) => {
-            if (!parent.has(a) || !parent.has(b)) return;
-            const ra = find(a);
-            const rb = find(b);
-            if (ra !== rb) parent.set(rb, ra);
-        };
-
-        for (const k of pins.keys()) parent.set(k, k);
-
-        // Track explicitly wired pins (used for open-cathode / standalone switch semantics)
-        const wireConnectedPins = new Set();
-        const pluggedPinMap = new Map(); // compPinKey -> breadboardHoleKey
-
-        // Connect breadboard internal strips & detect component pins plugged directly onto breadboard holes!
-        const breadboardHoleSpatial = new Map(); // "x,y" -> hole
-        const breadboardStripReps = new Map();   // stripId -> first hole key
-        const breadboardNets = new Map();        // stripId -> Set(hole keys)
-
-        for (const p of pins.values()) {
-            if (p.isBreadboardHole) {
-                const coordKey = `${Math.round(p.x)},${Math.round(p.y)}`;
-                breadboardHoleSpatial.set(coordKey, p);
-                if (!breadboardStripReps.has(p.stripId)) {
-                    breadboardStripReps.set(p.stripId, p.key);
-                    breadboardNets.set(p.stripId, new Set([p.key]));
-                } else {
-                    union(breadboardStripReps.get(p.stripId), p.key);
-                    breadboardNets.get(p.stripId).add(p.key);
-                }
-            }
+        // 4.1 Build or reuse cached static topology (wires, breadboard strips, snapped pins, islandParent, MNA indices & analogPinNetSet)
+        const compsList = doc.components || [];
+        const wiresList = doc.wires || [];
+        let topoSig = `${doc.autoPower ? 1 : 0}|${pins.size}|${compsList.length}|${wiresList.length}|`;
+        for (let i = 0; i < compsList.length; i++) {
+            const c = compsList[i];
+            const bitsStr = Array.isArray(c.bits) ? c.bits.join(',') : '';
+            topoSig += `${c.id}:${c.kind}:${c.model || ''}:${c.position?.x},${c.position?.y},${c.rotation || 0}:${c.closed ? 1 : 0}:${c.pressed ? 1 : 0}:${c.positionThrow || c.throwPos || ''}:${bitsStr}:${c.tilted ? 1 : 0}:${c.enabled === false ? 0 : 1}:${c.blown ? 1 : 0};`;
+        }
+        for (let i = 0; i < wiresList.length; i++) {
+            const w = wiresList[i];
+            topoSig += `${w.from}>${w.to};`;
         }
 
-        // Auto-snap any non-breadboard component pin sitting directly on top of a breadboard hole!
-        if (breadboardHoleSpatial.size > 0) {
+        let topo = _hybridTopoCache.get(doc);
+        if (!topo || topo.sig !== topoSig) {
+            const parent = new Map();
+            const find = k => {
+                let r = k;
+                while (parent.get(r) !== r) r = parent.get(r);
+                let cur = k;
+                while (cur !== r) {
+                    const nxt = parent.get(cur);
+                    parent.set(cur, r);
+                    cur = nxt;
+                }
+                return r;
+            };
+            const union = (a, b) => {
+                if (!parent.has(a) || !parent.has(b)) return;
+                const ra = find(a);
+                const rb = find(b);
+                if (ra !== rb) parent.set(rb, ra);
+            };
+
+            for (const k of pins.keys()) parent.set(k, k);
+
+            const wireConnectedPins = new Set();
+            const pluggedPinMap = new Map();
+            const breadboardHoleSpatial = new Map();
+            const breadboardStripReps = new Map();
+            const breadboardNets = new Map();
+
             for (const p of pins.values()) {
-                if (p.isBreadboardHole) continue;
-                const coordKey = `${Math.round(p.x)},${Math.round(p.y)}`;
-                let hole = breadboardHoleSpatial.get(coordKey);
-                if (!hole) {
-                    // Check within ±4px tolerance
-                    for (let dx = -4; dx <= 4 && !hole; dx++) {
-                        for (let dy = -4; dy <= 4 && !hole; dy++) {
-                            if (dx === 0 && dy === 0) continue;
-                            hole = breadboardHoleSpatial.get(`${Math.round(p.x) + dx},${Math.round(p.y) + dy}`);
+                if (p.isBreadboardHole) {
+                    const coordKey = `${Math.round(p.x)},${Math.round(p.y)}`;
+                    breadboardHoleSpatial.set(coordKey, p);
+                    if (!breadboardStripReps.has(p.stripId)) {
+                        breadboardStripReps.set(p.stripId, p.key);
+                        breadboardNets.set(p.stripId, new Set([p.key]));
+                    } else {
+                        union(breadboardStripReps.get(p.stripId), p.key);
+                        breadboardNets.get(p.stripId).add(p.key);
+                    }
+                }
+            }
+
+            if (breadboardHoleSpatial.size > 0) {
+                for (const p of pins.values()) {
+                    if (p.isBreadboardHole) continue;
+                    const coordKey = `${Math.round(p.x)},${Math.round(p.y)}`;
+                    let hole = breadboardHoleSpatial.get(coordKey);
+                    if (!hole) {
+                        for (let dx = -4; dx <= 4 && !hole; dx++) {
+                            for (let dy = -4; dy <= 4 && !hole; dy++) {
+                                if (dx === 0 && dy === 0) continue;
+                                hole = breadboardHoleSpatial.get(`${Math.round(p.x) + dx},${Math.round(p.y) + dy}`);
+                            }
                         }
                     }
-                }
-                if (hole) {
-                    union(p.key, hole.key);
-                    pluggedPinMap.set(p.key, hole.key);
-                }
-            }
-        }
-
-        // Connect explicit wires
-        for (const w of (doc.wires || [])) {
-            if (pins.has(w.from) && pins.has(w.to)) {
-                union(w.from, w.to);
-                wireConnectedPins.add(w.from);
-                wireConnectedPins.add(w.to);
-            }
-        }
-
-        // Determine which pins have external connections (via wire OR via sharing a breadboard strip with another pin/wire)
-        const stripOccupancy = new Map(); // stripId -> count of non-bb pins + wired bb holes on this strip
-        for (const [compKey, holeKey] of pluggedPinMap.entries()) {
-            const hole = pins.get(holeKey);
-            if (hole) stripOccupancy.set(hole.stripId, (stripOccupancy.get(hole.stripId) || 0) + 1);
-        }
-        for (const wk of wireConnectedPins) {
-            const p = pins.get(wk);
-            if (p && p.isBreadboardHole) {
-                stripOccupancy.set(p.stripId, (stripOccupancy.get(p.stripId) || 0) + 1);
-            }
-        }
-        for (const [compKey, holeKey] of pluggedPinMap.entries()) {
-            const hole = pins.get(holeKey);
-            if (hole && (stripOccupancy.get(hole.stripId) || 0) >= 2) {
-                wireConnectedPins.add(compKey);
-            }
-        }
-
-        // Internal ideal ties for closed switches, pushbuttons, SPDT switches
-        const standaloneSwitches = [];
-        const openSeriesSwitches = [];
-        const openSwitchPairs = []; // { aKey, bKey } for zero-leakage IC logic bias on open buttons/switches/DIP-4
-        for (const comp of (doc.components || [])) {
-            if (comp.kind === 'switch') {
-                const inKey = `${comp.id}:in`;
-                const outKey = `${comp.id}:out`;
-                const inW = wireConnectedPins.has(inKey);
-                const outW = wireConnectedPins.has(outKey);
-                if (inW && outW) {
-                    if (comp.closed) union(inKey, outKey);
-                    else {
-                        openSeriesSwitches.push({ inKey, outKey });
-                        openSwitchPairs.push({ aKey: inKey, bKey: outKey });
+                    if (hole) {
+                        union(p.key, hole.key);
+                        pluggedPinMap.set(p.key, hole.key);
                     }
-                } else {
-                    standaloneSwitches.push({ comp, activeKey: (inW && !outW) ? inKey : outKey });
                 }
-            } else if (comp.kind === 'pushbutton') {
-                // 4-pin tactile button: a1-a2 paired, b1-b2 paired; when pressed, a connects to b
-                union(`${comp.id}:a1`, `${comp.id}:a2`);
-                union(`${comp.id}:b1`, `${comp.id}:b2`);
-                const isClosed = Boolean(comp.pressed);
-                if (isClosed) {
-                    union(`${comp.id}:a1`, `${comp.id}:b1`);
-                } else {
-                    openSwitchPairs.push({ aKey: `${comp.id}:a1`, bKey: `${comp.id}:b1` });
-                }
-            } else if (comp.kind === 'spdt') {
-                const comKey = `${comp.id}:com`;
-                const isRight = (comp.positionThrow || comp.throwPos) === 'right';
-                const targetKey = isRight ? `${comp.id}:t2` : `${comp.id}:t1`;
-                union(comKey, targetKey);
-            } else if (comp.kind === 'dip4_bb') {
-                const bits = Array.isArray(comp.bits) ? comp.bits : [0, 0, 0, 0];
-                for (let bi = 0; bi < 4; bi++) {
-                    if (bits[bi]) union(`${comp.id}:a${bi}`, `${comp.id}:b${bi}`);
-                    else openSwitchPairs.push({ aKey: `${comp.id}:a${bi}`, bKey: `${comp.id}:b${bi}` });
-                }
-            } else if (comp.kind === 'tilt') {
-                if (!comp.tilted) union(`${comp.id}:a`, `${comp.id}:b`);
-                else openSwitchPairs.push({ aKey: `${comp.id}:a`, bKey: `${comp.id}:b` });
-            } else if (comp.kind === 'l293d') {
-                // Real L293D internally bonds pins 4, 5, 12, 13 to the common ground leadframe
-                union(`${comp.id}:4`, `${comp.id}:5`);
-                union(`${comp.id}:4`, `${comp.id}:12`);
-                union(`${comp.id}:4`, `${comp.id}:13`);
             }
+
+            for (const w of wiresList) {
+                if (pins.has(w.from) && pins.has(w.to)) {
+                    union(w.from, w.to);
+                    wireConnectedPins.add(w.from);
+                    wireConnectedPins.add(w.to);
+                }
+            }
+
+            const stripOccupancy = new Map();
+            for (const holeKey of pluggedPinMap.values()) {
+                const hole = pins.get(holeKey);
+                if (hole) stripOccupancy.set(hole.stripId, (stripOccupancy.get(hole.stripId) || 0) + 1);
+            }
+            for (const wk of wireConnectedPins) {
+                const p = pins.get(wk);
+                if (p && p.isBreadboardHole) {
+                    stripOccupancy.set(p.stripId, (stripOccupancy.get(p.stripId) || 0) + 1);
+                }
+            }
+            for (const [compKey, holeKey] of pluggedPinMap.entries()) {
+                const hole = pins.get(holeKey);
+                if (hole && (stripOccupancy.get(hole.stripId) || 0) >= 2) {
+                    wireConnectedPins.add(compKey);
+                }
+            }
+
+            const standaloneSwitches = [];
+            const openSeriesSwitches = [];
+            const openSwitchPairs = [];
+            for (const comp of compsList) {
+                if (comp.kind === 'switch') {
+                    const inKey = `${comp.id}:in`;
+                    const outKey = `${comp.id}:out`;
+                    const inW = wireConnectedPins.has(inKey);
+                    const outW = wireConnectedPins.has(outKey);
+                    if (inW && outW) {
+                        if (comp.closed) union(inKey, outKey);
+                        else {
+                            openSeriesSwitches.push({ inKey, outKey });
+                            openSwitchPairs.push({ aKey: inKey, bKey: outKey });
+                        }
+                    } else {
+                        standaloneSwitches.push({ comp, activeKey: (inW && !outW) ? inKey : outKey });
+                    }
+                } else if (comp.kind === 'pushbutton') {
+                    union(`${comp.id}:a1`, `${comp.id}:a2`);
+                    union(`${comp.id}:b1`, `${comp.id}:b2`);
+                    if (comp.pressed) {
+                        union(`${comp.id}:a1`, `${comp.id}:b1`);
+                    } else {
+                        openSwitchPairs.push({ aKey: `${comp.id}:a1`, bKey: `${comp.id}:b1` });
+                    }
+                } else if (comp.kind === 'spdt') {
+                    const comKey = `${comp.id}:com`;
+                    const isRight = (comp.positionThrow || comp.throwPos) === 'right';
+                    union(comKey, isRight ? `${comp.id}:t2` : `${comp.id}:t1`);
+                } else if (comp.kind === 'dip4_bb') {
+                    const bits = Array.isArray(comp.bits) ? comp.bits : [0, 0, 0, 0];
+                    for (let bi = 0; bi < 4; bi++) {
+                        if (bits[bi]) union(`${comp.id}:a${bi}`, `${comp.id}:b${bi}`);
+                        else openSwitchPairs.push({ aKey: `${comp.id}:a${bi}`, bKey: `${comp.id}:b${bi}` });
+                    }
+                } else if (comp.kind === 'tilt') {
+                    if (!comp.tilted) union(`${comp.id}:a`, `${comp.id}:b`);
+                    else openSwitchPairs.push({ aKey: `${comp.id}:a`, bKey: `${comp.id}:b` });
+                } else if (comp.kind === 'l293d') {
+                    union(`${comp.id}:4`, `${comp.id}:5`);
+                    union(`${comp.id}:4`, `${comp.id}:12`);
+                    union(`${comp.id}:4`, `${comp.id}:13`);
+                }
+            }
+
+            const rootToNode = new Map();
+            const pinToNet = new Map();
+            const netsTemplate = [];
+            for (const k of pins.keys()) {
+                const r = find(k);
+                if (!rootToNode.has(r)) {
+                    const idx = netsTemplate.length;
+                    rootToNode.set(r, idx);
+                    netsTemplate.push({ id: idx, pins: [] });
+                }
+                const nid = rootToNode.get(r);
+                pinToNet.set(k, nid);
+                netsTemplate[nid].pins.push(k);
+            }
+            const netOfC = pinKey => pinToNet.get(pinKey);
+
+            const islandParent = new Int32Array(netsTemplate.length);
+            for (let i = 0; i < netsTemplate.length; i++) islandParent[i] = i;
+            const iFind = x => {
+                while (islandParent[x] !== x) { islandParent[x] = islandParent[islandParent[x]]; x = islandParent[x]; }
+                return x;
+            };
+            const iUnion = (a, b) => {
+                if (a === undefined || b === undefined) return;
+                const ra = iFind(a), rb = iFind(b);
+                if (ra !== rb) islandParent[rb] = ra;
+            };
+
+            for (const comp of compsList) {
+                if (comp.kind === 'battery' || comp.kind === 'battery9v' || comp.kind === 'psu' || comp.kind === 'coin3v') {
+                    iUnion(netOfC(`${comp.id}:pos`), netOfC(`${comp.id}:neg`));
+                } else if (comp.kind === 'resistor' || comp.kind === 'fuse' || comp.kind === 'capacitor' || comp.kind === 'inductor' || comp.kind === 'ldr' || comp.kind === 'thermistor' || comp.kind === 'bulb') {
+                    iUnion(netOfC(`${comp.id}:a`), netOfC(`${comp.id}:b`));
+                } else if (comp.kind === 'capacitor_elec') {
+                    iUnion(netOfC(`${comp.id}:pos`), netOfC(`${comp.id}:neg`));
+                } else if (comp.kind === 'diode' || comp.kind === 'zener' || comp.kind === 'schottky') {
+                    iUnion(netOfC(`${comp.id}:anode`), netOfC(`${comp.id}:cathode`));
+                } else if (comp.kind === 'potentiometer') {
+                    iUnion(netOfC(`${comp.id}:t1`), netOfC(`${comp.id}:wiper`));
+                    iUnion(netOfC(`${comp.id}:wiper`), netOfC(`${comp.id}:t2`));
+                } else if (comp.kind === 'lamp') {
+                    iUnion(netOfC(`${comp.id}:anode`), netOfC(`${comp.id}:cathode`));
+                } else if (comp.kind === 'led_bar') {
+                    for (let bi = 0; bi < 8; bi++) iUnion(netOfC(`${comp.id}:a${bi}`), netOfC(`${comp.id}:k${bi}`));
+                } else if (comp.kind === 'rgb_led') {
+                    iUnion(netOfC(`${comp.id}:r`), netOfC(`${comp.id}:gnd`));
+                    iUnion(netOfC(`${comp.id}:g`), netOfC(`${comp.id}:gnd`));
+                    iUnion(netOfC(`${comp.id}:b`), netOfC(`${comp.id}:gnd`));
+                } else if (comp.kind === 'motor' || comp.kind === 'buzzer' || comp.kind === 'multimeter' || comp.kind === 'vib_motor' || comp.kind === 'scope_mini') {
+                    iUnion(netOfC(`${comp.id}:pos`), netOfC(`${comp.id}:neg`));
+                } else if (comp.kind === 'npn' || comp.kind === 'pnp') {
+                    iUnion(netOfC(`${comp.id}:e`), netOfC(`${comp.id}:b`));
+                    iUnion(netOfC(`${comp.id}:c`), netOfC(`${comp.id}:e`));
+                } else if (comp.kind === 'nmos' || comp.kind === 'pmos') {
+                    iUnion(netOfC(`${comp.id}:g`), netOfC(`${comp.id}:s`));
+                    iUnion(netOfC(`${comp.id}:d`), netOfC(`${comp.id}:s`));
+                } else if (comp.kind === 'reg7805' || comp.kind === 'reg33') {
+                    iUnion(netOfC(`${comp.id}:in`), netOfC(`${comp.id}:gnd`));
+                    iUnion(netOfC(`${comp.id}:out`), netOfC(`${comp.id}:gnd`));
+                } else if (comp.kind === 'relay') {
+                    iUnion(netOfC(`${comp.id}:coil1`), netOfC(`${comp.id}:coil2`));
+                    iUnion(netOfC(`${comp.id}:com`), netOfC(`${comp.id}:nc`));
+                    iUnion(netOfC(`${comp.id}:com`), netOfC(`${comp.id}:no`));
+                } else if (comp.kind === 'optocoupler') {
+                    iUnion(netOfC(`${comp.id}:anode`), netOfC(`${comp.id}:cathode`));
+                    iUnion(netOfC(`${comp.id}:col`), netOfC(`${comp.id}:emit`));
+                } else if (comp.kind === 'pir') {
+                    iUnion(netOfC(`${comp.id}:vcc`), netOfC(`${comp.id}:gnd`));
+                    iUnion(netOfC(`${comp.id}:out`), netOfC(`${comp.id}:gnd`));
+                } else if (comp.kind === 'tmp36') {
+                    iUnion(netOfC(`${comp.id}:vcc`), netOfC(`${comp.id}:gnd`));
+                    iUnion(netOfC(`${comp.id}:vout`), netOfC(`${comp.id}:gnd`));
+                } else if (comp.kind === 'servo') {
+                    iUnion(netOfC(`${comp.id}:vcc`), netOfC(`${comp.id}:gnd`));
+                    iUnion(netOfC(`${comp.id}:sig`), netOfC(`${comp.id}:gnd`));
+                } else if (comp.kind === 'l293d') {
+                    const ng = netOfC(`${comp.id}:4`);
+                    for (const p of ['16', '8', '3', '6', '11', '14']) iUnion(netOfC(`${comp.id}:${p}`), ng);
+                } else if (comp.kind === 'ic555') {
+                    iUnion(netOfC(`${comp.id}:8`), netOfC(`${comp.id}:1`));
+                    iUnion(netOfC(`${comp.id}:3`), netOfC(`${comp.id}:1`));
+                    iUnion(netOfC(`${comp.id}:7`), netOfC(`${comp.id}:1`));
+                    iUnion(netOfC(`${comp.id}:5`), netOfC(`${comp.id}:1`));
+                } else if (comp.kind === 'opamp') {
+                    iUnion(netOfC(`${comp.id}:7`), netOfC(`${comp.id}:4`));
+                    iUnion(netOfC(`${comp.id}:6`), netOfC(`${comp.id}:4`));
+                } else if (comp.kind === 'ic') {
+                    const spec = IC_CATALOG[comp.model];
+                    if (spec) iUnion(netOfC(`${comp.id}:${spec.vccPin || 14}`), netOfC(`${comp.id}:${spec.gndPin || 7}`));
+                }
+            }
+
+            const sourcePosNets = new Set();
+            const explicitGndNets = new Set();
+            const islandsWithExplicitGnd = new Set();
+            for (const comp of compsList) {
+                if (comp.kind === 'gnd') {
+                    const n = netOfC(`${comp.id}:pin`);
+                    if (n !== undefined) {
+                        explicitGndNets.add(n);
+                        islandsWithExplicitGnd.add(iFind(n));
+                    }
+                } else if (comp.kind === 'battery' || comp.kind === 'battery9v' || comp.kind === 'psu' || comp.kind === 'coin3v') {
+                    if (comp.kind === 'psu' && comp.enabled === false) continue;
+                    const np = netOfC(`${comp.id}:pos`);
+                    if (np !== undefined) sourcePosNets.add(np);
+                } else if (comp.kind === 'ic' && doc.autoPower) {
+                    const spec = IC_CATALOG[comp.model];
+                    const ng = netOfC(`${comp.id}:${spec?.gndPin || 7}`);
+                    if (ng !== undefined) {
+                        explicitGndNets.add(ng);
+                        islandsWithExplicitGnd.add(iFind(ng));
+                    }
+                }
+            }
+
+            const gndRefNets = new Set(explicitGndNets);
+            const groundedIslands = new Set(islandsWithExplicitGnd);
+            for (const comp of compsList) {
+                if (comp.kind === 'battery' || comp.kind === 'battery9v' || comp.kind === 'psu' || comp.kind === 'coin3v') {
+                    const nn = netOfC(`${comp.id}:neg`);
+                    const np = netOfC(`${comp.id}:pos`);
+                    if (nn === undefined) continue;
+                    if (sourcePosNets.has(nn) || explicitGndNets.has(np)) continue;
+                    gndRefNets.add(nn);
+                    groundedIslands.add(iFind(nn));
+                }
+            }
+            const trueGroundNets = new Set(gndRefNets);
+
+            const activeNetSet = new Set();
+            const touchNet = nid => { if (nid !== undefined) activeNetSet.add(nid); };
+            for (const comp of compsList) {
+                if (comp.kind === 'breadboard') continue;
+                for (const p of helpers.getComponentPins(comp)) touchNet(netOfC(p.key));
+            }
+            for (const n of gndRefNets) touchNet(n);
+
+            const activeNets = [...activeNetSet];
+            const netToMatIdx = new Map();
+            const matIdxToNet = [];
+            for (const nid of activeNets) {
+                if (!gndRefNets.has(nid)) {
+                    netToMatIdx.set(nid, matIdxToNet.length);
+                    matIdxToNet.push(nid);
+                }
+            }
+
+            const analogPinNetSet = new Set();
+            for (const c of compsList) {
+                if (c.kind === 'resistor' || c.kind === 'potentiometer' || c.kind === 'ldr' || c.kind === 'thermistor'
+                    || c.kind === 'diode' || c.kind === 'zener' || c.kind === 'schottky' || c.kind === 'npn' || c.kind === 'pnp'
+                    || c.kind === 'nmos' || c.kind === 'pmos' || c.kind === 'opamp' || c.kind === 'ic555'
+                    || c.kind === 'battery' || c.kind === 'battery9v' || c.kind === 'psu' || c.kind === 'coin3v') {
+                    for (const p of helpers.getComponentPins(c)) {
+                        const nid = netOfC(p.key);
+                        if (nid !== undefined) analogPinNetSet.add(nid);
+                    }
+                }
+            }
+
+            topo = {
+                sig: topoSig,
+                wireConnectedPins,
+                pluggedPinMap,
+                breadboardNets,
+                standaloneSwitches,
+                openSeriesSwitches,
+                openSwitchPairs,
+                pinToNet,
+                netsTemplate,
+                islandParent,
+                sourcePosNets,
+                explicitGndNets,
+                gndRefNets,
+                groundedIslands,
+                trueGroundNets,
+                netToMatIdx,
+                matIdxToNet,
+                M: matIdxToNet.length,
+                analogPinNetSet
+            };
+            _hybridTopoCache.set(doc, topo);
         }
 
-        // Assign compact electrical node IDs (0..N-1) ONLY to non-isolated nets
-        const rootToNode = new Map();
-        const pinToNet = new Map();
-        const nets = [];
-        for (const k of pins.keys()) {
-            const r = find(k);
-            if (!rootToNode.has(r)) {
-                const idx = nets.length;
-                rootToNode.set(r, idx);
-                nets.push({ id: idx, pins: [], hasTrueGround: false, value: null, conflict: false, voltage: null });
-            }
-            const nid = rootToNode.get(r);
-            pinToNet.set(k, nid);
-            nets[nid].pins.push(k);
-        }
-
+        const {
+            wireConnectedPins,
+            pluggedPinMap,
+            breadboardNets,
+            standaloneSwitches,
+            openSeriesSwitches,
+            openSwitchPairs,
+            pinToNet,
+            netsTemplate,
+            islandParent: cachedIslandParent,
+            sourcePosNets,
+            gndRefNets,
+            groundedIslands,
+            trueGroundNets,
+            netToMatIdx,
+            matIdxToNet,
+            M,
+            analogPinNetSet
+        } = topo;
+        const nets = netsTemplate.map(n => ({ id: n.id, pins: n.pins, hasTrueGround: false, value: null, conflict: false, voltage: null }));
         const netOf = pinKey => pinToNet.get(pinKey);
-
-        // Identify which nets are explicitly tied to Ground (0V) or to source negative terminals
-        // Also track connected islands through all 2-terminal/multi-terminal components so series batteries stack cleanly!
-        const islandParent = new Int32Array(nets.length);
-        for (let i = 0; i < nets.length; i++) islandParent[i] = i;
+        const islandParent = new Int32Array(cachedIslandParent);
         const iFind = x => {
             while (islandParent[x] !== x) { islandParent[x] = islandParent[islandParent[x]]; x = islandParent[x]; }
             return x;
         };
-        const iUnion = (a, b) => {
-            if (a === undefined || b === undefined) return;
-            const ra = iFind(a), rb = iFind(b);
-            if (ra !== rb) islandParent[rb] = ra;
-        };
-
-        for (const comp of (doc.components || [])) {
-            if (comp.kind === 'battery' || comp.kind === 'battery9v' || comp.kind === 'psu' || comp.kind === 'coin3v') {
-                iUnion(netOf(`${comp.id}:pos`), netOf(`${comp.id}:neg`));
-            } else if (comp.kind === 'resistor' || comp.kind === 'fuse' || comp.kind === 'capacitor' || comp.kind === 'inductor' || comp.kind === 'ldr' || comp.kind === 'thermistor' || comp.kind === 'bulb') {
-                iUnion(netOf(`${comp.id}:a`), netOf(`${comp.id}:b`));
-            } else if (comp.kind === 'capacitor_elec') {
-                iUnion(netOf(`${comp.id}:pos`), netOf(`${comp.id}:neg`));
-            } else if (comp.kind === 'diode' || comp.kind === 'zener' || comp.kind === 'schottky') {
-                iUnion(netOf(`${comp.id}:anode`), netOf(`${comp.id}:cathode`));
-            } else if (comp.kind === 'potentiometer') {
-                iUnion(netOf(`${comp.id}:t1`), netOf(`${comp.id}:wiper`));
-                iUnion(netOf(`${comp.id}:wiper`), netOf(`${comp.id}:t2`));
-            } else if (comp.kind === 'lamp') {
-                iUnion(netOf(`${comp.id}:anode`), netOf(`${comp.id}:cathode`));
-            } else if (comp.kind === 'led_bar') {
-                for (let bi = 0; bi < 8; bi++) iUnion(netOf(`${comp.id}:a${bi}`), netOf(`${comp.id}:k${bi}`));
-            } else if (comp.kind === 'rgb_led') {
-                iUnion(netOf(`${comp.id}:r`), netOf(`${comp.id}:gnd`));
-                iUnion(netOf(`${comp.id}:g`), netOf(`${comp.id}:gnd`));
-                iUnion(netOf(`${comp.id}:b`), netOf(`${comp.id}:gnd`));
-            } else if (comp.kind === 'motor' || comp.kind === 'buzzer' || comp.kind === 'multimeter' || comp.kind === 'vib_motor' || comp.kind === 'scope_mini') {
-                iUnion(netOf(`${comp.id}:pos`), netOf(`${comp.id}:neg`));
-            } else if (comp.kind === 'npn' || comp.kind === 'pnp') {
-                iUnion(netOf(`${comp.id}:e`), netOf(`${comp.id}:b`));
-                iUnion(netOf(`${comp.id}:c`), netOf(`${comp.id}:e`));
-            } else if (comp.kind === 'nmos' || comp.kind === 'pmos') {
-                iUnion(netOf(`${comp.id}:g`), netOf(`${comp.id}:s`));
-                iUnion(netOf(`${comp.id}:d`), netOf(`${comp.id}:s`));
-            } else if (comp.kind === 'reg7805' || comp.kind === 'reg33') {
-                iUnion(netOf(`${comp.id}:in`), netOf(`${comp.id}:gnd`));
-                iUnion(netOf(`${comp.id}:out`), netOf(`${comp.id}:gnd`));
-            } else if (comp.kind === 'relay') {
-                // Galvanic isolation: coil island stays separate from SPDT contact island!
-                iUnion(netOf(`${comp.id}:coil1`), netOf(`${comp.id}:coil2`));
-                iUnion(netOf(`${comp.id}:com`), netOf(`${comp.id}:nc`));
-                iUnion(netOf(`${comp.id}:com`), netOf(`${comp.id}:no`));
-            } else if (comp.kind === 'optocoupler') {
-                // Galvanic isolation: IR LED island stays separate from phototransistor island!
-                iUnion(netOf(`${comp.id}:anode`), netOf(`${comp.id}:cathode`));
-                iUnion(netOf(`${comp.id}:col`), netOf(`${comp.id}:emit`));
-            } else if (comp.kind === 'pir') {
-                iUnion(netOf(`${comp.id}:vcc`), netOf(`${comp.id}:gnd`));
-                iUnion(netOf(`${comp.id}:out`), netOf(`${comp.id}:gnd`));
-            } else if (comp.kind === 'tmp36') {
-                iUnion(netOf(`${comp.id}:vcc`), netOf(`${comp.id}:gnd`));
-                iUnion(netOf(`${comp.id}:vout`), netOf(`${comp.id}:gnd`));
-            } else if (comp.kind === 'servo') {
-                iUnion(netOf(`${comp.id}:vcc`), netOf(`${comp.id}:gnd`));
-                iUnion(netOf(`${comp.id}:sig`), netOf(`${comp.id}:gnd`));
-            } else if (comp.kind === 'l293d') {
-                const ng = netOf(`${comp.id}:4`);
-                for (const p of ['16', '8', '3', '6', '11', '14']) iUnion(netOf(`${comp.id}:${p}`), ng);
-            } else if (comp.kind === 'ic555') {
-                iUnion(netOf(`${comp.id}:8`), netOf(`${comp.id}:1`));
-                iUnion(netOf(`${comp.id}:3`), netOf(`${comp.id}:1`));
-                iUnion(netOf(`${comp.id}:7`), netOf(`${comp.id}:1`));
-                iUnion(netOf(`${comp.id}:5`), netOf(`${comp.id}:1`));
-            } else if (comp.kind === 'opamp') {
-                iUnion(netOf(`${comp.id}:7`), netOf(`${comp.id}:4`));
-                iUnion(netOf(`${comp.id}:6`), netOf(`${comp.id}:4`));
-            } else if (comp.kind === 'ic') {
-                const spec = IC_CATALOG[comp.model];
-                if (spec) iUnion(netOf(`${comp.id}:${spec.vccPin || 14}`), netOf(`${comp.id}:${spec.gndPin || 7}`));
-            }
-        }
-
-        // Determine reference (0V) nets:
-        // 1) Every 'gnd' component net is 0V.
-        // 2) For every battery/battery9v/psu/coin3v whose 'neg' is NOT tied to another source's 'pos' AND whose island doesn't already have an explicit 'gnd' tied elsewhere, tie 'neg' to 0V so standalone source circuits have a clean 0V return!
-        const sourcePosNets = new Set();
-        const explicitGndNets = new Set();
-        const islandsWithExplicitGnd = new Set();
-
-        for (const comp of (doc.components || [])) {
-            if (comp.kind === 'gnd') {
-                const n = netOf(`${comp.id}:pin`);
-                if (n !== undefined) {
-                    explicitGndNets.add(n);
-                    islandsWithExplicitGnd.add(iFind(n));
-                }
-            } else if (comp.kind === 'battery' || comp.kind === 'battery9v' || comp.kind === 'psu' || comp.kind === 'coin3v') {
-                if (comp.kind === 'psu' && comp.enabled === false) continue;
-                const np = netOf(`${comp.id}:pos`);
-                if (np !== undefined) sourcePosNets.add(np);
-            } else if (comp.kind === 'ic' && doc.autoPower) {
-                const spec = IC_CATALOG[comp.model];
-                const ng = netOf(`${comp.id}:${spec?.gndPin || 7}`);
-                if (ng !== undefined) {
-                    explicitGndNets.add(ng);
-                    islandsWithExplicitGnd.add(iFind(ng));
-                }
-            }
-        }
-
-        const gndRefNets = new Set(explicitGndNets);
-        const groundedIslands = new Set(islandsWithExplicitGnd);
-        for (const comp of (doc.components || [])) {
-            if (comp.kind === 'battery' || comp.kind === 'battery9v' || comp.kind === 'psu' || comp.kind === 'coin3v') {
-                const nn = netOf(`${comp.id}:neg`);
-                const np = netOf(`${comp.id}:pos`);
-                if (nn === undefined) continue;
-                // Don't ground neg if it's stacked on another source's pos (series batteries!) or if pos is tied to GND
-                if (sourcePosNets.has(nn) || explicitGndNets.has(np)) continue;
-                gndRefNets.add(nn);
-                groundedIslands.add(iFind(nn));
-            }
-        }
-
-        // Also mark which nets have a true low-impedance ground return path (for strict lamp/IC ground return checks)
-        const trueGroundNets = new Set(gndRefNets);
-
-        // Identify all active electrical nets that participate in at least one component
-        const activeNetSet = new Set();
-        const touchNet = nid => { if (nid !== undefined) activeNetSet.add(nid); };
-        for (const comp of (doc.components || [])) {
-            if (comp.kind === 'breadboard') continue;
-            for (const p of helpers.getComponentPins(comp)) {
-                touchNet(netOf(p.key));
-            }
-        }
-        for (const n of gndRefNets) touchNet(n);
-
-        // Map active non-ground nets to compact matrix indices 0..M-1
-        const activeNets = [...activeNetSet];
-        const netToMatIdx = new Map();
-        const matIdxToNet = [];
-        for (const nid of activeNets) {
-            if (!gndRefNets.has(nid)) {
-                netToMatIdx.set(nid, matIdxToNet.length);
-                matIdxToNet.push(nid);
-            }
-        }
-        const M = matIdxToNet.length;
 
         // Track IC output drivers across digital-analog relaxation passes
         const icOutputDrivers = new Map(); // pinKey -> { val: 0|1, vHigh, vLow, openCollector }
@@ -752,19 +806,30 @@
             }
         }
 
-        // Helper to solve one MNA pass given current PWL states & IC output drivers
+        // Helper to solve one MNA pass given current PWL states & IC output drivers (island-partitioned!)
         function runAnalogPass() {
-            const A = Array.from({ length: M }, () => new Float64Array(M));
+            const diag = new Float64Array(M);
             const b = new Float64Array(M);
+            const mnaOffEntries = [];
+            const mnaParent = new Int32Array(M);
+            for (let i = 0; i < M; i++) mnaParent[i] = i;
+            const mFind = x => {
+                while (mnaParent[x] !== x) { mnaParent[x] = mnaParent[mnaParent[x]]; x = mnaParent[x]; }
+                return x;
+            };
+            const mUnion = (x, y) => {
+                const rx = mFind(x), ry = mFind(y);
+                if (rx !== ry) mnaParent[ry] = rx;
+            };
 
             const stampG = (nA, nB, g) => {
                 const ia = netToMatIdx.get(nA);
                 const ib = netToMatIdx.get(nB);
-                if (ia !== undefined) A[ia][ia] += g;
-                if (ib !== undefined) A[ib][ib] += g;
-                if (ia !== undefined && ib !== undefined) {
-                    A[ia][ib] -= g;
-                    A[ib][ia] -= g;
+                if (ia !== undefined) diag[ia] += g;
+                if (ib !== undefined) diag[ib] += g;
+                if (ia !== undefined && ib !== undefined && ia !== ib) {
+                    mnaOffEntries.push(ia, ib, -g, ib, ia, -g);
+                    mUnion(ia, ib);
                 }
             };
 
@@ -783,7 +848,7 @@
             };
 
             // Tiny gmin to ground on every active node so floating nodes stay numerically finite (1e-11 S = 100 GOhm)
-            for (let i = 0; i < M; i++) A[i][i] += 1e-11;
+            for (let i = 0; i < M; i++) diag[i] += 1e-11;
 
             // Stamp all components
             for (const comp of (doc.components || [])) {
@@ -987,9 +1052,21 @@
                             const iP = netToMatIdx.get(nInP);
                             const iN = netToMatIdx.get(nInN);
                             if (iOut !== undefined) {
-                                A[iOut][iOut] += gOut;
-                                if (iP !== undefined) A[iOut][iP] -= gOut * aOl;
-                                if (iN !== undefined) A[iOut][iN] += gOut * aOl;
+                                diag[iOut] += gOut;
+                                if (iP !== undefined) {
+                                    if (iP === iOut) diag[iOut] -= gOut * aOl;
+                                    else {
+                                        mnaOffEntries.push(iOut, iP, -gOut * aOl);
+                                        mUnion(iOut, iP);
+                                    }
+                                }
+                                if (iN !== undefined) {
+                                    if (iN === iOut) diag[iOut] += gOut * aOl;
+                                    else {
+                                        mnaOffEntries.push(iOut, iN, gOut * aOl);
+                                        mUnion(iOut, iN);
+                                    }
+                                }
                                 b[iOut] += gOut * vMid;
                             }
                         }
@@ -1209,7 +1286,53 @@
                 }
             }
 
-            const sol = solveLinearSystem(A, b);
+            const sol = new Float64Array(M);
+            if (M > 0) {
+                const islands = new Map();
+                for (let i = 0; i < M; i++) {
+                    const r = mFind(i);
+                    let list = islands.get(r);
+                    if (!list) {
+                        list = [];
+                        islands.set(r, list);
+                    }
+                    list.push(i);
+                }
+                const localIdx = new Int32Array(M);
+                const subMats = new Map();
+                for (const [rootId, nodes] of islands.entries()) {
+                    const k = nodes.length;
+                    if (k === 1) {
+                        const idx = nodes[0];
+                        sol[idx] = Math.abs(diag[idx]) > 1e-15 ? (b[idx] / diag[idx]) : 0;
+                    } else {
+                        const subA = Array.from({ length: k }, () => new Float64Array(k));
+                        const subB = new Float64Array(k);
+                        for (let li = 0; li < k; li++) {
+                            const gi = nodes[li];
+                            localIdx[gi] = li;
+                            subA[li][li] = diag[gi];
+                            subB[li] = b[gi];
+                        }
+                        subMats.set(rootId, { nodes, subA, subB });
+                    }
+                }
+                for (let ei = 0; ei < mnaOffEntries.length; ei += 3) {
+                    const r = mnaOffEntries[ei];
+                    const c = mnaOffEntries[ei + 1];
+                    const v = mnaOffEntries[ei + 2];
+                    const entry = subMats.get(mFind(r));
+                    if (entry) {
+                        entry.subA[localIdx[r]][localIdx[c]] += v;
+                    }
+                }
+                for (const { nodes, subA, subB } of subMats.values()) {
+                    const subSol = solveLinearSystem(subA, subB);
+                    for (let li = 0; li < nodes.length; li++) {
+                        sol[nodes[li]] = subSol[li];
+                    }
+                }
+            }
             const nodeV = new Float64Array(nets.length);
             for (let i = 0; i < M; i++) {
                 nodeV[matIdxToNet[i]] = sol[i];
@@ -1779,6 +1902,7 @@
         // Iterative Digital-Analog + PWL Relaxation Loop (up to 16 passes)
         let nodeV = new Float64Array(nets.length);
         let drivenNets = new Set();
+        let lastPassOscillating = false;
 
         for (let pass = 0; pass < 16; pass++) {
             nodeV = runAnalogPass();
@@ -1790,20 +1914,79 @@
             // Fast inner digital combinational propagation (up to 128 levels) settles deep multi-IC gate chains
             // in 1-2 MNA passes instead of hitting the 16-pass analog loop cap!
             const gndReturnNets = computeGroundReturnNets();
-            const fastDigitalNetVal = new Map();       // netId -> 0 | 1 (updated strong IC drivers within this pass)
-            const fastDigitalConflicted = new Set();   // nets with opposing strong IC drivers -> defer to MNA
-            const analogPinNetSet = new Set();         // nets touched by resistors/pots/diodes/transistors/opamps/555/sources -> defer to MNA
-            for (const c of (doc.components || [])) {
-                if (c.kind === 'resistor' || c.kind === 'potentiometer' || c.kind === 'ldr' || c.kind === 'thermistor'
-                    || c.kind === 'diode' || c.kind === 'zener' || c.kind === 'schottky' || c.kind === 'npn' || c.kind === 'pnp'
-                    || c.kind === 'nmos' || c.kind === 'pmos' || c.kind === 'opamp' || c.kind === 'ic555'
-                    || c.kind === 'battery' || c.kind === 'battery9v' || c.kind === 'psu' || c.kind === 'coin3v') {
-                    for (const p of helpers.getComponentPins(c)) {
-                        const nid = netOf(p.key);
-                        if (nid !== undefined) analogPinNetSet.add(nid);
+            const fastNetDrivers = new Map();        // netId -> Map<driverId, 0 | 1>
+            const fastDigitalNetVal = new Map();     // netId -> 0 | 1 (updated strong IC drivers within this pass)
+            const fastDigitalConflicted = new Set(); // nets with opposing strong drivers -> defer to MNA
+            const recomputeFastNet = nid => {
+                const drvMap = fastNetDrivers.get(nid);
+                if (!drvMap || drvMap.size === 0) {
+                    fastDigitalNetVal.delete(nid);
+                    fastDigitalConflicted.delete(nid);
+                    return;
+                }
+                let seen0 = false;
+                let seen1 = false;
+                for (const v of drvMap.values()) {
+                    if (v === 0) seen0 = true;
+                    else if (v === 1) seen1 = true;
+                    if (seen0 && seen1) break;
+                }
+                if (seen0 && seen1) {
+                    fastDigitalConflicted.add(nid);
+                    fastDigitalNetVal.delete(nid);
+                } else {
+                    fastDigitalConflicted.delete(nid);
+                    fastDigitalNetVal.set(nid, seen1 ? 1 : 0);
+                }
+            };
+            const recordFastDriver = (outKey, val, isOC, driverId = outKey) => {
+                const nOut = netOf(outKey);
+                if (nOut === undefined || analogPinNetSet.has(nOut)) return;
+                if (val === 0 || (val === 1 && !isOC)) {
+                    let drvMap = fastNetDrivers.get(nOut);
+                    if (!drvMap) {
+                        drvMap = new Map();
+                        fastNetDrivers.set(nOut, drvMap);
+                    }
+                    if (drvMap.get(driverId) !== val) {
+                        drvMap.set(driverId, val);
+                        recomputeFastNet(nOut);
+                    }
+                } else {
+                    const drvMap = fastNetDrivers.get(nOut);
+                    if (drvMap && drvMap.delete(driverId)) {
+                        recomputeFastNet(nOut);
+                    }
+                }
+            };
+            for (const comp of (doc.components || [])) {
+                if (comp.kind === 'clock') {
+                    recordFastDriver(`${comp.id}:out`, comp.value ? 1 : 0, false, `clk:${comp.id}:out`);
+                } else if (comp.kind === 'dip4') {
+                    const bits = Array.isArray(comp.bits) ? comp.bits : [0, 0, 0, 0];
+                    for (let b = 0; b < 4; b++) {
+                        if (bits[b]) recordFastDriver(`${comp.id}:B${b}`, 1, false, `dip4:${comp.id}:B${b}`);
                     }
                 }
             }
+            for (const { comp, activeKey } of standaloneSwitches) {
+                if (comp.closed) recordFastDriver(activeKey, 1, false, `sw:${activeKey}`);
+            }
+            for (const nid of gndRefNets) {
+                if (!analogPinNetSet.has(nid)) {
+                    let drvMap = fastNetDrivers.get(nid);
+                    if (!drvMap) {
+                        drvMap = new Map();
+                        fastNetDrivers.set(nid, drvMap);
+                    }
+                    drvMap.set(`gnd:${nid}`, 0);
+                    recomputeFastNet(nid);
+                }
+            }
+            for (const [outKey, drv] of icOutputDrivers.entries()) {
+                recordFastDriver(outKey, drv.val, drv.openCollector);
+            }
+            let dConverged = false;
 
             for (let dIter = 0; dIter < 128; dIter++) {
                 let dChanged = false;
@@ -1845,24 +2028,12 @@
                     };
                     const getLogicPin = pNum => getLogicPinByKey(`${comp.id}:${pNum}`);
 
-                    const recordFastDriver = (outKey, val, isOC) => {
-                        const nOut = netOf(outKey);
-                        if (nOut === undefined || analogPinNetSet.has(nOut)) return;
-                        if (val === 0 || (val === 1 && !isOC)) {
-                            if (fastDigitalNetVal.has(nOut) && fastDigitalNetVal.get(nOut) !== val) {
-                                fastDigitalConflicted.add(nOut);
-                            } else {
-                                fastDigitalNetVal.set(nOut, val);
-                            }
-                        }
-                    };
-
                     const gatesMap = new Map();
                     let msiSummary = null;
 
                     if (powered) {
                         if (spec.msi && typeof helpers.evalMsiIC === 'function') {
-                            const msiRes = helpers.evalMsiIC(comp, spec, getLogicPinByKey, 'settle');
+                            const msiRes = helpers.evalMsiIC(comp, spec, getLogicPinByKey, 'settle', 0, null);
                             msiSummary = msiRes.summary;
                             const outMap = msiRes.outPins instanceof Map
                                 ? msiRes.outPins
@@ -1875,6 +2046,7 @@
                                         stateChanged = true;
                                         dChanged = true;
                                     }
+                                    recordFastDriver(outKey, null, false);
                                 }
                             }
                             for (const [pNum, val] of outMap.entries()) {
@@ -1888,10 +2060,13 @@
                                         dChanged = true;
                                     }
                                     recordFastDriver(outKey, val, isOC);
-                                } else if (icOutputDrivers.has(outKey)) {
-                                    icOutputDrivers.delete(outKey);
-                                    stateChanged = true;
-                                    dChanged = true;
+                                } else {
+                                    if (icOutputDrivers.has(outKey)) {
+                                        icOutputDrivers.delete(outKey);
+                                        stateChanged = true;
+                                        dChanged = true;
+                                    }
+                                    recordFastDriver(outKey, null, false);
                                 }
                             }
                         } else {
@@ -1909,10 +2084,13 @@
                                         dChanged = true;
                                     }
                                     recordFastDriver(outKey, outVal, isOC);
-                                } else if (icOutputDrivers.has(outKey)) {
-                                    icOutputDrivers.delete(outKey);
-                                    stateChanged = true;
-                                    dChanged = true;
+                                } else {
+                                    if (icOutputDrivers.has(outKey)) {
+                                        icOutputDrivers.delete(outKey);
+                                        stateChanged = true;
+                                        dChanged = true;
+                                    }
+                                    recordFastDriver(outKey, null, false);
                                 }
                             }
                         }
@@ -1926,6 +2104,7 @@
                                 stateChanged = true;
                                 dChanged = true;
                             }
+                            recordFastDriver(outKey, null, false);
                         }
                     }
 
@@ -1943,17 +2122,23 @@
                         msiSummary
                     });
                 }
-                if (!dChanged) break;
+                if (!dChanged) {
+                    dConverged = true;
+                    break;
+                }
             }
+            lastPassOscillating = !dConverged;
 
             if (!stateChanged) break;
         }
+        const isOscillating = lastPassOscillating;
 
-        // Sequential MSI edge-commit phase with up to 8 ripple-clock cascade passes + full combinational settle
+        // Sequential MSI edge-commit phase with up to 16 ripple-clock cascade passes + full combinational settle
         // (Pre-edge snapshot prevents synchronous shoot-through while propagating ripple clocks like 7476 1Q->2CLK,
         // 7493 QA->CKB, cascaded 7490s, and downstream combinational MSIs like 7447/7448/74138/74181 in one tick!)
         if (typeof helpers.evalMsiIC === 'function') {
             let anyMsiCommitted = false;
+            const monostableStepped = new Set();
             for (let ripplePass = 0; ripplePass < 16; ripplePass++) {
                 const preEdgeNodeV = Float64Array.from(nodeV);
                 const preEdgeDriven = new Set(drivenNets);
@@ -1979,7 +2164,7 @@
                         if (vRel <= 0.8) return 0;
                         return null;
                     };
-                    const msiRes = helpers.evalMsiIC(comp, spec, getLogicPinByKey, 'commit');
+                    const msiRes = helpers.evalMsiIC(comp, spec, getLogicPinByKey, 'commit', dt, monostableStepped);
                     st.msiSummary = msiRes.summary;
                     const outMap = msiRes.outPins instanceof Map
                         ? msiRes.outPins
@@ -2019,7 +2204,8 @@
                     '7473', '7474', '7475', '7476', '7490', '7492', '7493', '74107', '74109', '74112',
                     '74121', '74123', '74160', '74161', '74162', '74163', '74164', '74165', '74166',
                     '74173', '74174', '74175', '74190', '74191', '74192', '74193', '74194', '74195',
-                    '74273', '74279', '74373', '74374', '74595', '4017', 'NE555'
+                    '74259', '74273', '74279', '74299', '74373', '74374', '74377', '74390', '74393',
+                    '74594', '74595', '74670', '744060', '744094', '4017', 'NE555'
                 ]);
                 for (let combIter = 0; combIter < 12; combIter++) {
                     nodeV = runAnalogPass();
@@ -2047,7 +2233,7 @@
                             return null;
                         };
                         if (spec.msi) {
-                            const msiRes = helpers.evalMsiIC(comp, spec, readLivePin, 'settle');
+                            const msiRes = helpers.evalMsiIC(comp, spec, readLivePin, 'settle', 0, null);
                             st.msiSummary = msiRes.summary;
                             const outMap = msiRes.outPins instanceof Map
                                 ? msiRes.outPins
@@ -2209,9 +2395,9 @@
             pinVoltages.set(k, net.voltage);
             pinConflicts.set(k, net.conflict);
             if (!wireConnectedPins.has(k) && !pluggedPinMap.has(k) && !gndRefNets.has(nid)) {
-                // Keep standalone driven component pins readable (like battery:pos, clock:out)
+                // Keep standalone driven component pins readable (like battery:pos, clock:out, and actively driven 'io' pins)
                 const p = pins.get(k);
-                if (p && (p.role === 'vcc' || p.role === 'gnd' || p.role === 'out')) {
+                if (p && (p.role === 'vcc' || p.role === 'gnd' || p.role === 'out' || icOutputDrivers.has(k))) {
                     pinValues.set(k, net.value);
                 } else {
                     pinValues.set(k, null);
@@ -2608,7 +2794,6 @@
                     } else if (st.powered) {
                         totalCurrentMa += spec.iccMa || 8;
                         totalPowerMw += (spec.iccMa || 8) * (st.supplyV || 5);
-                        maxDelayNs += spec.tpdNs || 10;
                     }
                 }
             } else if (comp.kind === 'seg7') {
@@ -3549,6 +3734,72 @@
             }
         }
 
+        if (isOscillating) {
+            warnings.push({
+                kind: 'DIGITAL_OSCILLATION',
+                severity: 'warn',
+                title: 'Apparent Digital Oscillation Detected',
+                detail: 'Digital combinational feedback did not stabilize within 128 propagation iterations.',
+                message: 'Apparent digital oscillation detected.'
+            });
+        }
+
+        const poweredIcIds = [];
+        const poweredIcMap = new Map();
+        for (const comp of (doc.components || [])) {
+            if (comp.kind === 'ic') {
+                const st = icStates.get(comp.id);
+                const spec = IC_CATALOG[comp.model];
+                if (st?.powered && spec && !st.corrupted) {
+                    poweredIcIds.push(comp.id);
+                    poweredIcMap.set(comp.id, spec);
+                }
+            }
+        }
+        if (poweredIcIds.length > 0) {
+            if (PropagatorMod && typeof PropagatorMod.computeSccCriticalPath === 'function') {
+                const netDrivers = new Map();
+                for (const id of poweredIcIds) {
+                    const spec = poweredIcMap.get(id);
+                    const outs = spec.msi ? (spec.outputs || []) : (spec.gates || []).map(g => g.output);
+                    for (const pNum of outs) {
+                        const nid = netOf(`${id}:${pNum}`);
+                        if (nid === undefined) continue;
+                        if (!netDrivers.has(nid)) netDrivers.set(nid, []);
+                        netDrivers.get(nid).push(id);
+                    }
+                }
+                const edges = [];
+                for (const id of poweredIcIds) {
+                    const spec = poweredIcMap.get(id);
+                    const vccPin = spec.vccPin || 14;
+                    const gndPin = spec.gndPin || 7;
+                    const outSet = new Set(spec.msi ? (spec.outputs || []) : (spec.gates || []).map(g => g.output));
+                    const pinCount = spec.pinCount || 14;
+                    for (let p = 1; p <= pinCount; p++) {
+                        if (p === vccPin || p === gndPin) continue;
+                        const role = spec.pinRoles && spec.pinRoles[p];
+                        if (outSet.has(p) && role !== 'io') continue;
+                        const nid = netOf(`${id}:${p}`);
+                        const drivers = netDrivers.get(nid);
+                        if (!drivers) continue;
+                        for (const srcId of drivers) {
+                            if (srcId !== id) edges.push([srcId, id]);
+                        }
+                    }
+                }
+                maxDelayNs = PropagatorMod.computeSccCriticalPath(
+                    poweredIcIds,
+                    edges,
+                    id => poweredIcMap.get(id)?.tpdNs || 10
+                ).criticalDelay;
+            } else {
+                for (const id of poweredIcIds) {
+                    maxDelayNs = Math.max(maxDelayNs, poweredIcMap.get(id)?.tpdNs || 10);
+                }
+            }
+        }
+
         const anyReverse = [...icStates.values()].some(s => s.reversePower);
         const iccMa = Math.round(totalCurrentMa * 10) / 10;
         const powerMw = Math.round(totalPowerMw * 10) / 10;
@@ -3601,6 +3852,7 @@
             scopeStates,
             anyShort,
             anyReverse,
+            isOscillating,
             faults,
             warnings,
             telemetry: {

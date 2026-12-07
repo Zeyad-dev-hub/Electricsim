@@ -8,7 +8,7 @@
   <meta name="description" content="Interactive digital logic gates simulator with live Boolean algebra equations, truth tables, Karnaugh maps, exact Boolean simplification, and universal NAND/NOR gate conversion.">
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="../css/research-theme.css?v=7">
-  <link rel="stylesheet" href="../css/logic.css?v=28">
+  <link rel="stylesheet" href="../css/logic.css?v=29">
 </head>
 <body>
   <canvas id="bgCanvas" aria-hidden="true"></canvas>
@@ -31,6 +31,9 @@
       <button id="undoBtn" type="button" title="Undo · Ctrl+Z" disabled>Undo</button>
       <button id="redoBtn" type="button" title="Redo · Ctrl+Y" disabled>Redo</button>
       <button id="clearBtn" type="button">Clear</button>
+      <button id="omniSearchBtn" type="button" title="Search components &amp; presets (Ctrl+K)">🔍 Find</button>
+      <button id="chronoToggleBtn" type="button" title="Toggle Chronogram Waveform Viewer">📈 Chrono</button>
+      <button id="testVectorBtn" type="button" title="Run Test Vectors against current circuit">🧪 Vectors</button>
       <button id="themeToggleBtn" type="button" class="logic-theme-btn" title="Switch between Dark and Light engineering theme" aria-label="Toggle Light/Dark theme">☀ Light</button>
     </div>
   </header>
@@ -55,6 +58,18 @@
           <button id="openSimplifyBtn" type="button" class="logic-accent-btn">⚡ Simplify &amp; Convert</button>
         </div>
       </div>
+
+      <div class="logic-expr-synth-row">
+        <input id="exprInput" type="text" placeholder="Enter Boolean formula to synthesize (e.g. F = A·B + C' or (A ^ B) &amp; !C)" aria-label="Boolean expression input">
+        <label class="logic-expr-opt"><input id="exprTwoInputOnly" type="checkbox"> 2-Input Only</label>
+        <select id="exprSynthMode" aria-label="Expression synthesis gate mode">
+          <option value="mixed" selected>Mixed Gates</option>
+          <option value="nand">NAND-Only</option>
+          <option value="nor">NOR-Only</option>
+        </select>
+        <button id="buildExprBtn" type="button" class="logic-accent-btn">⚡ Build Circuit</button>
+      </div>
+      <div id="exprErrorMsg" class="logic-expr-error" hidden></div>
 
       <div id="formulaLines" class="logic-formula-lines" aria-live="polite"></div>
 
@@ -90,6 +105,22 @@
               <option value="4">4 Hz</option>
             </select>
           </div>
+          <div id="simTransportBar" class="logic-sim-bar">
+            <button id="simStepBtn" type="button" title="Single-step unit-delay event propagator">⏭ Sim Step</button>
+            <button id="simResetBtn" type="button" title="Reset propagator &amp; sequential state">↺ Reset Sim</button>
+            <select id="simModeSelect" aria-label="Simulation engine mode" title="Simulation engine mode">
+              <option value="auto" selected>Auto Engine</option>
+              <option value="event">Event Propagator</option>
+            </select>
+            <input id="simLimitInput" type="number" min="20" max="5000" step="50" value="1000" title="Oscillation iteration limit (simLimit)" aria-label="Simulation limit">
+            <select id="simJitterSelect" aria-label="Random shift jitter" title="Random delay shift (0..3) to break symmetric latch races">
+              <option value="0" selected>Jitter 0</option>
+              <option value="1">Jitter 1</option>
+              <option value="2">Jitter 2</option>
+              <option value="3">Jitter 3</option>
+            </select>
+            <span id="oscIndicatorBadge" class="logic-osc-badge" hidden>⚠ Oscillating</span>
+          </div>
         </div>
         <p id="toolHint" role="status" aria-live="polite">Click an input [0/1] badge to toggle it. Drag from any output pin to an input pin to wire.</p>
         <div class="logic-zoom">
@@ -103,28 +134,32 @@
     <!-- Main Workspace: Left Component Sidebar + Schematic Canvas + Right Analysis Dock -->
     <section class="logic-workspace" aria-label="Logic schematic and analysis workspace">
       <aside class="logic-palette-sidebar glass-panel-small" aria-label="Gate and wiring component sidebar">
+        <div class="ic-search-wrap">
+          <input id="paletteFilterInput" type="search" class="ic-palette-search" placeholder="Filter parts… (Ctrl+K)" aria-label="Filter components in palette">
+        </div>
         <nav class="logic-tools logic-sidebar-tools" aria-label="Gate and wiring tools">
-          <div class="palette-section">
-            <span class="palette-group-title">Cursor &amp; Wiring</span>
+          <details class="palette-section" open>
+            <summary class="palette-group-title"><span>Cursor &amp; Wiring</span></summary>
             <div class="palette-grid">
               <button type="button" data-tool="select" class="palette-span-2" aria-pressed="true">↖ Move / Edit</button>
               <button type="button" data-tool="wire" aria-pressed="false">─●─ Wire</button>
               <button type="button" data-tool="pan" aria-pressed="false">✋ Pan</button>
             </div>
-          </div>
+          </details>
 
-          <div class="palette-section">
-            <span class="palette-group-title">I/O &amp; Constants</span>
+          <details class="palette-section" open>
+            <summary class="palette-group-title"><span>I/O &amp; Constants</span></summary>
             <div class="palette-grid">
-              <button type="button" data-tool="input" id="toolInputBtn" aria-pressed="false" title="Add Input Terminal (up to 12 inputs A–P)">Input (A-P)</button>
-              <button type="button" data-tool="output" id="toolOutputBtn" aria-pressed="false" title="Add Output Probe (up to 8 outputs F–V)">Output (F-V)</button>
+              <button type="button" data-tool="input" id="toolInputBtn" aria-pressed="false" title="Add Input Terminal (A–H, up to 8 inputs)">Input</button>
+              <button type="button" data-tool="output" id="toolOutputBtn" aria-pressed="false" title="Add Output Probe (Y0–Y7, up to 8 outputs)">Output</button>
+              <button type="button" data-tool="switch" id="toolSwitchBtn" class="palette-span-2" aria-pressed="false" title="Toggle Switch (0/1 — click to open/close, not included in Truth Table or K-Map)">Switch</button>
               <button type="button" data-tool="const1" aria-pressed="false">Const 1</button>
               <button type="button" data-tool="const0" aria-pressed="false">Const 0</button>
             </div>
-          </div>
+          </details>
 
-          <div class="palette-section">
-            <span class="palette-group-title">Logic Gates</span>
+          <details class="palette-section" open>
+            <summary class="palette-group-title"><span>Logic Gates</span></summary>
             <div class="palette-grid">
               <button type="button" data-tool="AND" aria-pressed="false">AND</button>
               <button type="button" data-tool="OR" aria-pressed="false">OR</button>
@@ -135,24 +170,31 @@
               <button type="button" data-tool="XNOR" aria-pressed="false">XNOR</button>
               <button type="button" data-tool="BUF" aria-pressed="false">Buffer</button>
             </div>
-          </div>
+          </details>
 
-          <div class="palette-section">
-            <span class="palette-group-title">Arithmetic &amp; MSI Blocks</span>
+          <details class="palette-section" open>
+            <summary class="palette-group-title"><span>MSI Circuits</span></summary>
             <div class="palette-grid">
               <button type="button" data-tool="HA" aria-pressed="false" title="Half Adder Block (Inputs: A, B → Outputs: S, C)">Half Adder</button>
               <button type="button" data-tool="FA" aria-pressed="false" title="Full Adder Block (Inputs: A, B, Cin → Outputs: S, Cout)">Full Adder</button>
               <button type="button" data-tool="MUX2" aria-pressed="false" title="2-to-1 Multiplexer Trapezoid (D0, D1 + bottom S → Y)">2:1 MUX</button>
               <button type="button" data-tool="MUX4" aria-pressed="false" title="4-to-1 Multiplexer Trapezoid (D0..D3 + bottom S1, S0 → Y)">4:1 MUX</button>
+              <button type="button" data-tool="MUX8" aria-pressed="false" title="8-to-1 Multiplexer Trapezoid (D0..D7 + bottom S2, S1, S0 → Y)">8:1 MUX</button>
+              <button type="button" data-tool="DEMUX2" aria-pressed="false" title="1-to-2 Demultiplexer Trapezoid (D + bottom S → Y0, Y1)">1:2 DEMUX</button>
               <button type="button" data-tool="DEMUX4" aria-pressed="false" title="1-to-4 Demultiplexer Trapezoid (D + bottom S1, S0 → Y0..Y3)">1:4 DEMUX</button>
+              <button type="button" data-tool="DEMUX8" aria-pressed="false" title="1-to-8 Demultiplexer Trapezoid (D + bottom S2, S1, S0 → Y0..Y7)">1:8 DEMUX</button>
               <button type="button" data-tool="DEC24" aria-pressed="false" title="2-to-4 Active-High Decoder (Inputs: A1, A0 → Outputs: Y0..Y3)">2:4 Decoder</button>
+              <button type="button" data-tool="DEC38" aria-pressed="false" title="3-to-8 Active-High Decoder (Inputs: A2, A1, A0 → Outputs: Y0..Y7)">3:8 Decoder</button>
               <button type="button" data-tool="ENC42" aria-pressed="false" title="4-to-2 Priority Encoder (Inputs: D0..D3 → Outputs: Y1, Y0, V)">4:2 Encoder</button>
-              <button type="button" data-tool="COMP2" aria-pressed="false" title="1-Bit Magnitude Comparator (Inputs: A, B → Outputs: A>B, A=B, A<B)">Comparator</button>
+              <button type="button" data-tool="PRI_ENC83" aria-pressed="false" title="8-to-3 Priority Encoder (Inputs: D0..D7 → Outputs: Y2, Y1, Y0, V)">8:3 Encoder</button>
+              <button type="button" data-tool="COMP2" class="palette-span-2" aria-pressed="false" title="1-Bit Magnitude Comparator (Inputs: A, B → Outputs: A>B, A=B, A<B)">Comparator</button>
+              <button type="button" data-tool="BIN2BCD" class="palette-span-2" aria-pressed="false" title="4-Bit Binary to BCD Converter (B3..B0 → T0, D3..D0)">Binary to BCD</button>
+              <button type="button" data-tool="BCD2SEG" class="palette-span-2" aria-pressed="false" title="BCD to 7-Segment Decoder (B3..B0 → a..g)">BCD to 7-Segment Decoder</button>
             </div>
-          </div>
+          </details>
 
-          <div class="palette-section">
-            <span class="palette-group-title">Clocks, 555 &amp; Flip-Flops</span>
+          <details class="palette-section" open>
+            <summary class="palette-group-title"><span>Clocks, Flip-Flops &amp; 4-Bit Sequential</span></summary>
             <div class="palette-grid">
               <button type="button" data-tool="CLOCK" aria-pressed="false" title="Adjustable Square-Wave Clock Generator (0.5–4 Hz · Click to pulse)">⏱ Clock</button>
               <button type="button" data-tool="TIMER555" aria-pressed="false" title="NE555 Timer IC Block (TRIG', THRS, RST' → OUT, DIS · Astable or Monostable)">⏲ 555 Timer</button>
@@ -162,29 +204,49 @@
               <button type="button" data-tool="D_FF" aria-pressed="false" title="Positive-Edge D Flip-Flop w/ Async Clear (D, CLK, CLR' → Q, Q')">D Flip-Flop</button>
               <button type="button" data-tool="JK_FF" aria-pressed="false" title="Positive-Edge JK Flip-Flop w/ Toggle &amp; Clear (J, CLK, K, CLR' → Q, Q')">JK Flip-Flop</button>
               <button type="button" data-tool="T_FF" aria-pressed="false" title="Positive-Edge T Toggle Flip-Flop w/ Clear (T, CLK, CLR' → Q, Q')">T Flip-Flop</button>
-            </div>
-          </div>
-
-          <div class="palette-section">
-            <span class="palette-group-title">Shift &amp; Sequential Registers</span>
-            <div class="palette-grid">
               <button type="button" data-tool="REG4" aria-pressed="false" title="4-Bit Parallel-In Parallel-Out Register (D0..D3, CLK, LD, CLR' → Q0..Q3)">PIPO Reg 4B</button>
               <button type="button" data-tool="SREG4" aria-pressed="false" title="4-Bit Serial-In Parallel-Out Shift Register (SI, CLK, CLR' → Q0..Q3)">SIPO Shift</button>
               <button type="button" data-tool="SISO4" aria-pressed="false" title="4-Bit Serial-In Serial-Out Shift Register (SI, CLK, CLR' → SO)">SISO Shift</button>
               <button type="button" data-tool="PISO4" aria-pressed="false" title="4-Bit Parallel-In Serial-Out Shift Register (D0..D3, SH/LD', CLK → SO)">PISO Shift</button>
               <button type="button" data-tool="USR4" class="palette-span-2" aria-pressed="false" title="4-Bit Universal Bidirectional Shift Register (Hold / Shift-R / Shift-L / Load)">⇄ Universal Shift (USR4)</button>
-            </div>
-          </div>
-
-          <div class="palette-section">
-            <span class="palette-group-title">Sequential Counters</span>
-            <div class="palette-grid">
               <button type="button" data-tool="CNT4" aria-pressed="false" title="4-Bit Synchronous Up/Down Binary Counter (CLK, EN, UP, CLR' → Q0..Q3, RCO)">Up/Dn 4-Bit</button>
               <button type="button" data-tool="BCD_CNT" aria-pressed="false" title="BCD Decade Counter 0–9 with Ripple Carry Out (CLK, EN, CLR' → Q0..Q3, RCO)">BCD 0–9</button>
               <button type="button" data-tool="RING4" aria-pressed="false" title="4-Bit Ring Counter (1000 → 0100 → 0010 → 0001)">Ring Counter</button>
               <button type="button" data-tool="JOHN4" aria-pressed="false" title="4-Bit Johnson Twisted-Ring Counter (8-state sequence)">Johnson Cnt</button>
             </div>
-          </div>
+          </details>
+
+          <details class="palette-section">
+            <summary class="palette-group-title"><span>Advanced Stuff</span></summary>
+            <div class="palette-grid">
+              <button type="button" data-tool="CONTROLLED_BUF" aria-pressed="false" title="Tri-State Buffer (D, EN → Y)">Tri-Buf</button>
+              <button type="button" data-tool="CONTROLLED_INV" aria-pressed="false" title="Tri-State Inverter (D, EN → Y')">Tri-Inv</button>
+              <button type="button" data-tool="ODD_PARITY" aria-pressed="false" title="Odd Parity Gate (2k+1)">Odd Par</button>
+              <button type="button" data-tool="EVEN_PARITY" aria-pressed="false" title="Even Parity Gate (2k)">Even Par</button>
+              <button type="button" data-tool="PLA" class="palette-span-2" aria-pressed="false" title="Programmable Logic Array (AND/OR matrix)">PLA Matrix</button>
+              <button type="button" data-tool="ADDER_N" aria-pressed="false" title="Adder">ADD</button>
+              <button type="button" data-tool="SUBTRACTOR_N" aria-pressed="false" title="Subtractor">SUB</button>
+              <button type="button" data-tool="MULTIPLIER_N" aria-pressed="false" title="Multiplier">MUL</button>
+              <button type="button" data-tool="DIVIDER_N" aria-pressed="false" title="Divider">DIV</button>
+              <button type="button" data-tool="NEGATOR_N" aria-pressed="false" title="Two's Complement Negator">NEG</button>
+              <button type="button" data-tool="ABS_N" aria-pressed="false" title="Signed Absolute Value">ABS</button>
+              <button type="button" data-tool="MINMAX_N" aria-pressed="false" title="Min &amp; Max Block">MIN/MAX</button>
+              <button type="button" data-tool="SQRT_N" aria-pressed="false" title="Integer Square Root">SQRT</button>
+              <button type="button" data-tool="POW_N" aria-pressed="false" title="Integer Power A^B">POW</button>
+              <button type="button" data-tool="SHIFTER_N" aria-pressed="false" title="Barrel Shifter (LSL/LSR/ASR/ROL/ROR)">SHIFT</button>
+              <button type="button" data-tool="BIT_FINDER" aria-pressed="false" title="Find First/Last 0 or 1 Bit">Bit Find</button>
+              <button type="button" data-tool="BIT_ADDER" aria-pressed="false" title="Population Count (1-bits)">PopCnt</button>
+              <button type="button" data-tool="COMPARATOR_N" aria-pressed="false" title="Magnitude Comparator">CMP</button>
+              <button type="button" data-tool="RAM" aria-pressed="false" title="Static RAM (Hex Editable)">RAM</button>
+              <button type="button" data-tool="ROM" aria-pressed="false" title="Read-Only Memory (Hex Editable)">ROM</button>
+              <button type="button" data-tool="REGISTER_N" aria-pressed="false" title="Register">REG</button>
+              <button type="button" data-tool="SHIFT_REG_N" aria-pressed="false" title="Shift Register">SRG</button>
+              <button type="button" data-tool="DUAL_RAM" aria-pressed="false" title="Dual-Port RAM">2P-RAM</button>
+              <button type="button" data-tool="COUNTER_N" aria-pressed="false" title="Up/Down Counter">CNT</button>
+              <button type="button" data-tool="RANDOM" aria-pressed="false" title="Pseudo-Random Generator">RNG</button>
+              <button type="button" data-tool="RTC" class="palette-span-2" aria-pressed="false" title="Real-Time Clock">RTC</button>
+            </div>
+          </details>
         </nav>
       </aside>
 
@@ -213,17 +275,24 @@
                 <option value="XNOR">XNOR</option>
                 <option value="BUF">Buffer</option>
               </optgroup>
-              <optgroup label="Arithmetic &amp; MSI Blocks">
+              <optgroup label="MSI Circuits">
                 <option value="HA">Half Adder (HA)</option>
                 <option value="FA">Full Adder (FA)</option>
                 <option value="MUX2">2:1 Multiplexer (MUX2)</option>
                 <option value="MUX4">4:1 Multiplexer (MUX4)</option>
+                <option value="MUX8">8:1 Multiplexer (MUX8)</option>
+                <option value="DEMUX2">1:2 Demultiplexer (DEMUX2)</option>
                 <option value="DEMUX4">1:4 Demultiplexer (DEMUX4)</option>
-                <option value="ENC42">4:2 Priority Encoder (ENC42)</option>
+                <option value="DEMUX8">1:8 Demultiplexer (DEMUX8)</option>
                 <option value="DEC24">2:4 Decoder (DEC24)</option>
-                <option value="COMP2">1-Bit Comparator (COMP2)</option>
+                <option value="DEC38">3:8 Decoder (DEC38)</option>
+                <option value="ENC42">4:2 Priority Encoder (ENC42)</option>
+                <option value="PRI_ENC83">8:3 Priority Encoder (PRI_ENC83)</option>
+                <option value="COMP2">Comparator (COMP2)</option>
+                <option value="BIN2BCD">Binary to BCD (BIN2BCD)</option>
+                <option value="BCD2SEG">BCD to 7-Segment Decoder (BCD2SEG)</option>
               </optgroup>
-              <optgroup label="Clocks, 555 &amp; Flip-Flops">
+              <optgroup label="Clocks, Flip-Flops &amp; 4-Bit Sequential">
                 <option value="CLOCK">Clock Generator (CLOCK)</option>
                 <option value="TIMER555">NE555 Timer IC (TIMER555)</option>
                 <option value="SR_LATCH">SR-Latch (SR_LATCH)</option>
@@ -232,8 +301,6 @@
                 <option value="D_FF">D Flip-Flop (D_FF)</option>
                 <option value="JK_FF">JK Flip-Flop (JK_FF)</option>
                 <option value="T_FF">T Flip-Flop (T_FF)</option>
-              </optgroup>
-              <optgroup label="Shift Registers &amp; Sequential Counters">
                 <option value="REG4">4-Bit Parallel Register (PIPO)</option>
                 <option value="SREG4">4-Bit SIPO Shift Register</option>
                 <option value="SISO4">4-Bit SISO Shift Register</option>
@@ -244,12 +311,48 @@
                 <option value="RING4">4-Bit Ring Counter</option>
                 <option value="JOHN4">4-Bit Johnson Counter</option>
               </optgroup>
+              <optgroup label="Advanced Stuff">
+                <option value="CONTROLLED_BUF">Tri-State Buffer (CONTROLLED_BUF)</option>
+                <option value="CONTROLLED_INV">Tri-State Inverter (CONTROLLED_INV)</option>
+                <option value="ODD_PARITY">Odd Parity (ODD_PARITY)</option>
+                <option value="EVEN_PARITY">Even Parity (EVEN_PARITY)</option>
+                <option value="PLA">Programmable Logic Array (PLA)</option>
+                <option value="ADDER_N">Adder (ADDER_N)</option>
+                <option value="SUBTRACTOR_N">Subtractor (SUBTRACTOR_N)</option>
+                <option value="MULTIPLIER_N">Multiplier (MULTIPLIER_N)</option>
+                <option value="DIVIDER_N">Divider (DIVIDER_N)</option>
+                <option value="NEGATOR_N">Negator (NEGATOR_N)</option>
+                <option value="ABS_N">Absolute Value (ABS_N)</option>
+                <option value="MINMAX_N">Min / Max (MINMAX_N)</option>
+                <option value="SQRT_N">Integer Sqrt (SQRT_N)</option>
+                <option value="POW_N">Integer Power (POW_N)</option>
+                <option value="SHIFTER_N">Barrel Shifter (SHIFTER_N)</option>
+                <option value="BIT_FINDER">Bit Finder (BIT_FINDER)</option>
+                <option value="BIT_ADDER">Population Count (BIT_ADDER)</option>
+                <option value="COMPARATOR_N">Magnitude Comparator (COMPARATOR_N)</option>
+                <option value="RAM">Static RAM (RAM)</option>
+                <option value="ROM">Read-Only Memory (ROM)</option>
+                <option value="REGISTER_N">Register (REGISTER_N)</option>
+                <option value="SHIFT_REG_N">Shift Register (SHIFT_REG_N)</option>
+                <option value="DUAL_RAM">Dual-Port RAM (DUAL_RAM)</option>
+                <option value="COUNTER_N">Counter (COUNTER_N)</option>
+                <option value="RANDOM">Random Generator (RANDOM)</option>
+                <option value="RTC">Real-Time Clock (RTC)</option>
+              </optgroup>
             </select>
             <label for="inspectorFanIn" id="inspectorFanInLabel">Input Pins</label>
             <select id="inspectorFanIn">
               <option value="2">2 inputs</option>
               <option value="3">3 inputs</option>
               <option value="4">4 inputs</option>
+              <option value="5">5 inputs</option>
+              <option value="6">6 inputs</option>
+              <option value="7">7 inputs</option>
+              <option value="8">8 inputs</option>
+              <option value="9">9 inputs</option>
+              <option value="10">10 inputs</option>
+              <option value="12">12 inputs</option>
+              <option value="16">16 inputs</option>
             </select>
           </div>
 
@@ -257,6 +360,39 @@
             <label for="inspectorIoName" id="inspectorIoLabel">Symbol</label>
             <select id="inspectorIoName"></select>
           </div>
+
+          <div id="extInspectorControls" class="logic-inspector-grid" hidden>
+            <label for="inspectorXorMode" id="inspectorXorModeLabel" hidden>XOR Behavior</label>
+            <select id="inspectorXorMode" hidden>
+              <option value="odd">Odd Parity (2k+1)</option>
+              <option value="one">One-Hot (Exactly 1)</option>
+            </select>
+
+            <label for="inspectorOutputMode" id="inspectorOutputModeLabel" hidden>Output Drive</label>
+            <select id="inspectorOutputMode" hidden>
+              <option value="01">Standard (0 / 1)</option>
+              <option value="0Z">Open-Drain (0 / Z)</option>
+              <option value="Z1">Open-Source (Z / 1)</option>
+            </select>
+
+            <label for="inspectorTrigger" id="inspectorTriggerLabel" hidden>Trigger</label>
+            <select id="inspectorTrigger" hidden>
+              <option value="rising">Rising Edge</option>
+              <option value="falling">Falling Edge</option>
+              <option value="high">High Level</option>
+              <option value="low">Low Level</option>
+            </select>
+
+            <label for="inspectorDelay" id="inspectorDelayLabel" hidden>Gate Delay</label>
+            <input id="inspectorDelay" type="number" min="1" max="20" value="1" hidden>
+          </div>
+
+          <div id="inspectorNegatedRow" class="logic-neg-row" hidden>
+            <span class="logic-neg-label">Input Bubbles</span>
+            <div id="inspectorNegatedPills" class="logic-neg-pills"></div>
+          </div>
+
+          <div id="inspectorPropsWrap" class="logic-inspector-props" hidden></div>
 
           <button id="toggleSelectedValueBtn" type="button" class="logic-toggle-val-btn" hidden>Toggle State (0 ↔ 1)</button>
 
@@ -277,7 +413,16 @@
 
           <!-- Tab 1: Live Truth Table -->
           <div id="panelTable" class="logic-dock-panel" role="tabpanel" aria-labelledby="tabBtnTable">
-            <p class="logic-panel-hint">Click any row to set inputs A–D on the schematic and trace the active path.</p>
+            <div class="logic-panel-subhead">
+              <label class="logic-mini-toggle"><input id="editTruthTableToggle" type="checkbox"> Edit (0/1/-)</label>
+              <div class="logic-mini-actions">
+                <button id="applyTruthTableBtn" type="button" class="logic-accent-btn logic-mini-btn" hidden>⚡ Build</button>
+                <button id="exportTruthCsvBtn" type="button" class="logic-mini-btn" title="Download Truth Table CSV">CSV</button>
+                <button id="exportTruthLatexBtn" type="button" class="logic-mini-btn" title="Copy LaTeX Truth Table">LaTeX</button>
+              </div>
+            </div>
+            <p id="truthTableHint" class="logic-panel-hint">Click any row to set inputs on the schematic and trace the active path.</p>
+            <div id="truthUnsupportedMsg" class="logic-unsupported-box" hidden></div>
             <div class="logic-table-scroll">
               <table class="logic-truth-table">
                 <thead id="truthTableHead"></thead>
@@ -287,11 +432,14 @@
             <dl id="functionIdentityCard" class="logic-identity-card"></dl>
           </div>
 
-          <!-- Tab 2: Read-Only Karnaugh Map with Prime Implicant Highlighting -->
+          <!-- Tab 2: Karnaugh Map (1-6 vars) with SVG Loop Overlays -->
           <div id="panelKmap" class="logic-dock-panel" role="tabpanel" aria-labelledby="tabBtnKmap" hidden>
             <div class="logic-panel-subhead">
               <span>Karnaugh Map</span>
-              <span id="kmapOutputLabel" class="logic-badge">Output F</span>
+              <div class="logic-mini-actions">
+                <button id="exportKmapLatexBtn" type="button" class="logic-mini-btn" title="Copy LaTeX K-Map">LaTeX</button>
+                <span id="kmapOutputLabel" class="logic-badge">Output F</span>
+              </div>
             </div>
             <p class="logic-panel-hint">Hover or click a prime implicant chip below to highlight its K-map group. Click any cell to test that input state.</p>
             <div id="kmapContainer" class="logic-kmap-wrap"></div>
@@ -343,27 +491,111 @@
       </aside>
     </section>
 
+    <!-- Chronogram Waveform Drawer -->
+    <section id="chronoDrawer" class="logic-chrono-drawer glass-panel-small" hidden aria-label="Signal Chronogram Drawer">
+      <div class="logic-chrono-head">
+        <div class="logic-chrono-title">
+          <strong>📈 Chronogram</strong>
+          <button id="chronoRecBtn" type="button" aria-pressed="true" class="logic-mini-btn">● Recording</button>
+          <select id="chronoModeSelect" aria-label="Chronogram capture mode" class="logic-mini-select">
+            <option value="step" selected>Every Change / Step</option>
+            <option value="clock">Clock Edge Only</option>
+          </select>
+          <button id="chronoClearBtn" type="button" class="logic-mini-btn">Clear</button>
+        </div>
+        <div class="logic-chrono-actions">
+          <button id="chronoZoomOutBtn" type="button" class="logic-mini-btn" title="Zoom out waveform">−</button>
+          <button id="chronoZoomInBtn" type="button" class="logic-mini-btn" title="Zoom in waveform">+</button>
+          <button id="chronoExportWaveBtn" type="button" class="logic-mini-btn">WaveDrom JSON</button>
+          <button id="chronoExportCsvBtn" type="button" class="logic-mini-btn">CSV</button>
+          <button id="chronoExportPngBtn" type="button" class="logic-mini-btn">PNG</button>
+          <button id="chronoCloseBtn" type="button" class="logic-quiet-btn">Close</button>
+        </div>
+      </div>
+      <div class="logic-chrono-canvas-wrap">
+        <canvas id="chronoCanvas" width="960" height="190"></canvas>
+      </div>
+    </section>
+
     <!-- Bottom Cost & Status Footer -->
     <footer class="logic-footer" aria-label="Circuit metrics">
       <span>Gates &amp; Blocks: <strong id="statGates">0</strong></span>
-      <span>Inputs: <strong id="statInputs">0</strong>/12</span>
-      <span>Outputs: <strong id="statOutputs">0</strong>/8</span>
+      <span>Inputs: <strong id="statInputs">0</strong><span id="statInputsMax">/8</span></span>
+      <span>Outputs: <strong id="statOutputs">0</strong><span id="statOutputsMax">/8</span></span>
       <span>Logic Depth: <strong id="statDepth">0</strong> levels</span>
       <span>Est. CMOS: <strong id="statTransistors">0</strong> transistors</span>
+      <span id="statSimTickWrap">Tick: <strong id="statSimTick">0</strong></span>
       <span id="statStatus" class="logic-status-ok">✓ Combinational</span>
     </footer>
   </main>
 
-  <script src="../js/logic-model.js?v=14"></script>
-  <script src="../js/logic-evaluator.js?v=18"></script>
-  <script src="../js/logic-expression.js?v=11"></script>
-  <script src="../js/logic-simplify.js?v=10"></script>
-  <script src="../js/logic-synthesis.js?v=10"></script>
-  <script src="../js/logic-editor.js?v=11"></script>
-  <script src="../js/logic-renderer.js?v=17"></script>
-  <script src="../js/logic-presets.js?v=12"></script>
+  <!-- Ctrl+K OmniSearch Modal -->
+  <div id="omniSearchModal" class="logic-modal-backdrop" hidden role="dialog" aria-modal="true" aria-label="Quick component and preset search">
+    <div class="logic-modal logic-omni-modal">
+      <div class="logic-omni-head">
+        <input id="omniSearchInput" type="text" placeholder="Search gates, arithmetic, sequential, memory, or presets…" autocomplete="off">
+        <button id="omniCloseBtn" type="button" class="logic-quiet-btn">Esc</button>
+      </div>
+      <ul id="omniResultsList" class="logic-omni-list" role="listbox"></ul>
+    </div>
+  </div>
+
+  <!-- Test Vector Modal -->
+  <div id="testVectorModal" class="logic-modal-backdrop" hidden role="dialog" aria-modal="true" aria-label="Test Vector Runner">
+    <div class="logic-modal logic-modal-lg">
+      <div class="logic-modal-head">
+        <strong>🧪 Test Vector Suite</strong>
+        <div class="logic-mini-actions">
+          <button id="tvTemplateBtn" type="button" class="logic-mini-btn">Fill Template</button>
+          <button id="tvLoadFileBtn" type="button" class="logic-mini-btn">Load .txt</button>
+          <input id="tvFileInput" type="file" accept=".txt,.vec,text/plain" hidden>
+          <button id="tvCloseBtn" type="button" class="logic-quiet-btn">Close</button>
+        </div>
+      </div>
+      <div class="logic-modal-body">
+        <p class="logic-panel-hint">Header names must match schematic inputs/outputs (e.g. <code>A B F</code> or <code>A[4] B[4] F[4]</code>). Supports <code>&lt;set&gt;</code>, <code>&lt;seq&gt;</code>, <code>&lt;DC&gt;</code>, <code>&lt;FLOAT&gt;</code>, <code>&lt;clk&gt;</code>, <code>0x</code> hex, and <code>#</code> comments.</p>
+        <textarea id="tvInputText" rows="7" spellcheck="false" class="logic-mono-textarea"></textarea>
+        <div class="logic-tv-bar">
+          <button id="tvRunBtn" type="button" class="logic-accent-btn">▶ Run Test Vectors</button>
+          <span id="tvSummaryBadge" class="logic-badge">Ready</span>
+        </div>
+        <div id="tvResultsWrap" class="logic-tv-results"></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- PLA Matrix Editor Modal -->
+  <div id="plaModal" class="logic-modal-backdrop" hidden role="dialog" aria-modal="true" aria-label="PLA Matrix Editor">
+    <div class="logic-modal">
+      <div class="logic-modal-head">
+        <strong>PLA Programmable Array Editor</strong>
+        <button id="plaCloseBtn" type="button" class="logic-quiet-btn">Close</button>
+      </div>
+      <div class="logic-modal-body">
+        <p class="logic-panel-hint">One product term per line: <code>IN_BITS -> OUT_BITS</code> using <code>0</code>, <code>1</code>, <code>-</code> (don't-care). Example: <code>1-01 -> 1001</code></p>
+        <textarea id="plaRowsInput" rows="8" spellcheck="false" class="logic-mono-textarea"></textarea>
+        <div class="logic-tv-bar">
+          <button id="plaApplyBtn" type="button" class="logic-accent-btn">Apply PLA Matrix</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script src="../js/logic-value.js?v=1"></script>
+  <script src="../js/logic-propagator.js?v=1"></script>
+  <script src="../js/logic-chrono.js?v=1"></script>
+  <script src="../js/logic-testvector.js?v=1"></script>
+  <script src="../js/logic-hex.js?v=1"></script>
+  <script src="../js/logic-model.js?v=17"></script>
+  <script src="../js/logic-evaluator.js?v=20"></script>
+  <script src="../js/logic-expression.js?v=13"></script>
+  <script src="../js/logic-simplify.js?v=11"></script>
+  <script src="../js/logic-synthesis.js?v=11"></script>
+  <script src="../js/logic-editor.js?v=12"></script>
+  <script src="../js/logic-renderer.js?v=19"></script>
+  <script src="../js/logic-presets.js?v=14"></script>
   <script src="../js/schematic-io.js?v=3"></script>
-  <script src="../js/logic.js?v=19"></script>
+  <script src="../js/logic.js?v=22"></script>
   <script src="../js/shared-bg.js"></script>
 </body>
 </html>

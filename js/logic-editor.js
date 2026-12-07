@@ -80,7 +80,7 @@
         const boxes = [];
         const push = (n, kind) => {
             if (ignoreIds.has(n.id)) return;
-            const b = L.nodeBounds(n, kind);
+            const b = L.nodeBounds(n, kind, doc);
             boxes.push(pad ? inflateBox(b, pad) : b);
         };
         for (const n of doc.inputs) push(n, 'input');
@@ -154,7 +154,7 @@
     function buildAvoidBoxes(doc, startPin, endPin, obstaclePad = 8, selfPad = 3) {
         const boxes = [];
         const add = (n, kind) => {
-            const raw = L.nodeBounds(n, kind);
+            const raw = L.nodeBounds(n, kind, doc);
             const isSelf = n.id === startPin.nodeId || n.id === endPin.nodeId;
             let pad = isSelf ? selfPad : obstaclePad;
             while (pad > 0) {
@@ -579,14 +579,48 @@
         return Math.min(maxAX, maxBX) - Math.max(minAX, minBX) > 2;
     }
 
+    function computeWireNetIds(wires) {
+        const parent = new Map();
+        const find = k => {
+            let p = parent.get(k);
+            if (!p) { parent.set(k, k); return k; }
+            while (p !== parent.get(p)) p = parent.get(p);
+            let cur = k;
+            while (cur !== p) {
+                const nxt = parent.get(cur);
+                parent.set(cur, p);
+                cur = nxt;
+            }
+            return p;
+        };
+        const union = (a, b) => {
+            const ra = find(a);
+            const rb = find(b);
+            if (ra !== rb) parent.set(rb, ra);
+        };
+        for (const w of wires) {
+            const fk = L.pinKey(w.from?.nodeId, w.from?.pin);
+            const tk = L.pinKey(w.to?.nodeId, w.to?.pin);
+            union(fk, tk);
+        }
+        const netByWireId = new Map();
+        for (const w of wires) {
+            const fk = L.pinKey(w.from?.nodeId, w.from?.pin);
+            netByWireId.set(w.id, find(fk));
+        }
+        return netByWireId;
+    }
+
     function computeAllWireGeometry(doc, pins = L.allPins(doc)) {
         const routes = new Map();
         const placedSegs = [];
         const rawBoxes = collectBoxes(doc, new Set(), 0);
+        const netByWireId = computeWireNetIds(doc.wires);
 
         for (const w of doc.wires) {
             const sourceKey = L.pinKey(w.from?.nodeId, w.from?.pin);
-            const unrelatedSegs = placedSegs.filter(s => s.sourceKey !== sourceKey);
+            const netKey = netByWireId.get(w.id) || sourceKey;
+            const unrelatedSegs = placedSegs.filter(s => s.netKey !== netKey);
             let path = wireRoute(doc, w, pins, 0, unrelatedSegs);
 
             // If auto-routed, separate overlapping lanes while STRICTLY preserving 0 component collisions
@@ -611,6 +645,7 @@
 
             routes.set(w.id, path);
             for (const s of extractSegments(path, w.id, sourceKey)) {
+                s.netKey = netKey;
                 if (s.isVertical || s.isHorizontal) placedSegs.push(s);
             }
         }
@@ -620,8 +655,10 @@
         const allVert = [];
         for (const w of doc.wires) {
             const sourceKey = L.pinKey(w.from?.nodeId, w.from?.pin);
+            const netKey = netByWireId.get(w.id) || sourceKey;
             const path = routes.get(w.id) || [];
             for (const s of extractSegments(path, w.id, sourceKey)) {
+                s.netKey = netKey;
                 if (s.isHorizontal) allHoriz.push(s);
                 else if (s.isVertical) allVert.push(s);
             }
@@ -635,7 +672,7 @@
             for (const v of allVert) {
                 if (h.wireId === v.wireId) continue;
                 // Only hop when crossing a DIFFERENT signal net; same-net intersections are T-junctions
-                if (h.sourceKey && h.sourceKey === v.sourceKey) continue;
+                if (h.netKey && h.netKey === v.netKey) continue;
                 const x = v.a.x;
                 const minY = Math.min(v.a.y, v.b.y);
                 const maxY = Math.max(v.a.y, v.b.y);
@@ -646,19 +683,20 @@
             }
         }
 
-        // Find T-junction solder dots where wires sharing the same source pin split apart
+        // Find T-junction solder dots where wires on the same net (fan-out, multi-driver bus, or 'io') split or merge
         const junctions = [];
         const seenJunctions = new Set();
-        const wiresBySource = new Map();
+        const wiresByNet = new Map();
         for (const w of doc.wires) {
-            const sk = L.pinKey(w.from?.nodeId, w.from?.pin);
-            if (!wiresBySource.has(sk)) wiresBySource.set(sk, []);
-            wiresBySource.get(sk).push(w);
+            const nk = netByWireId.get(w.id) || L.pinKey(w.from?.nodeId, w.from?.pin);
+            if (!wiresByNet.has(nk)) wiresByNet.set(nk, []);
+            wiresByNet.get(nk).push(w);
         }
-        for (const [sourceKey, group] of wiresBySource.entries()) {
+        for (const [netKey, group] of wiresByNet.entries()) {
             if (group.length < 2) continue;
             for (let i = 0; i < group.length; i++) {
                 const pathA = routes.get(group[i].id) || [];
+                const sourceKey = L.pinKey(group[i].from?.nodeId, group[i].from?.pin);
                 const segsA = extractSegments(pathA, group[i].id, sourceKey);
                 for (let j = 0; j < group.length; j++) {
                     if (i === j) continue;
@@ -668,8 +706,7 @@
                         const pt = pathB[k];
                         for (const sA of segsA) {
                             if (distanceToSegment(pt, sA.a, sA.b) < 1.5) {
-                                // Check if paths diverge at pt
-                                const key = `${Math.round(pt.x)},${Math.round(pt.y)}:${sourceKey}`;
+                                const key = `${Math.round(pt.x)},${Math.round(pt.y)}:${netKey}`;
                                 if (!seenJunctions.has(key)) {
                                     seenJunctions.add(key);
                                     junctions.push({
@@ -677,7 +714,8 @@
                                         y: pt.y,
                                         nodeId: group[i].from.nodeId,
                                         pin: group[i].from.pin || 'out',
-                                        sourceKey
+                                        sourceKey,
+                                        netKey
                                     });
                                 }
                             }
@@ -695,24 +733,37 @@
         };
     }
 
+    function canConnectPins(pinA, pinB) {
+        if (!pinA || !pinB || pinA.key === pinB.key) return false;
+        if (pinA.nodeId === pinB.nodeId && pinA.role === 'io' && pinB.role === 'io') return false;
+        if (pinA.role === 'io' || pinB.role === 'io') return true;
+        return pinA.role !== pinB.role;
+    }
+
     function previewWireRoute(doc, startPin, cursorOrEndPin, draftJoints = []) {
         if (!startPin || !cursorOrEndPin) return [];
         const startVert = Math.abs(startPin.dir?.dy || 0) > 0.5;
+        const isTargetPin = Boolean(cursorOrEndPin.role);
+        const compatible = isTargetPin && canConnectPins(startPin, cursorOrEndPin);
         if (draftJoints && draftJoints.length) {
             const anchors = [
                 { x: startPin.x, y: startPin.y },
                 pinStub(startPin, 12),
                 ...draftJoints.map(pt => ({ x: pt.x, y: pt.y }))
             ];
-            if (cursorOrEndPin.role && cursorOrEndPin.role !== startPin.role) {
+            if (compatible) {
                 anchors.push(pinStub(cursorOrEndPin, 12));
             }
             anchors.push({ x: cursorOrEndPin.x, y: cursorOrEndPin.y });
             return orthogonalPath(anchors, startVert);
         }
-        if (cursorOrEndPin.role && cursorOrEndPin.role !== startPin.role) {
-            const fromPin = startPin.role === 'out' ? startPin : cursorOrEndPin;
-            const toPin = startPin.role === 'in' ? startPin : cursorOrEndPin;
+        if (compatible) {
+            let fromPin = startPin;
+            let toPin = cursorOrEndPin;
+            if (startPin.role === 'in' || (startPin.role === 'io' && cursorOrEndPin.role === 'out')) {
+                fromPin = cursorOrEndPin;
+                toPin = startPin;
+            }
             return routeBetweenPins(doc, fromPin, toPin);
         }
         const a = pinStub(startPin, 14);
@@ -733,11 +784,14 @@
         return Math.hypot(p.x - projX, p.y - projY);
     }
 
-    function findSnapPin(doc, worldPoint, radius = 16, requiredRole = null, pins = L.allPins(doc)) {
+    function findSnapPin(doc, worldPoint, radius = 16, requiredRoleOrPin = null, pins = L.allPins(doc)) {
         let best = null;
         let bestDist = radius;
+        const startPin = (requiredRoleOrPin && typeof requiredRoleOrPin === 'object') ? requiredRoleOrPin : null;
+        const requiredRole = typeof requiredRoleOrPin === 'string' ? requiredRoleOrPin : null;
         for (const pin of pins.values()) {
-            if (requiredRole && pin.role !== requiredRole) continue;
+            if (startPin && !canConnectPins(startPin, pin)) continue;
+            if (requiredRole && pin.role !== requiredRole && pin.role !== 'io') continue;
             const d = Math.hypot(worldPoint.x - pin.x, worldPoint.y - pin.y);
             if (d <= bestDist) {
                 bestDist = d;
@@ -747,9 +801,50 @@
         return best;
     }
 
+    function hitGateInteractivePart(gate, worldPoint, doc = null) {
+        if (!gate || !worldPoint) return null;
+        const spec = L.getBlockSpec ? L.getBlockSpec(gate, doc) : (L.BLOCK_SPECS && L.BLOCK_SPECS[gate.type]);
+        if (!spec) return null;
+        const dx = worldPoint.x - gate.position.x;
+        const dy = worldPoint.y - gate.position.y;
+        const rad = -((gate.rotation || 0) * Math.PI) / 180;
+        const c = Math.cos(rad);
+        const s = Math.sin(rad);
+        const lx = dx * c - dy * s;
+        const ly = dx * s + dy * c;
+        const bodyW = spec.w / 2 - 10;
+        const bodyH = spec.h / 2 - 4;
+
+        if (gate.type === 'DIP_SWITCH') {
+            const bits = Math.max(1, Math.min(8, gate.width || 4));
+            const rowH = Math.min(13, Math.floor((bodyH * 2 - 14) / bits));
+            const y0 = -((bits * rowH) / 2);
+            if (lx >= -bodyW + 6 && lx <= bodyW - 16 && ly >= y0 && ly < y0 + bits * rowH) {
+                const rowIdx = Math.max(0, Math.min(bits - 1, Math.floor((ly - y0) / rowH)));
+                return { part: 'dip_bit', bitIndex: bits - 1 - rowIdx };
+            }
+            return { part: 'dip_body', bitIndex: 0 };
+        }
+        if (gate.type === 'MATRIX_KEYPAD') {
+            const cell = 13;
+            const x0 = -26;
+            const y0 = -24;
+            if (lx >= x0 && lx < x0 + 4 * cell && ly >= y0 && ly < y0 + 4 * cell) {
+                const col = Math.max(0, Math.min(3, Math.floor((lx - x0) / cell)));
+                const row = Math.max(0, Math.min(3, Math.floor((ly - y0) / cell)));
+                return { part: 'keypad_key', keyIndex: row * 4 + col };
+            }
+            return { part: 'keypad_body', keyIndex: 0 };
+        }
+        if (gate.type === 'BUTTON') {
+            return { part: 'button' };
+        }
+        return null;
+    }
+
     function hitNodeBody(doc, worldPoint, pad = 2) {
         for (const inp of doc.inputs.slice().reverse()) {
-            const b = L.nodeBounds(inp, 'input');
+            const b = L.nodeBounds(inp, 'input', doc);
             if (worldPoint.x >= b.left - pad && worldPoint.x <= b.right + pad && worldPoint.y >= b.top - pad && worldPoint.y <= b.bottom + pad) {
                 const onToggle = worldPoint.x >= inp.position.x - 4 && worldPoint.x <= inp.position.x + 22 && Math.abs(worldPoint.y - inp.position.y) <= 14;
                 return { kind: 'input', id: inp.id, node: inp, onToggle };
@@ -757,21 +852,21 @@
         }
 
         for (const c of doc.consts.slice().reverse()) {
-            const b = L.nodeBounds(c, 'const');
+            const b = L.nodeBounds(c, 'const', doc);
             if (worldPoint.x >= b.left - pad && worldPoint.x <= b.right + pad && worldPoint.y >= b.top - pad && worldPoint.y <= b.bottom + pad) {
                 return { kind: 'const', id: c.id, node: c, onToggle: true };
             }
         }
 
         for (const out of doc.outputs.slice().reverse()) {
-            const b = L.nodeBounds(out, 'output');
+            const b = L.nodeBounds(out, 'output', doc);
             if (worldPoint.x >= b.left - pad && worldPoint.x <= b.right + pad && worldPoint.y >= b.top - pad && worldPoint.y <= b.bottom + pad) {
                 return { kind: 'output', id: out.id, node: out };
             }
         }
 
         for (const g of doc.gates.slice().reverse()) {
-            const b = L.nodeBounds(g, 'gate');
+            const b = L.nodeBounds(g, 'gate', doc);
             if (worldPoint.x >= b.left - pad && worldPoint.x <= b.right + pad && worldPoint.y >= b.top - pad && worldPoint.y <= b.bottom + pad) {
                 return { kind: 'gate', id: g.id, node: g };
             }
@@ -829,7 +924,9 @@
         computeAllWireGeometry,
         previewWireRoute,
         distanceToSegment,
+        canConnectPins,
         findSnapPin,
+        hitGateInteractivePart,
         hitTest
     });
 
