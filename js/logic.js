@@ -55,19 +55,35 @@
 
     let chronoRecording = true;
     let chronoLastSigKey = '';
+    let chronoSampleTick = 0;
     const chronoRecorder = Chrono && Chrono.ChronoRecorder
-        ? new Chrono.ChronoRecorder({ mode: 'step', title: 'Electricsim Logic Chronogram' })
+        ? new Chrono.ChronoRecorder({ mode: 'step', maxTransitions: 2048, title: 'Electricsim Logic Chronogram' })
         : null;
     const chronoViewer = chronoRecorder && Chrono.ChronoViewer && $('chronoCanvas')
-        ? new Chrono.ChronoViewer($('chronoCanvas'), chronoRecorder, { theme: 'dark' })
+        ? new Chrono.ChronoViewer($('chronoCanvas'), chronoRecorder, { theme: 'dark', autoFollow: true })
         : null;
     if (chronoViewer && typeof chronoViewer.attachInteractions === 'function') {
         chronoViewer.attachInteractions();
     }
 
+    function resetChronogram() {
+        if (!chronoRecorder) return;
+        chronoRecorder.clear();
+        chronoLastSigKey = '';
+        chronoSampleTick = 0;
+        if (chronoViewer) {
+            chronoViewer.cursorTime = null;
+            chronoViewer.refCursorTime = null;
+            chronoViewer.autoFollow = true;
+            chronoViewer.scrollX = 0;
+            chronoViewer.scrollY = 0;
+            if ($('chronoDrawer') && !$('chronoDrawer').hidden) chronoViewer.render();
+        }
+    }
+
     const doc = () => draftDoc || history.doc;
 
-    function syncChronoSignalsAndRecord() {
+    function syncChronoSignalsAndRecord(forceRecord = false) {
         if (!chronoRecorder || !chronoRecording || !evaluation) return;
         const d = doc();
         const sigs = [];
@@ -79,10 +95,19 @@
             sigs.push({ id: inp.id, name: inp.name, width: w, radix: inp.radix || (w > 1 ? 'hex' : 'bin') });
             vals.set(inp.id, evaluation.nodes.get(inp.id)?.logicValue || lvFromInt(Number(inp.value) || 0, w));
         }
+        let swIdx = 0;
+        for (const c of (d.consts || [])) {
+            if (!c.isSwitch) continue;
+            swIdx++;
+            sigs.push({ id: c.id, name: `SW${swIdx}`, width: 1, radix: 'bin' });
+            vals.set(c.id, lvFromInt(c.value ? 1 : 0, 1));
+        }
+        let clkIdx = 0;
         for (const g of (d.gates || [])) {
             if (g.type === 'CLOCK' || g.type === 'TIMER555' || g.type === 'PROBE') {
                 const w = Math.max(1, g.width || 1);
-                const lbl = g.label || g.type;
+                clkIdx++;
+                const lbl = g.label || (g.type === 'CLOCK' ? `CLK${clkIdx > 1 ? clkIdx : ''}` : g.type);
                 sigs.push({ id: g.id, name: lbl, width: w, radix: g.props?.radix || (w > 1 ? 'hex' : 'bin') });
                 const gEval = evaluation.nodes.get(g.id);
                 const lv = g.type === 'PROBE'
@@ -106,12 +131,18 @@
             chronoRecorder.mode = $('chronoModeSelect').value || chronoRecorder.mode;
         }
         const sigKey = sigs.map(s => `${s.id}:${s.name}:${s.width}`).join('|');
-        if (sigKey !== chronoLastSigKey) {
+        const sigsChanged = sigKey !== chronoLastSigKey;
+        if (sigsChanged) {
             chronoLastSigKey = sigKey;
             chronoRecorder.setSignals(sigs);
         }
+        const changed = forceRecord || sigsChanged || chronoRecorder.getDuration() === 0
+            || (typeof chronoRecorder.hasValuesChanged === 'function' ? chronoRecorder.hasValuesChanged(vals) : true);
+        if (!changed) return;
+
         const explicitClockVal = clkNode ? vals.get(clkNode.id) : undefined;
-        chronoRecorder.recordSample(simTick, vals, explicitClockVal);
+        const recorded = chronoRecorder.recordSample(chronoSampleTick, vals, explicitClockVal);
+        if (recorded) chronoSampleTick++;
         if (chronoViewer && $('chronoDrawer') && !$('chronoDrawer').hidden) {
             chronoViewer.render();
         }
@@ -3431,11 +3462,7 @@
         drawer.hidden = !drawer.hidden;
         if (typeof renderer.resize === 'function') renderer.resize();
         if (!drawer.hidden && chronoViewer) {
-            const c = $('chronoCanvas');
-            if (c && c.parentElement) {
-                c.width = Math.max(400, c.parentElement.clientWidth || 900);
-                c.height = 170;
-            }
+            syncChronoSignalsAndRecord(true);
             chronoViewer.render();
         }
         scheduleRender();
@@ -3449,6 +3476,7 @@
         chronoRecording = !chronoRecording;
         $('chronoRecBtn').setAttribute('aria-pressed', String(chronoRecording));
         $('chronoRecBtn').textContent = chronoRecording ? '● Recording' : '⏸ Paused';
+        if (chronoRecording) syncChronoSignalsAndRecord(true);
     });
     $('chronoModeSelect')?.addEventListener('change', e => {
         if (chronoRecorder) {
@@ -3457,11 +3485,17 @@
         }
     });
     $('chronoClearBtn')?.addEventListener('click', () => {
-        if (chronoRecorder) { chronoRecorder.clear(); simTick = 0; }
-        if (chronoViewer) chronoViewer.render();
+        simTick = 0;
+        resetChronogram();
+        syncChronoSignalsAndRecord(true);
     });
+    $('chronoFitBtn')?.addEventListener('click', () => chronoViewer?.fitAll());
+    $('chronoLiveBtn')?.addEventListener('click', () => chronoViewer?.jumpToLive());
     $('chronoZoomInBtn')?.addEventListener('click', () => chronoViewer?.zoomIn());
     $('chronoZoomOutBtn')?.addEventListener('click', () => chronoViewer?.zoomOut());
+    window.addEventListener('resize', () => {
+        if (chronoViewer && $('chronoDrawer') && !$('chronoDrawer').hidden) chronoViewer.render();
+    });
     $('chronoExportWaveBtn')?.addEventListener('click', () => {
         if (!chronoRecorder) return;
         const json = JSON.stringify(chronoRecorder.exportWaveDrom(), null, 2);

@@ -33,7 +33,6 @@
       <button id="clearBtn" type="button">Clear</button>
       <button id="omniSearchBtn" type="button" title="Search components &amp; presets (Ctrl+K)">🔍 Find</button>
       <button id="chronoToggleBtn" type="button" title="Toggle Chronogram Waveform Viewer">📈 Chrono</button>
-      <button id="testVectorBtn" type="button" title="Run Test Vectors against current circuit">🧪 Vectors</button>
       <button id="themeToggleBtn" type="button" class="logic-theme-btn" title="Switch between Dark and Light engineering theme" aria-label="Toggle Light/Dark theme">☀ Light</button>
     </div>
   </header>
@@ -504,8 +503,10 @@
           <button id="chronoClearBtn" type="button" class="logic-mini-btn">Clear</button>
         </div>
         <div class="logic-chrono-actions">
-          <button id="chronoZoomOutBtn" type="button" class="logic-mini-btn" title="Zoom out waveform">−</button>
-          <button id="chronoZoomInBtn" type="button" class="logic-mini-btn" title="Zoom in waveform">+</button>
+          <button id="chronoFitBtn" type="button" class="logic-mini-btn" title="Fit entire waveform to view">Fit</button>
+          <button id="chronoLiveBtn" type="button" class="logic-mini-btn" title="Follow latest live edges">Live</button>
+          <button id="chronoZoomOutBtn" type="button" class="logic-mini-btn" title="Zoom out waveform (Ctrl+Wheel)">−</button>
+          <button id="chronoZoomInBtn" type="button" class="logic-mini-btn" title="Zoom in waveform (Ctrl+Wheel)">+</button>
           <button id="chronoExportWaveBtn" type="button" class="logic-mini-btn">WaveDrom JSON</button>
           <button id="chronoExportCsvBtn" type="button" class="logic-mini-btn">CSV</button>
           <button id="chronoExportPngBtn" type="button" class="logic-mini-btn">PNG</button>
@@ -513,7 +514,7 @@
         </div>
       </div>
       <div class="logic-chrono-canvas-wrap">
-        <canvas id="chronoCanvas" width="960" height="190"></canvas>
+        <canvas id="chronoCanvas" width="960" height="190" title="Click: cursor · Shift+Click: Δt marker · Wheel: scroll · Ctrl+Wheel: zoom · Right-drag: pan"></canvas>
       </div>
     </section>
 
@@ -540,30 +541,6 @@
     </div>
   </div>
 
-  <!-- Test Vector Modal -->
-  <div id="testVectorModal" class="logic-modal-backdrop" hidden role="dialog" aria-modal="true" aria-label="Test Vector Runner">
-    <div class="logic-modal logic-modal-lg">
-      <div class="logic-modal-head">
-        <strong>🧪 Test Vector Suite</strong>
-        <div class="logic-mini-actions">
-          <button id="tvTemplateBtn" type="button" class="logic-mini-btn">Fill Template</button>
-          <button id="tvLoadFileBtn" type="button" class="logic-mini-btn">Load .txt</button>
-          <input id="tvFileInput" type="file" accept=".txt,.vec,text/plain" hidden>
-          <button id="tvCloseBtn" type="button" class="logic-quiet-btn">Close</button>
-        </div>
-      </div>
-      <div class="logic-modal-body">
-        <p class="logic-panel-hint">Header names must match schematic inputs/outputs (e.g. <code>A B F</code> or <code>A[4] B[4] F[4]</code>). Supports <code>&lt;set&gt;</code>, <code>&lt;seq&gt;</code>, <code>&lt;DC&gt;</code>, <code>&lt;FLOAT&gt;</code>, <code>&lt;clk&gt;</code>, <code>0x</code> hex, and <code>#</code> comments.</p>
-        <textarea id="tvInputText" rows="7" spellcheck="false" class="logic-mono-textarea"></textarea>
-        <div class="logic-tv-bar">
-          <button id="tvRunBtn" type="button" class="logic-accent-btn">▶ Run Test Vectors</button>
-          <span id="tvSummaryBadge" class="logic-badge">Ready</span>
-        </div>
-        <div id="tvResultsWrap" class="logic-tv-results"></div>
-      </div>
-    </div>
-  </div>
-
   <!-- PLA Matrix Editor Modal -->
   <div id="plaModal" class="logic-modal-backdrop" hidden role="dialog" aria-modal="true" aria-label="PLA Matrix Editor">
     <div class="logic-modal">
@@ -583,8 +560,7 @@
 
   <script src="../js/logic-value.js?v=1"></script>
   <script src="../js/logic-propagator.js?v=1"></script>
-  <script src="../js/logic-chrono.js?v=1"></script>
-  <script src="../js/logic-testvector.js?v=1"></script>
+  <script src="../js/logic-chrono.js?v=2"></script>
   <script src="../js/logic-hex.js?v=1"></script>
   <script src="../js/logic-model.js?v=17"></script>
   <script src="../js/logic-evaluator.js?v=20"></script>
@@ -595,7 +571,7 @@
   <script src="../js/logic-renderer.js?v=19"></script>
   <script src="../js/logic-presets.js?v=14"></script>
   <script src="../js/schematic-io.js?v=3"></script>
-  <script src="../js/logic.js?v=22"></script>
+  <script src="../js/logic.js?v=23"></script>
   <script src="../js/shared-bg.js"></script>
 </body>
 </html>

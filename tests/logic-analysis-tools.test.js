@@ -690,4 +690,34 @@ check('7.3: Partial Z/E truth-table rows, LogicValue negative decimal parsing (-
     assert.equal(evictRec.getDuration(), 10);
 });
 
+check('7.4: REGRESSION - ChronoRecorder setSignals preserves history, same-tick overwrite, non-monotonic reset & hasValuesChanged', () => {
+    const rec = new ChronoRecorder({
+        mode: 'step',
+        maxSamples: 100,
+        signals: [{ id: 'a', name: 'A', width: 1 }, { id: 'b', name: 'B', width: 1 }]
+    });
+    assert.equal(rec.maxTransitions, 100, 'maxSamples alias sets maxTransitions');
+    rec.recordSample(0, { a: 0, b: 0 });
+    rec.recordSample(1, { a: 1, b: 0 });
+    assert.equal(rec.hasValuesChanged({ a: 1, b: 0 }), false, 'Identical values report unchanged');
+    assert.equal(rec.hasValuesChanged({ a: 1, b: 1 }), true, 'Changed values report changed');
+
+    // Re-calling setSignals with an added signal must preserve existing runs for A and B
+    rec.setSignals([{ id: 'a', name: 'A', width: 1 }, { id: 'b', name: 'B', width: 1 }, { id: 'c', name: 'C', width: 1 }]);
+    assert.equal(rec.getRuns('a').length, 2, 'setSignals preserves recorded runs for surviving signals');
+
+    // Same-tick overwrite must never create duplicate runs at the same start tick
+    rec.recordSample(2, { a: 0, b: 1, c: 1 });
+    rec.recordSample(2, { a: 1, b: 1, c: 0 }); // reverts a back to 1 (coalesces with t=1 run!)
+    const runsA = rec.getRuns('a');
+    assert.equal(runsA.length, 2, 'Reverting on same tick coalesces cleanly with previous run');
+    assert.equal(rec.getValueAt('a', 2).toInt(), 1);
+    assert.equal(rec.getValueAt('c', 2).toInt(), 0);
+
+    // Non-monotonic tick (e.g. reset to t=1) trims future runs cleanly without breaking binary search
+    rec.recordSample(1, { a: 0, b: 0, c: 0 });
+    assert.equal(rec.getValueAt('a', 1).toInt(), 0);
+    assert.equal(rec.getEndTime(), 2);
+});
+
 console.log(`\nSUMMARY: ${checks}/${checks} checks passed in logic-analysis-tools.test.js`);

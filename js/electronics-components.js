@@ -1893,8 +1893,8 @@
                 ctx.fillStyle = '#94a3b8';
                 ctx.fillText(`${p}·GND`, loc.x, labelY);
             } else if (customLbl && xray) {
-                ctx.fillStyle = '#cbd5e1';
-                ctx.fillText(customLbl, loc.x, labelY);
+                ctx.fillStyle = customLbl === 'NC' ? 'rgba(148, 163, 184, 0.42)' : '#cbd5e1';
+                ctx.fillText(`${p}·${customLbl}`, loc.x, labelY);
             } else {
                 ctx.fillStyle = '#64748b';
                 ctx.fillText(String(p), loc.x, labelY);
@@ -1904,17 +1904,41 @@
         // 4. X-Ray Internals (preserved!) OR Authentic Laser-Etched Silver Epoxy Markings!
         if (xray && !corrupted) {
             if (spec.msi) {
-                rRect(ctx, -halfW + 18, -halfH + 18, (halfW - 18) * 2, (halfH - 18) * 2, 6);
-                ctx.fillStyle = powered ? 'rgba(14, 24, 39, 0.72)' : 'rgba(11, 14, 22, 0.55)';
+                const coreHalfW = Math.max(48, halfW - 32);
+                const coreHalfH = 26;
+                rRect(ctx, -coreHalfW, -coreHalfH, coreHalfW * 2, coreHalfH * 2, 4);
+                ctx.fillStyle = powered ? 'rgba(14, 24, 39, 0.84)' : 'rgba(11, 14, 22, 0.68)';
                 ctx.fill();
-                ctx.strokeStyle = powered ? 'rgba(61, 217, 255, 0.35)' : 'rgba(148, 163, 184, 0.2)';
-                ctx.lineWidth = 1.2;
+                ctx.strokeStyle = powered ? 'rgba(61, 217, 255, 0.55)' : 'rgba(148, 163, 184, 0.28)';
+                ctx.lineWidth = 1.25;
                 ctx.stroke();
 
+                // Internal micro-traces from connected signal pins (excluding VCC, GND, and NC no-connect pins)
+                for (let p = 1; p <= pinCount; p++) {
+                    if (p === vccPin || p === gndPin) continue;
+                    if (spec.pinLabels && spec.pinLabels[p] === 'NC') continue;
+                    const loc = getDipPinLocal(p, pinCount);
+                    const isTop = loc.row === 'top';
+                    const startY = isTop ? -halfH + 16 : halfH - 16;
+                    const endY = isTop ? -coreHalfH : coreHalfH;
+                    const pinVal = evalData.pinValues.get(`${comp.id}:${p}`);
+                    const isOut = (spec.outputs || []).includes(p);
+                    ctx.beginPath();
+                    ctx.moveTo(loc.x, startY);
+                    ctx.lineTo(loc.x, endY);
+                    ctx.strokeStyle = pinVal === 1
+                        ? '#3dd9ff'
+                        : pinVal === 0
+                        ? 'rgba(143, 160, 181, 0.52)'
+                        : 'rgba(255, 255, 255, 0.20)';
+                    ctx.lineWidth = isOut && pinVal === 1 ? 1.9 : 1.2;
+                    ctx.stroke();
+                }
+
                 ctx.fillStyle = powered ? '#f4f7fb' : '#96a5ba';
-                ctx.font = '700 12.5px "Inter", sans-serif';
-                ctx.fillText(`${spec.partNumber} · ${spec.gateType}`, 0, -10);
-                ctx.font = '700 10.5px "JetBrains Mono", monospace';
+                ctx.font = '700 11.5px "Inter", sans-serif';
+                ctx.fillText(`${spec.partNumber} · ${spec.gateType}`, 0, -9);
+                ctx.font = '700 10px "JetBrains Mono", monospace';
                 ctx.fillStyle = powered ? '#3dd9ff' : '#64748b';
                 ctx.fillText(powered ? (st?.msiSummary || spec.description) : 'WIRE VCC (4–5.5V) & GND', 0, 10);
             } else {

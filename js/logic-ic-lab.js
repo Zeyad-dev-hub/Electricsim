@@ -5021,7 +5021,7 @@
                     ctx.fillStyle = '#9db2ce';
                     ctx.fillText(`${p}·GND`, loc.x, labelY);
                 } else if (customLbl && this.xrayMode) {
-                    ctx.fillStyle = 'rgba(230, 238, 248, 0.86)';
+                    ctx.fillStyle = customLbl === 'NC' ? 'rgba(148, 163, 184, 0.44)' : 'rgba(230, 238, 248, 0.86)';
                     ctx.fillText(`${p}·${customLbl}`, loc.x, labelY);
                 } else {
                     ctx.fillStyle = 'rgba(230, 238, 248, 0.78)';
@@ -5042,9 +5042,10 @@
                     ctx.strokeStyle = powered ? 'rgba(61, 217, 255, 0.7)' : 'rgba(159, 176, 199, 0.45)';
                     ctx.stroke();
 
-                    // Micro-traces from each signal pin to the MSI core
+                    // Micro-traces from each connected signal pin (excluding VCC, GND, and NC no-connect pins) to the MSI core
                     for (let p = 1; p <= pinCount; p++) {
                         if (p === vccPin || p === gndPin) continue;
+                        if (spec.pinLabels && spec.pinLabels[p] === 'NC') continue;
                         const loc = getDipPinLocal(p, pinCount);
                         const isTop = loc.row === 'top';
                         const startY = isTop ? -halfH + 16 : halfH - 16;
@@ -7084,6 +7085,7 @@
                     : (v === 1 ? 'HIGH' : v === 0 ? 'LOW (0V)' : 'OPEN');
                 $('icInspectorMeta').textContent = `${w.from} ↔ ${w.to} · Live Net Voltage: ${vStr}. Drag wire segments to route or double-click to reset.`;
                 $('icLampColorWrap').hidden = true;
+                if ($('icDatasheetLink')) $('icDatasheetLink').hidden = true;
                 $('icToggleSelectedBtn').hidden = true;
                 $('icPinTableWrap').hidden = true;
                 $('icDuplicateBtn').hidden = true;
@@ -7157,6 +7159,25 @@
             $('icLampColorWrap').hidden = comp.kind !== 'lamp';
             $('icToggleSelectedBtn').hidden = comp.kind !== 'switch' && comp.kind !== 'clock' && comp.kind !== 'dip4' && comp.kind !== 'dip4_bb' && comp.kind !== 'spdt' && comp.kind !== 'pushbutton' && comp.kind !== 'tilt' && comp.kind !== 'pir';
             $('icPinTableWrap').hidden = comp.kind !== 'ic';
+            const dsLink = $('icDatasheetLink');
+            if (dsLink) {
+                const dsApi = root.LogicICDatasheets;
+                const dsKey = comp.kind === 'ic' ? comp.model
+                    : ['ic555', 'opamp', 'l293d', 'reg7805', 'reg33', 'optocoupler', 'tmp36'].includes(comp.kind) ? comp.kind
+                    : null;
+                const dsSpec = comp.kind === 'ic' ? IC_CATALOG[comp.model] : null;
+                const dsInfo = (dsKey && dsApi && typeof dsApi.getDatasheetInfo === 'function')
+                    ? dsApi.getDatasheetInfo(dsKey, dsSpec)
+                    : null;
+                if (dsInfo) {
+                    dsLink.href = dsInfo.url;
+                    dsLink.textContent = `📄 Open Datasheet (${dsInfo.part}) ↗`;
+                    dsLink.title = `Open ${dsInfo.source} datasheet for ${dsInfo.part} in a new tab`;
+                    dsLink.hidden = false;
+                } else {
+                    dsLink.hidden = true;
+                }
+            }
 
             if (comp.kind === 'ic') {
                 const spec = IC_CATALOG[comp.model];

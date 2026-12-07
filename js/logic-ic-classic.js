@@ -3973,7 +3973,7 @@
         },
         ic_7493_counter: {
             title: '7493 + Clock + 7-Seg — 4-Bit Binary Ripple Counter Bench (0–F)',
-            description: 'A 1 Hz Clock drives a 7493 4-Bit Binary Ripple Counter IC (CLK on Pin 1, Master Reset on Pins 2 & 3) connected to a 7-Segment Display and MSB Lamp.',
+            description: 'A 1 Hz Clock drives a 7493 4-Bit Binary Ripple Counter IC (CKA on Pin 14, QA Pin 12 → CKB Pin 1, Master Reset on Pins 2 & 3) connected to a 7-Segment Display and MSB Lamp.',
             build() {
                 const doc = blankICDoc();
                 doc.autoPower = true;
@@ -4771,7 +4771,7 @@
                     ctx.fillStyle = this.bw ? '#000000' : '#9db2ce';
                     ctx.fillText(`${p}·GND`, loc.x, labelY);
                 } else if (customLbl && this.xrayMode) {
-                    ctx.fillStyle = this.bw ? '#000000' : 'rgba(230, 238, 248, 0.86)';
+                    ctx.fillStyle = this.bw ? '#000000' : (customLbl === 'NC' ? 'rgba(148, 163, 184, 0.44)' : 'rgba(230, 238, 248, 0.86)');
                     ctx.fillText(`${p}·${customLbl}`, loc.x, labelY);
                 } else {
                     ctx.fillStyle = this.bw ? '#000000' : 'rgba(230, 238, 248, 0.78)';
@@ -4792,9 +4792,10 @@
                     ctx.strokeStyle = this.bw ? '#000000' : (powered ? 'rgba(61, 217, 255, 0.7)' : 'rgba(159, 176, 199, 0.45)');
                     ctx.stroke();
 
-                    // Micro-traces from each signal pin to the MSI core
+                    // Micro-traces from each connected signal pin (excluding VCC, GND, and NC no-connect pins) to the MSI core
                     for (let p = 1; p <= pinCount; p++) {
                         if (p === vccPin || p === gndPin) continue;
+                        if (spec.pinLabels && spec.pinLabels[p] === 'NC') continue;
                         const loc = getDipPinLocal(p, pinCount);
                         const isTop = loc.row === 'top';
                         const startY = isTop ? -halfH + 16 : halfH - 16;
@@ -7412,6 +7413,7 @@
                 const v = evalData.pinValues.get(w.from);
                 $('icInspectorMeta').textContent = `Connects ${w.from} ↔ ${w.to} · Signal: ${v === 1 ? 'HIGH (+5V)' : v === 0 ? 'LOW (0V)' : 'OPEN'}. Drag any joint handle or wire segment to reroute.`;
                 $('icLampColorWrap').hidden = true;
+                if ($('icDatasheetLink')) $('icDatasheetLink').hidden = true;
                 if ($('icResistorWrap')) $('icResistorWrap').hidden = true;
                 if ($('icCapacitorWrap')) $('icCapacitorWrap').hidden = true;
                 if (bendCount > 0) {
@@ -7441,9 +7443,21 @@
             if ($('icCapacitorWrap')) $('icCapacitorWrap').hidden = comp.kind !== 'capacitor';
             $('icToggleSelectedBtn').hidden = !['switch', 'pushbutton', 'spdt', 'clock', 'dip4', 'logic_state', 'pulser', 'hex_input'].includes(comp.kind);
             $('icPinTableWrap').hidden = comp.kind !== 'ic';
+            const dsLink = $('icDatasheetLink');
+            if (dsLink) dsLink.hidden = true;
 
             if (comp.kind === 'ic') {
                 const spec = IC_CATALOG[comp.model];
+                const dsApi = root.LogicICDatasheets;
+                const dsInfo = dsApi && typeof dsApi.getDatasheetInfo === 'function'
+                    ? dsApi.getDatasheetInfo(comp.model, spec)
+                    : null;
+                if (dsLink && dsInfo) {
+                    dsLink.href = dsInfo.url;
+                    dsLink.textContent = `📄 Open Datasheet (${dsInfo.part}) ↗`;
+                    dsLink.title = `Open ${dsInfo.source} datasheet for ${dsInfo.part} in a new tab`;
+                    dsLink.hidden = false;
+                }
                 const st = evalData.icStates.get(comp.id);
                 const vccPin = spec.vccPin || 14;
                 const gndPin = spec.gndPin || 7;
@@ -8686,13 +8700,14 @@
             });
         }
 
-        // Chronogram Timing Analyzer Drawer & Test Vector Runner
+        // Chronogram Timing Analyzer Drawer
         const chronoDrawer = $('icChronoDrawer');
         const chronoCanvas = $('icChronoCanvas');
         let chronoRecorder = null;
         let chronoViewer = null;
         let chronoRecording = false;
         let chronoTick = 0;
+        let chronoLastSigKey = '';
 
         function buildChronoSignals() {
             const sigs = [];
@@ -8709,8 +8724,14 @@
             for (const c of (currentDoc.components || [])) {
                 if (c.kind === 'clock') {
                     sigs.push({ id: `${c.id}:out`, name: uniqName(c.label || 'CLK'), width: 1, kind: 'clock', compId: c.id });
-                } else if (c.kind === 'logic_state' || c.kind === 'switch' || c.kind === 'pushbutton' || c.kind === 'pulser') {
+                } else if (c.kind === 'ic' && c.model === 'NE555') {
+                    sigs.push({ id: `${c.id}:3`, name: uniqName(c.label || 'NE555_OUT'), width: 1, kind: 'ne555', compId: c.id });
+                } else if (c.kind === 'logic_state' || c.kind === 'pulser') {
                     sigs.push({ id: `${c.id}:out`, name: uniqName(c.label || c.id), width: 1, kind: c.kind, compId: c.id });
+                } else if (c.kind === 'switch' || c.kind === 'pushbutton') {
+                    sigs.push({ id: `ctrl:${c.id}`, name: uniqName(c.label || (c.kind === 'switch' ? 'SW' : 'BTN')), width: 1, kind: c.kind, compId: c.id });
+                } else if (c.kind === 'dip4') {
+                    sigs.push({ id: `bus:${c.id}`, name: uniqName(c.label || 'DIP4'), width: 4, radix: 'hex', kind: 'dip4', compId: c.id });
                 } else if (c.kind === 'probe') {
                     sigs.push({ id: `${c.id}:tip`, name: uniqName(c.label || c.id), width: 1, kind: 'probe', compId: c.id });
                 } else if (c.kind === 'lamp') {
@@ -8724,16 +8745,32 @@
             return sigs;
         }
 
-        function recordChronoSample() {
+        function recordChronoSample(forceRecord = false) {
             if (!chronoRecorder || !chronoRecording || !evalData) return;
             const sigs = buildChronoSignals();
-            chronoRecorder.setSignals(sigs.map(s => ({ id: s.id, name: s.name, width: s.width, radix: s.radix || 'bin' })));
+            if (!sigs.length) return;
+            const sigKey = sigs.map(s => `${s.id}:${s.name}:${s.width}`).join('|');
+            const sigsChanged = sigKey !== chronoLastSigKey;
+            if (sigsChanged) {
+                chronoLastSigKey = sigKey;
+                chronoRecorder.setSignals(sigs.map(s => ({ id: s.id, name: s.name, width: s.width, radix: s.radix || 'bin' })));
+            }
             const vals = {};
             let clkVal = undefined;
             for (const s of sigs) {
                 if (s.kind === 'hex_input') {
                     const comp = currentDoc.components.find(c => c.id === s.compId);
                     vals[s.id] = comp ? (Number(comp.value) & 0x0F) : 0;
+                } else if (s.kind === 'dip4') {
+                    const comp = currentDoc.components.find(c => c.id === s.compId);
+                    const b = comp?.bits || [0, 0, 0, 0];
+                    vals[s.id] = (b[0] ? 1 : 0) | (b[1] ? 2 : 0) | (b[2] ? 4 : 0) | (b[3] ? 8 : 0);
+                } else if (s.kind === 'switch') {
+                    const comp = currentDoc.components.find(c => c.id === s.compId);
+                    vals[s.id] = comp?.closed ? 1 : 0;
+                } else if (s.kind === 'pushbutton') {
+                    const comp = currentDoc.components.find(c => c.id === s.compId);
+                    vals[s.id] = comp?.pressed ? 1 : 0;
                 } else if (s.kind === 'seg7') {
                     const st = evalData.segStates?.get(s.compId);
                     vals[s.id] = (st && st.value !== null) ? st.value : 'X';
@@ -8742,18 +8779,22 @@
                     vals[s.id] = (st && st.connected) ? st.byte : 'X';
                 } else {
                     const v = evalData.pinValues?.get(s.id);
-                    vals[s.id] = (v === 0 || v === 1 || v === 'E') ? v : 'X';
-                    if (s.kind === 'clock' && clkVal === undefined) clkVal = vals[s.id];
+                    const hasConflict = evalData.pinConflicts?.get(s.id);
+                    vals[s.id] = hasConflict ? 'E' : (v === 0 || v === 1 || v === 'E') ? v : 'X';
+                    if ((s.kind === 'clock' || s.kind === 'ne555') && clkVal === undefined) clkVal = vals[s.id];
                 }
             }
+            const changed = forceRecord || sigsChanged || chronoRecorder.getDuration() === 0
+                || (typeof chronoRecorder.hasValuesChanged === 'function' ? chronoRecorder.hasValuesChanged(vals) : true);
+            if (!changed) return;
             chronoRecorder.recordSample(chronoTick++, vals, clkVal);
-            if (chronoViewer) chronoViewer.render();
+            if (chronoViewer && chronoDrawer && !chronoDrawer.hidden) chronoViewer.render();
         }
 
         if (ChronoMod && chronoCanvas) {
             const initialTheme = document.documentElement.dataset.theme === 'light' ? 'light' : 'dark';
-            chronoRecorder = new ChronoMod.ChronoRecorder({ maxSamples: 2048 });
-            chronoViewer = new ChronoMod.ChronoViewer(chronoCanvas, chronoRecorder, { theme: initialTheme });
+            chronoRecorder = new ChronoMod.ChronoRecorder({ maxTransitions: 2048, title: 'Logic IC Lab Chronogram' });
+            chronoViewer = new ChronoMod.ChronoViewer(chronoCanvas, chronoRecorder, { theme: initialTheme, autoFollow: true });
             if (typeof chronoViewer.attachInteractions === 'function') {
                 chronoViewer.attachInteractions();
             }
@@ -8770,7 +8811,8 @@
                 if (!chronoDrawer.hidden) {
                     chronoRecording = true;
                     syncChronoRecBtn();
-                    recordChronoSample();
+                    recordChronoSample(true);
+                    chronoViewer.render();
                 }
             });
             $('icChronoCloseBtn')?.addEventListener('click', () => {
@@ -8779,13 +8821,20 @@
             $('icChronoRecordBtn')?.addEventListener('click', () => {
                 chronoRecording = !chronoRecording;
                 syncChronoRecBtn();
-                if (chronoRecording) recordChronoSample();
+                if (chronoRecording) recordChronoSample(true);
             });
             $('icChronoClearBtn')?.addEventListener('click', () => {
                 chronoRecorder.clear();
+                chronoLastSigKey = '';
                 chronoTick = 0;
+                chronoViewer.cursorTime = null;
+                chronoViewer.refCursorTime = null;
+                chronoViewer.autoFollow = true;
+                recordChronoSample(true);
                 chronoViewer.render();
             });
+            $('icChronoFitBtn')?.addEventListener('click', () => chronoViewer.fitAll());
+            $('icChronoLiveBtn')?.addEventListener('click', () => chronoViewer.jumpToLive());
             $('icChronoZoomInBtn')?.addEventListener('click', () => chronoViewer.zoomIn());
             $('icChronoZoomOutBtn')?.addEventListener('click', () => chronoViewer.zoomOut());
             $('icChronoWaveDromBtn')?.addEventListener('click', () => {
@@ -8805,6 +8854,17 @@
                 a.download = `electricsim-chronogram-${Date.now()}.csv`;
                 a.click();
                 setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+            });
+            $('icChronoPngBtn')?.addEventListener('click', () => {
+                const url = chronoViewer.exportPngDataUrl();
+                if (!url) return;
+                const a = document.createElement('a');
+                a.href = url;
+                a.download = `electricsim-chronogram-${Date.now()}.png`;
+                a.click();
+            });
+            window.addEventListener('resize', () => {
+                if (chronoViewer && chronoDrawer && !chronoDrawer.hidden) chronoViewer.render();
             });
         }
 

@@ -677,6 +677,42 @@ button[aria-selected="true"] {
   font-weight: 600;
 }
 
+.ic-datasheet-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 8px 12px;
+  border-radius: 9px;
+  border: 1px solid rgba(56, 189, 248, 0.48);
+  background: rgba(56, 189, 248, 0.12);
+  color: #38bdf8;
+  font-size: 12.5px;
+  font-weight: 600;
+  text-decoration: none;
+  box-sizing: border-box;
+  transition: background 0.15s ease, border-color 0.15s ease;
+}
+
+.ic-datasheet-btn[hidden] {
+  display: none;
+}
+
+.ic-datasheet-btn:hover {
+  background: rgba(56, 189, 248, 0.22);
+  border-color: rgba(56, 189, 248, 0.78);
+}
+
+html[data-theme="light"] .ic-datasheet-btn {
+  background: rgba(2, 132, 199, 0.10);
+  border-color: rgba(2, 132, 199, 0.42);
+  color: #0369a1;
+}
+
+html[data-theme="light"] .ic-datasheet-btn:hover {
+  background: rgba(2, 132, 199, 0.18);
+}
+
 .logic-inspector-actions {
   display: flex;
   gap: 7px;

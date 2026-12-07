@@ -45,55 +45,12 @@
       border-radius: 6px;
       display: block;
     }
-    .ic-vector-modal {
-      position: fixed;
-      right: 18px;
-      bottom: 48px;
-      width: min(520px, calc(100vw - 36px));
-      max-height: 70vh;
-      overflow: auto;
-      z-index: 40;
-      padding: 12px 14px;
-      border-radius: 12px;
-      border: 1px solid rgba(148, 163, 184, 0.3);
-      background: rgba(15, 23, 42, 0.96);
-      box-shadow: 0 18px 40px rgba(0, 0, 0, 0.45);
-      display: flex;
-      flex-direction: column;
-      gap: 8px;
-    }
-    .ic-vector-modal[hidden] { display: none; }
-    #icVectorText {
-      width: 100%;
-      min-height: 120px;
-      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-      font-size: 12px;
-      padding: 8px;
-      border-radius: 6px;
-      border: 1px solid rgba(148, 163, 184, 0.3);
-      background: rgba(2, 6, 23, 0.75);
-      color: #e2e8f0;
-      resize: vertical;
-    }
-    .ic-vec-summary { font-size: 12.5px; font-weight: 700; margin-bottom: 4px; }
-    .ic-vec-summary.pass { color: #37e0a1; }
-    .ic-vec-summary.fail { color: #ff5a52; }
-    .ic-vec-err { color: #ff5a52; font-size: 12px; }
-    .ic-vec-table { width: 100%; border-collapse: collapse; font-size: 11.5px; }
-    .ic-vec-table th, .ic-vec-table td { padding: 3px 6px; border-bottom: 1px solid rgba(148,163,184,0.16); text-align: left; }
-    .ic-vec-table tr.pass td:nth-child(2) { color: #37e0a1; font-weight: 600; }
-    .ic-vec-table tr.fail td:nth-child(2) { color: #ff5a52; font-weight: 600; }
-    html[data-theme="light"] .ic-chrono-drawer,
-    html[data-theme="light"] .ic-vector-modal {
+    html[data-theme="light"] .ic-chrono-drawer {
       background: rgba(248, 250, 252, 0.96);
       color: #0f172a;
     }
     html[data-theme="light"] .ic-chrono-actions button {
       background: #e2e8f0;
-      color: #0f172a;
-    }
-    html[data-theme="light"] #icVectorText {
-      background: #ffffff;
       color: #0f172a;
     }
   </style>
@@ -150,7 +107,6 @@
             <option value="4">4 Hz</option>
           </select>
           <button id="icChronoToggleBtn" type="button" title="Toggle Live Chronogram Timing Analyzer Drawer">📈 Chronogram</button>
-          <button id="icVectorToggleBtn" type="button" title="Open Test Vector Table Runner">🧪 Test Vectors</button>
         </div>
 
         <p id="icToolHint" role="status" aria-live="polite">Proteus-style digital IC bench: place 74xx DIP ICs, LOGICSTATE tiles, Pulsers, Hex Keypads, and 8-Bit LED Bars.</p>
@@ -370,6 +326,8 @@
 
           <div id="icInspectorMeta" class="ic-inspector-meta"></div>
 
+          <a id="icDatasheetLink" class="logic-toggle-val-btn ic-datasheet-btn" href="#" target="_blank" rel="noopener noreferrer" hidden>📄 Open Datasheet ↗</a>
+
           <div id="icLampColorWrap" class="logic-inspector-grid" hidden>
             <label for="icLampColorSelect">Lamp Color</label>
             <select id="icLampColorSelect">
@@ -432,28 +390,17 @@
         <div class="ic-chrono-actions">
           <button id="icChronoRecordBtn" type="button" aria-pressed="false">● Record</button>
           <button id="icChronoClearBtn" type="button">Clear</button>
+          <button id="icChronoFitBtn" type="button" title="Fit entire waveform to view">Fit</button>
+          <button id="icChronoLiveBtn" type="button" title="Follow latest live edges">Live</button>
           <button id="icChronoZoomInBtn" type="button">Zoom +</button>
           <button id="icChronoZoomOutBtn" type="button">Zoom −</button>
           <button id="icChronoWaveDromBtn" type="button">WaveDrom JSON</button>
-          <button id="icChronoCsvBtn" type="button">Export CSV</button>
+          <button id="icChronoCsvBtn" type="button">CSV</button>
+          <button id="icChronoPngBtn" type="button">PNG</button>
           <button id="icChronoCloseBtn" type="button">✕</button>
         </div>
       </div>
-      <canvas id="icChronoCanvas" width="900" height="210"></canvas>
-    </section>
-
-    <!-- Test Vector Runner Modal -->
-    <section id="icVectorModal" class="ic-vector-modal glass-panel-small" hidden aria-label="Test Vector Table Runner">
-      <div class="ic-chrono-head">
-        <strong>🧪 Logisim Test Vector Runner</strong>
-        <div class="ic-chrono-actions">
-          <button id="icVectorGenTemplateBtn" type="button">Template</button>
-          <button id="icVectorRunBtn" type="button">▶ Run Vectors</button>
-          <button id="icVectorCloseBtn" type="button">✕</button>
-        </div>
-      </div>
-      <textarea id="icVectorText" spellcheck="false" placeholder="A B F&#10;0 0 0&#10;0 1 1&#10;1 0 1&#10;1 1 0"></textarea>
-      <div id="icVectorResults"></div>
+      <canvas id="icChronoCanvas" width="900" height="210" title="Click: cursor · Shift+Click: Δt marker · Wheel: scroll · Ctrl+Wheel: zoom · Right-drag: pan"></canvas>
     </section>
 
     <!-- Bottom IC Bench Footer -->
@@ -472,11 +419,11 @@
 
   <script src="../js/logic-value.js?v=1"></script>
   <script src="../js/logic-propagator.js?v=1"></script>
-  <script src="../js/logic-chrono.js?v=1"></script>
-  <script src="../js/logic-testvector.js?v=1"></script>
+  <script src="../js/logic-chrono.js?v=2"></script>
   <script src="../js/schematic-io.js?v=3"></script>
+  <script src="../js/ic-datasheets.js?v=1"></script>
   <script src="../js/logic-ic-74xx-pack.js?v=6"></script>
-  <script src="../js/logic-ic-classic.js?v=21"></script>
+  <script src="../js/logic-ic-classic.js?v=22"></script>
   <script src="../js/shared-bg.js"></script>
 </body>
 </html>

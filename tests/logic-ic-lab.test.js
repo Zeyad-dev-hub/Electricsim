@@ -2896,6 +2896,32 @@ check('6.22: NE555 real RC timing engine across Logic IC Lab (Astable, Fast 100n
     }
 });
 
+check('4.19: Verified Open Datasheet registry for all 113+ ICs in Logic IC & Electronics labs + Vectors UI removed', () => {
+    const fs = require('fs');
+    const path = require('path');
+    const DS = require('../js/ic-datasheets.js');
+    const allIds = Object.keys(ClassicLab.IC_CATALOG);
+    assert.ok(allIds.length >= 113, `Expected >= 113 ICs in Logic IC Lab, got ${allIds.length}`);
+    for (const id of allIds) {
+        const spec = ClassicLab.IC_CATALOG[id];
+        const info = DS.getDatasheetInfo(id, spec);
+        assert.ok(info && /^https:\/\//.test(info.url), `IC ${id} must resolve to a valid https datasheet URL`);
+        assert.ok(info.part && info.source, `IC ${id} datasheet info must include part & source`);
+    }
+    for (const extra of ['ic555', 'opamp', 'l293d', 'reg7805', 'reg33', 'optocoupler', 'tmp36']) {
+        const info = DS.getDatasheetInfo(extra, null);
+        assert.ok(info && /^https:\/\//.test(info.url), `Electronics Lab IC ${extra} must resolve to a valid https datasheet URL`);
+    }
+
+    const logicIcHtml = fs.readFileSync(path.join(__dirname, '..', 'pages', 'logic-ic.html'), 'utf8');
+    const electronicsHtml = fs.readFileSync(path.join(__dirname, '..', 'pages', 'electronics.html'), 'utf8');
+    const logicHtml = fs.readFileSync(path.join(__dirname, '..', 'pages', 'logic.html'), 'utf8');
+    assert.ok(logicIcHtml.includes('id="icDatasheetLink"') && logicIcHtml.includes('ic-datasheets.js'), 'Logic IC Lab wires Open Datasheet link');
+    assert.ok(electronicsHtml.includes('id="icDatasheetLink"') && electronicsHtml.includes('ic-datasheets.js'), 'Electronics Lab wires Open Datasheet link');
+    assert.equal(logicHtml.includes('id="testVectorBtn"'), false, 'Vectors button removed from Logic Gate Lab');
+    assert.equal(logicIcHtml.includes('id="icVectorToggleBtn"'), false, 'Vectors button removed from Logic IC Lab');
+});
+
 console.log(`\n=================================================================`);
 console.log(`   ALL ${checks} SCANS & TESTS COMPLETED WITH 100% SUCCESS!   `);
 console.log(`=================================================================`);
