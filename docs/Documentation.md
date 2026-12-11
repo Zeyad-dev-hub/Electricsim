@@ -14,7 +14,7 @@ This document provides a three-dimensional view of the entire codebase and platf
 ```text
 Electricsim/ (Workspace Root)
 │
-├── index.html                               # Central research hub (Simulations [5] & Virtual Labs [4] sections, compact colored cards)
+├── index.html                               # Central research hub (Simulations [5] & Virtual Labs [5] sections, compact colored cards)
 ├── README.md                                # Quick-start overview & directory structure map
 │
 ├── pages/ (Standalone Simulation & Virtual Lab HTML Pages)
@@ -24,9 +24,10 @@ Electricsim/ (Workspace Root)
 │   ├── conductivity.html                    # Lab 4: Conductivity & Resistivity Explorer lattice & multimeter HUD
 │   ├── semiconductor.html                   # Lab 5: Semiconductor Physics Simulation crystal, closeup & band diagrams
 │   ├── capacitor-networks.html              # Virtual Lab 1: Capacitor Networks (`data-cap-mode="network"`)
-│   ├── logic.html                           # Virtual Lab 2: Logic Lab (gates, MSI blocks, Boolean bar, K-map & synthesis)
-│   ├── electronics.html                     # Virtual Lab 3: Electronics Lab (74xx DIP IC bench & X-Ray internals)
-│   └── dc-circuit.html                      # Virtual Lab 4: Circuits Lab (DC/AC workspace & dual-channel oscilloscope)
+│   ├── logic.html                           # Virtual Lab 2: Logic Lab (gates, MSI circuits, Switch, clocks/FFs/4-bit seq, K-map, QMC, Chronogram)
+│   ├── logic-ic.html                        # Virtual Lab 3: Logic IC Lab (113 DIP ICs, X-Ray, Open Datasheet, real RC NE555, Chronogram)
+│   ├── electronics.html                     # Virtual Lab 4: 2D Electronics Lab (breadboards, hybrid MNA, 112x 74xx/4017 + analog/driver ICs, Open Datasheet)
+│   └── dc-circuit.html                      # Virtual Lab 5: Circuits Lab (DC/AC workspace & dual-channel oscilloscope)
 │
 ├── css/ (Stylesheets & Unified Research Design System)
 │   ├── research-theme.css                   # Unified dark research design system (colors, glass panels, colored gradient card titles)
@@ -56,35 +57,56 @@ Electricsim/ (Workspace Root)
 │   ├── dc-circuit-renderer.js               # Path2D schematic rendering, IEEE/IEC glyphs, current markers & optical/thermal glow
 │   ├── dc-circuit-presets.js                # Built-in educational circuits (rectifiers, ripple filter, Zeners, RLC ringing, transformers)
 │   ├── dc-circuit.js                        # Controller, dual-channel oscilloscope engine, pointer/touch gestures & 1 µA auto calibration
-│   ├── logic-model.js                       # Logic Lab schema v1 (up to 12 inputs A–P, 8 outputs F–V, gates, MSI blocks, SR/D latches)
-│   ├── logic-evaluator.js                   # Kahn topological sort, cycle detection, adaptive evaluator & latch relaxation
-│   ├── logic-expression.js                  # Gate-to-AST builder, bidirectional gate hover spans & 4 notation printers
-│   ├── logic-simplify.js                    # Exact SOP/POS minimizer and Gray-code K-map builder
-│   ├── logic-synthesis.js                   # Deterministic synthesizer (Minimal SOP/POS, Universal NAND-only & NOR-only)
+│   ├── logic-value.js                       # 5-state bitvector algebra (0, 1, Z, E, NIL), contention & radix formatters
+│   ├── logic-propagator.js                  # Event-driven min-heap propagator, oscillation detector & Tarjan SCC critical path
+│   ├── logic-chrono.js                      # HiDPI Chronogram recorder & interactive viewer (auto-follow, Δt cursor, Fit/Live, WaveDrom/CSV/PNG)
+│   ├── logic-hex.js                         # Logisim v2.0/v3.0 hex memory image parser & serializer
+│   ├── logic-testvector.js                  # Headless Logisim test-vector verification runner
+│   ├── logic-model.js                       # Logic Lab schema (8 inputs A–H, 8 outputs Y0–Y7, Switch, gates, MSI, sequential, Advanced Stuff)
+│   ├── logic-evaluator.js                   # Hybrid 5-state / bitwise / event-driven evaluator & net resolver
+│   ├── logic-expression.js                  # Gate-to-AST builder, Boolean expression parser & 4 notation printers
+│   ├── logic-simplify.js                    # Exact Quine-McCluskey + Petrick minimizer (1–6 vars + don't-cares) & Gray-code K-map builder
+│   ├── logic-synthesis.js                   # Deterministic synthesizer (Minimal SOP/POS, multi-level, 2-input & Universal NAND/NOR)
 │   ├── logic-editor.js                      # 24px grid snapping, pin hit-testing & obstacle-aware orthogonal wire router
-│   ├── logic-renderer.js                    # Canvas 2D renderer with IEEE distinctive-shape gates, MSI blocks & glow wires
-│   ├── logic-presets.js                     # Curated gate & combinational presets (including 2-bit Ripple Adder)
-│   ├── logic.js                             # Main controller syncing canvas gestures, formula bar, truth table & K-map
-│   └── logic-ic-lab.js                      # Electronics Lab 74xx DIP IC breadboard engine (17 ICs, ground-return solver, X-Ray & 9 presets)
+│   ├── logic-renderer.js                    # Canvas 2D renderer with IEEE gates, MSI trapezoids, Switch & B&W schematic export
+│   ├── logic-presets.js                     # Curated combinational, MSI & sequential presets
+│   ├── logic.js                             # Logic Lab UI controller (Formula Bar, K-map, Chronogram, Ctrl+K OmniSearch)
+│   ├── schematic-io.js                      # Shared JSON & PNG iTXt save/load/drag-and-drop engine
+│   ├── ic-datasheets.js                     # Verified 120-IC official datasheet URL registry (TI, ST, Sharp, Analog Devices, AllDatasheet)
+│   ├── logic-ic-74xx-pack.js                # Extended 74xx TTL/CMOS IC pack (DIP-14/16/20/24 specs & evaluators)
+│   ├── logic-ic-classic.js                  # Classic Logic IC Lab (113 ICs, real RC NE555, datasheet X-Ray, Open Datasheet & Chronogram)
+│   ├── electronics-solver.js                # Hybrid analog + digital MNA solver, Backward-Euler RC/RL & overload/corruption physics
+│   ├── electronics-components.js            # Realistic 2D hardware renderer (breadboards, power packs, LEDs, motors, DIP ICs w/ MSI X-Ray)
+│   ├── hardware-renderer.js                 # Realistic 2.5D part renderers (NE555, LM741, L293D, relays, sensors, servo, scope)
+│   ├── electronics-export.js                # 3-mode Electronics Lab exporter (JSON, 2D Bench PNG, textbook IEEE B&W Schematic PNG)
+│   └── logic-ic-lab.js                      # 2D Electronics Lab controller (112x 74xx/4017 + analog/power ICs, breadboard snap & Open Datasheet)
 │
 ├── docs/ (Platform Documentation, Guides & Plans)
 │   ├── Documentation.md                     # Central architectural specification and comprehensive platform reference
-│   ├── FEATURES_GUIDE.md                    # Concise user-facing feature catalog covering all 9 simulations & virtual labs
-│   └── plans/                               # Historical engineering implementation plans & design reviews
+│   ├── FEATURES_GUIDE.md                    # Concise user-facing feature catalog covering all 10 simulations & virtual labs
+│   └── plans/                               # Engineering comparison, upgrade & implementation plans
 │       ├── DC_CIRCUIT_LAB_IMPLEMENTATION_PLAN.md
 │       ├── DC_CIRCUIT_LAB_REVIEW.md
+│       ├── LOGIC_SIMULATION_LOGISIM_COMPARISON.md
+│       ├── LOGIC_SIMULATION_UPGRADE_PLAN.md
 │       ├── SEMICONDUCTOR_LAB_PLAN.md
 │       └── SEMICONDUCTOR_RESTRUCTURE_PLAN.md
 │
 └── tests/ (Supplementary Verification Scripts)
-    ├── hub-search.test.js                   # Verifies hub search filtering, 9 simulation/lab cards, 2 sections, and ARIA attributes
+    ├── hub-search.test.js                   # Verifies hub search filtering, cards, sections & ARIA attributes
     ├── semiconductor-model.test.js          # Verifies carrier equilibrium, mass-action law, and doping calculations
     ├── dc-circuit.test.js                   # Verifies KVL/KCL, series/parallel reductions, and RC curves
     ├── dc-circuit.math.test.js              # Verifies MNA matrix solver accuracy across 360 circuit meshes
     ├── dc-circuit.improvements.test.js      # Verifies undo/redo state preservation and wire current calculations
     ├── dc-circuit.interaction.test.js       # Verifies component placement previews and drag interactions
     ├── dc-circuit.browser.test.js           # Verifies interactive circuit editing and mobile responsiveness
-    └── logic-ic-lab.test.js                 # 5 systematic verification scans (22 checks) for Electronics Lab 74xx physics, MSI blocks, latches, routing & UI
+    ├── schematic-io.test.js                 # Verifies JSON & PNG iTXt round-trip save/load and cross-lab drop protection
+    ├── electronics-lab-2d.test.js           # Verifies 34 2D Electronics Lab physics, breadboard snap, RC/RL, NE555 & 74xx checks
+    ├── logic-ic-lab.test.js                 # Verifies Logic IC Lab 113-IC physics, MSI, routing, NE555 & 120-IC datasheet registry
+    ├── logic-engine-upgrade.test.js         # Verifies 5-state LogicValue, event-driven Propagator, Switch, DEMUX2/8 & MSI blocks
+    ├── logic-analysis-tools.test.js         # Verifies 4-notation parser, 1–6 var QMC/Petrick, K-map, HexMemory & Chronogram
+    ├── ttl-parity-upgrade.test.js           # Verifies Logisim-evolution TTL parity across 74xx counters, latches & shift registers
+    └── harsh-stress-5rounds.test.js         # 5-round deep-cascade & edge-case stress suite across all 3 digital/electronics labs
 ```
 
 ---
@@ -102,15 +124,18 @@ This section details the inner architecture, computational algorithms, data stru
                  +-------------------------------+-------------------------------+
                  |                                                               |
                  v                                                               v
-   [ SIMULATIONS (5 Interactive Explorers) ]                       [ VIRTUAL LABS (4 Workbenches) ]
+   [ SIMULATIONS (5 Interactive Explorers) ]                       [ VIRTUAL LABS (5 Workbenches) ]
    +----------------------------------------+                      +----------------------------------------+
    | 1. Electrostatics (- RK4 / MarchSq/BEM)|                      | 6. Capacitor Networks (- Series/Parallel|
    | 2. Conductivity (- Drude / Phonon Hash)|                      |       Reduction & Transient RC Solver) |
-   | 3. Gauss's Law (- 3D Proj / Analyt. E) |                      | 7. Logic Lab (- Gate / MSI / Latch/Eval)|
-   | 4. Capacitor Physics (- Dielectric/Geom)|                      | 8. Electronics Lab (- 17x 74xx DIP ICs  |
-   | 5. Semiconductor (- Mass Action / Bond)|                      |       & Breadboard Pin Routing)          |
-   +----------------------------------------+                      | 9. Circuits Lab (- MNA LU / Euler /     |
-                                                                   |       Dual-Ch Oscilloscope & Analysis) |
+   | 3. Gauss's Law (- 3D Proj / Analyt. E) |                      | 7. Logic Lab (- 4-State / MSI / K-Map  |
+   | 4. Capacitor Physics (- Dielectric/Geom)|                     |       / QMC / HiDPI Live Chronogram)   |
+   | 5. Semiconductor (- Mass Action / Bond)|                      | 8. Logic IC Lab (- 113 DIP ICs / X-Ray |
+   +----------------------------------------+                      |       / Datasheets / Real RC NE555)    |
+                                                                   | 9. Electronics Lab (- Hybrid MNA /   |
+                                                                   |       112+7 ICs / Breadboard / Scope)|
+                                                                   | 10. Circuits Lab (- MNA LU / Euler / |
+                                                                   |       Dual-Ch Oscilloscope & Analysis)|
                                                                    +----------------------------------------+
 ```
 
@@ -230,35 +255,22 @@ Materials with negative temperature coefficients (e.g., Carbon $\alpha = -0.0005
 
 ### Lab 5: Semiconductor Physics Simulation (`semiconductor.html`, `semiconductor-model.js`, `semiconductor.js`)
 
-#### 1. Bulk Equilibrium Physics & Mass Action Law
-The headless physics engine (`semiconductor-model.js`) evaluates equilibrium carrier statistics in silicon ($E_g = 1.12\text{ eV}$):
-- **Intrinsic Carrier Concentration**:
-  $$n_i(T) = 1.5 \times 10^{10} \left(\frac{T}{300}\right)^{1.5} \exp\left[\frac{E_g}{2 k_B}\left(\frac{1}{300} - \frac{1}{T}\right)\right] \text{ cm}^{-3}$$
-- **Impurity Ionization & Freeze-Out**:
-  $$f_{\text{ion}}(T) = \frac{1}{1 + \exp\left(\frac{85 - T}{16}\right)}, \quad N_d^+ = N_d \cdot f_{\text{ion}}(T), \quad N_a^- = N_a \cdot f_{\text{ion}}(T)$$
-- **Mass Action Equilibrium Solution**:
-  $$\Delta = N_d^+ - N_a^-, \quad n = \frac{|\Delta| + \sqrt{\Delta^2 + 4 n_i^2}}{2} \quad (\text{for } \Delta \ge 0), \quad p = \frac{n_i^2}{n}$$
-- **Mobility & Conductivity**:
-  $$\mu_n = \frac{1350 \cdot (300 / T)^{1.35}}{1 + \left(\frac{N_d + N_a}{8 \times 10^{17}}\right)^{0.42}}, \quad \sigma = e (n \mu_n + p \mu_p), \quad J = \sigma E$$
-- **Fermi Level Offset**:
-  $$E_F - E_i = k_B T \ln\left(\frac{n}{n_i}\right)$$
+#### 1. Pure Multi-Device Physics Engine (`semiconductor-model.js`)
+The zero-DOM physics module powers three full semiconductor device models (plus retains the legacy `Crystal` model for unit-test compatibility):
+- **Multi-Material Bulk Transport (`solve`)**: Models **Silicon** ($E_g = 1.12\,\text{eV}$), **Germanium** ($E_g = 0.67\,\text{eV}$), and **Gallium Arsenide** ($E_g = 1.42\,\text{eV}$) using mass-action equilibrium ($n \cdot p = n_i^2$), smooth dopant freeze-out, temperature- and impurity-limited mobilities ($\mu_n, \mu_p$), conductivity $\sigma = q(n\mu_n + p\mu_p)$, Fermi shift $E_F - E_i$, and drift velocities.
+- **PN Junction Diode Solver (`solveDiode`, `sampleDiodeIV`)**:
+  - Built-in potential $V_{bi} = V_T \ln(N_A N_D / n_i^2)$ and material-scaled saturation current $I_S(T, N_A, N_D)$.
+  - Self-consistent Shockley + series resistance $R_s$ + smooth Zener/avalanche reverse breakdown ($-V_{BR}$) solved via strictly monotonic bisection ($V_a = V_j + I_D R_s$).
+  - Exact abrupt depletion-layer geometry: $W = \sqrt{\frac{2\varepsilon_s}{q}(\frac{1}{N_A}+\frac{1}{N_D})(V_{bi}-V_j)}$, asymmetric penetrations $x_p = W \frac{N_D}{N_A+N_D}$ and $x_n = W \frac{N_A}{N_A+N_D}$ satisfying $N_A x_p = N_D x_n$, peak field $E_{\max} = 2(V_{bi}-V_j)/W$, and junction capacitance $C_j = \varepsilon_s A / W$.
+- **Bipolar Junction Transistor Solver (`solveBJT`, `sampleBJTOutputCurves`)**:
+  - Supports **NPN** (default primary) and **PNP** polarities.
+  - Geometry- and doping-coupled forward gain $\beta_F(W_B, N_E/N_B)$, common-base gain $\alpha_F = \beta_F/(\beta_F+1)$, and low reverse gain $\beta_R$.
+  - Coupled Ebers–Moll nonlinear equations with Early voltage $V_A$ and terminal resistances ($R_b, R_c, R_e$) solved via damped 2D Newton–Raphson, guaranteeing exact KCL ($I_E = I_B + I_C$) across **Cutoff**, **Forward-Active**, **Saturation**, and **Reverse-Active** regimes.
+  - Dual dynamic depletion widths ($W_{EB}$, $W_{BC}$) and Early-effect neutral base width modulation $W_{B,\text{eff}}$.
 
-#### 2. Discrete 2D Crystal Lattice State Machine
-The crystal represents a 4×7 matrix of silicon atoms. Every bond between neighboring atoms contains two discrete electron orbital slots:
-- **Thermal Generation**: When thermal energy activates a bond electron, the electron transitions to the mobile `free` array, leaving behind a vacant orbital slot (`vacancy`) with net local charge $+e$.
-- **Acceptor Capture**: Boron atoms (Group III) possess only 3 valence electrons, creating a neutral deficient state that captures an electron from an adjacent Si-Si bond, creating a fixed negative ion $B^-$ and a mobile valence vacancy (hole).
-- **Donor Ionization**: Phosphorus atoms (Group V) introduce an extra fifth electron weakly bound ($E_d \approx 0.045\text{ eV}$), which readily ionizes into the conduction band without creating a valence vacancy.
-- **Valence-Band Electron Hopping**: Holes do not move as independent physical entities. When a hole moves, an electron from an adjacent occupied bond hops into the vacancy. The source bond becomes the new vacancy.
-- **Recombination**: A free conduction electron encounters a vacancy, relaxing back into the covalent bond and eliminating both mobile carriers.
-
-#### 3. Multi-Canvas Synchronized Presentation
-The controller coordinates three concurrent Canvas viewports:
-1. `crystalCanvas`: Main lattice rendering showing atomic cores, covalent bond bars, electron wave clouds, free carrier drift, and external contact injection.
-2. `transferCanvas`: Magnified, slow-motion diagnostic viewport capturing individual transfer steps:
-   - State 1: Occupied source bond A and target vacancy B.
-   - State 2: Electron transit along a curved path avoiding atomic nuclei.
-   - State 3: Target vacancy filled, source bond A becoming the newly registered vacancy.
-3. `energyCanvas`: Band diagram showing energy levels ($E_c, E_v, E_F, E_d, E_a$) with marker dots representing electron energy states.
+#### 2. High-Speed 60 FPS Conductivity-Style Rendering & Dual Scientific Plots (`semiconductor.js`)
+- Pre-cached offscreen radial-gradient sprites for glowing cyan electrons (`e⁻`), amber hollow-ring holes (`h⁺`), vibrating crystal atoms, and fixed `P⁺`/`B⁻` ions eliminate per-frame gradient allocations for smooth 60 FPS continuous streams with quadratic-Bezier motion trails and thermal heat glow.
+- Synchronized three-canvas layout: main device cross-section (`#simCanvas`) plus two mode-specific live plots (`#plotCanvasA`, `#plotCanvasB`): Bulk Energy Bands & Log Carrier Concentrations; Diode Spatial Band Bending & Live I–V Curve; BJT 5-Curve $I_C$–$V_{CE}$ Output Characteristics & E–B–C Energy Band Profile.
 
 ---
 
@@ -324,65 +336,63 @@ Dynamic components (capacitors and transformers) are discretized across time ste
 
 ---
 
-### Virtual Lab 7: Logic Lab (`logic.html`, `logic-model.js` – `logic.js`)
+### Virtual Lab 7: Logic Lab (`logic.html`, `logic-value.js` – `logic.js`)
 
-**Logic Lab** is a standalone digital gate, combinational MSI, and sequential latch simulator (`data-logic-mode="gates"`) running in a zero-scroll (`100dvh`) desktop shell (and responsive mobile layout at `<= 980px` with a swipeable 2-row horizontal component strip).
+**Logic Lab** is a standalone schematic digital logic simulator (`data-logic-mode="gates"`) combining a clean 1-bit educational interface with a Logisim-evolution–grade 5-state discrete-event simulation core, exact 1–6 variable Quine-McCluskey + Petrick minimization, and an interactive HiDPI Chronogram.
 
 ```
 +---------------------------------------------------------------------------------------+
 |                          Logic Lab Architecture (Standalone)                          |
 +---------------------------------------------------------------------------------------+
-| logic.js            UI, Formula Bar, K-Map, & Interactive Truth Table                 |
+| logic.js            UI, Formula Bar, K-Map, OmniSearch & HiDPI Chronogram Drawer      |
+| logic-chrono.js     RLE ChronoRecorder (history-preserving) & Interactive Viewer (Δt) |
 | logic-editor.js     Grid Workspace, Undo/Redo, Selection & 90° Wire Router            |
-| logic-renderer.js   IEEE Gates, MSI Blocks, Sequential Latches & Live Wire Glow       |
-| logic-synthesis.js  Deterministic SOP / POS / Universal NAND / Universal NOR          |
-| logic-simplify.js   81-Cube Exact Boolean Minimizer (<= 4 variables)                  |
-| logic-expression.js AST Builder & 4 Notations (Eng, Overbar, Symbolic, Code)          |
-| logic-evaluator.js  16-Bit Bitwise Engine + Extended Multi-Input / MSI / Latch Eval   |
-| logic-model.js      Schema v1, History Stack, 12 Inputs (A-P) & 8 Outputs (F-V)       |
+| logic-renderer.js   IEEE Gates, MSI Trapezoids, Switch, B&W Export & Live Wire Glow   |
+| logic-synthesis.js  Minimal SOP / POS / Multi-Level / 2-Input / Universal NAND & NOR  |
+| logic-simplify.js   Exact 1–6 Var Quine-McCluskey + Petrick & Gray-Code K-Map Builder |
+| logic-expression.js AST Builder, Interactive Expression Parser & 4 Notation Printers  |
+| logic-evaluator.js  5-State Bitwise + Event-Driven Propagator + NetResolver           |
+| logic-propagator.js Min-Heap Discrete-Event Queue, Oscillation Detector & Tarjan SCC  |
+| logic-value.js      5-State Bitvector Algebra (0, 1, Z, E, NIL) & Contention Rules    |
+| logic-model.js      Schema v1, 8 Inputs (A–H), 8 Outputs (Y0–Y7), Switch, MSI & Seq   |
 +---------------------------------------------------------------------------------------+
 ```
 
-#### 1. Hybrid Truth-Mask & Extended Evaluators (`logic-evaluator.js`)
-- **16-Bit Bitwise Fast Path ($\le 4$ inputs `A, B, C, D`)**: Every signal's full 16-row truth table fits inside an unsigned 16-bit integer (`0xFF00`, `0xF0F0`, `0xCCCC`, `0xAAAA`), evaluated via Kahn topological sort and $O(1)$ bitwise instructions (`&`, `|`, `^`, `(~x) & 0xFFFF`).
-- **Expanded I/O & MSI / Latch Support**: Supports up to **12 inputs (`A–P`)** and **8 outputs (`F–V`)**, combinational MSI functional blocks (`HA`, `FA`, `MUX2`, `MUX4`, `ENC42`, `DEC24`, `COMP2`), and sequential latches (`SR_LATCH`, `D_LATCH`) with stateful hold behavior. Any non-sequential feedback loop remaining with `inDegree > 0` after topological exhaustion is safely flagged `loop: true` without hanging.
+#### 1. 5-State Algebra, Event-Driven Propagator & Hybrid Evaluator (`logic-value.js`, `logic-propagator.js`, `logic-evaluator.js`)
+- **5-State Signal Algebra (`LogicValue`)**: Models `0`, `1`, `Z` (floating/high-impedance), `E` (error/contention), and `NIL` with normalization priority (`E > Z > 0/1`), dominant-input gate resolution (`0 & Z = 0`, `1 | Z = 1`), and multi-driver wire contention detection.
+- **Event-Driven Min-Heap Propagator**: Schedules gate evaluations ordered by `(time, serial)` with unit-delay floors, optional random delay jitter (`simRandomShift`) to break symmetric races, and Logisim-style oscillation detection (`simLimit`, flagging unstable feedback loops cleanly with `oscPoints`).
+- **Clean 1-Bit Schematic I/O & Standalone `Switch`**: UI limits inputs to **8 (`A–H`)** and outputs to **8 (`Y0–Y7`)**; standalone **Switch** nodes live in `doc.consts` (`isSwitch: true`), render as widened letterless `0/1` toggle boxes labeled `Switch`, toggle on single click, and are strictly excluded from Truth Tables, K-Maps, and input caps.
+- **MSI Circuits & Sequential Blocks**: Every MSI block in the palette (`HA`, `FA`, `MUX2`/`MUX4`/`MUX8`, `DEMUX2`/`DEMUX4`/`DEMUX8`, `DEC24`/`DEC38`, `ENC42`/`PRI_ENC83`, `COMP2`, `BIN2BCD`, `BCD2SEG`) uses clean individual 1-bit pins; sequential blocks cover `CLOCK`, `TIMER555`, `SR_LATCH`, `D_LATCH`, `SR_FF`, `D_FF`, `JK_FF`, `T_FF`, `REG4`, `SREG4`, `SISO4`, `PISO4`, `USR4`, `CNT4`, `BCD_CNT`, `RING4`, and `JOHN4`, while advanced arithmetic/memory/PLA/tri-state blocks live in the collapsed **Advanced Stuff** section.
 
-#### 2. Expression AST & Bidirectional Gate Highlighting (`logic-expression.js`)
-- Walks backward from active output terminals (`F–V`) to construct an operator-precedence AST (`NOT` > `AND`/`NAND` > `XOR`/`XNOR` > `OR`/`NOR`).
-- Renders `<span class="logic-expr-gate" data-node-id="...">` wrappers so hovering any sub-expression in the Formula Bar illuminates the corresponding gate and its output wires on `#logicCanvas`.
-- Supports 4 live notation printers: **Engineering** (`A·B + A'`), **Textbook Overbar** (`A·B + A̅`), **Symbolic** (`(A ∧ B) ∨ ¬A`), and **Code** (`(A && B) || !A`).
+#### 2. Expression Parser, 1–6 Variable QMC/Petrick Minimizer & Synthesis (`logic-expression.js`, `logic-simplify.js`, `logic-synthesis.js`)
+- **Bidirectional Equation Editor**: Parses all 4 notations (**Engineering**, **Textbook Overbar**, **Symbolic**, **Code**) with exact syntax diagnostics and bidirectional gate-hover highlighting.
+- **Exact Quine-McCluskey + Petrick's Method**: Minimizes 1–6 variable functions with interactive don't-care (`-`) truth-table editing, renders 1–6 variable Gray-code Karnaugh maps with SVG loop overlays, and exports CSV/LaTeX.
+- **Deterministic Synthesis**: Rebuilds circuits into **Minimal SOP**, **Minimal POS**, **Universal NAND-Only**, or **Universal NOR-Only** (including multi-level AST & balanced 2-input tree synthesis).
 
-#### 3. Isolated 81-Cube Exact Boolean Minimizer (`logic-simplify.js`)
-- **Complete Architectural Isolation**: Accepts only `{ vars, mask16 }` and returns plain data structures with zero DOM, canvas, or schematic coupling.
-- **Exact $3^k \le 81$ Cube Search**: Enumerates all $3^k$ product cubes over $k \le 4$ active variables, extracts Prime Implicants by subsumption, locks in Essential Prime Implicants, and solves cyclic charts via branch-and-bound minimizing `(termCount, literalCount)`. Evaluates De Morgan dual on `(~truth) & fullMask` for exact Minimal POS.
-
-#### 4. Deterministic 3-Column Universal Gate Synthesis (`logic-synthesis.js`)
-- Rewrites valid combinational schematics into **Minimal SOP**, **Minimal POS**, **Universal NAND-Only**, or **Universal NOR-Only** aligned across fixed grid columns (`Inputs → Shared Inverters → Term Gates → Output Combining Gate → Outputs`), balancing fan-in chunks (`fanIn <= 4`) and self-verifying `newMask16 === oldMask16` prior to `History` commit.
+#### 3. HiDPI Interactive Chronogram (`logic-chrono.js`)
+- **History-Preserving RLE Recorder**: Preserves transition history across signal list updates (`setSignals`), coalesces same-tick updates cleanly, guards against non-monotonic resets, and exports **WaveDrom JSON**, **CSV**, and **PNG**.
+- **Interactive HiDPI Viewer**: Renders crisp `devicePixelRatio` waveforms with live auto-follow, **Fit** / **Live** navigation, left-clipped edge continuity, vertical row scrolling with scrollbar thumb, **Shift+Click `Δt` dual-cursor measurement**, **Ctrl+Wheel** cursor-anchored zoom, and right/middle-drag horizontal panning.
 
 ---
 
-### Virtual Lab 8: Electronics Lab — 74xx DIP Breadboard (`electronics.html`, `logic-ic-lab.js`)
+### Virtual Lab 8: Logic IC Lab (`logic-ic.html`, `logic-ic-classic.js`, `logic-ic-74xx-pack.js`, `ic-datasheets.js`)
 
-**Electronics Lab** is a completely standalone 74xx-series breadboard workbench (`data-logic-mode="ic"`, decoupled from Logic Lab's gate palette) featuring authentic DIP ICs, closed-circuit power/ground physics, live pin telemetry, and responsive mobile swipe palettes.
+**Logic IC Lab** is a dedicated Proteus-style digital IC bench featuring **113 authentic DIP ICs** (`111` 74xx DIP-14/16/20/24 chips + `CD4017BE` + real RC `NE555P`).
 
-#### 1. Expanded 17-Chip 74xx DIP Catalog (`IC_CATALOG`)
-Integrated circuits are cataloged strictly by **74xx part numbers** using standard counterclockwise DIP-14 (bottom `1–7` with `7 = GND`, top `8–14` with `14 = +5V VCC`) and DIP-16 (bottom `1–8` with `8 = GND`, top `9–16` with `16 = +5V VCC`) pinouts:
-- **1-Input Hex Inverter**: `7404` (`1→2, 3→4, 5→6, 9→8, 11→10, 13→12`)
-- **2-Input Quad Gate ICs**: `7400` (NAND), `7402` (NOR, authentic reversed `2,3→1` pinout), `7408` (AND), `7432` (OR), `7486` (XOR), `74266` (XNOR)
-- **3-Input Triple Gate ICs**: `7410` (NAND), `7411` (AND), `7427` (NOR)
-- **Latches, Flip-Flops, MSI & Counters**: `7474` (Dual D Flip-Flop), `7475` (4-Bit Bistable Latch), `74279` (Quad $\overline{S}\overline{R}$ Latch), `74283` (4-Bit Binary Full Adder, DIP-16), `74157` (Quad 2-to-1 Multiplexer, DIP-16), `74148` (8-to-3 Priority Encoder, DIP-16), `7493` (4-Bit Binary Ripple Counter)
+- **Complete 113-IC Catalog (`IC_CATALOG` + `logic-ic-74xx-pack.js`)**: Authentic TTL/CMOS pinouts across basic gates (`7400–7438`, `7451–7464`, `7486`, `74132`, `74266`, `744075`, `747266`), open-collector wired-AND chips, tri-state bus transceivers/drivers (`74125`, `74126`, `74240–74245`, `74365`, `74541`, `74640`), latches & flip-flops (`7473–7476`, `74107–74112`, `74173–74175`, `74259`, `74273`, `74279`, `74373–74377`, `74670`), ripple & synchronous counters (`7490`, `7492`, `7493`, `74160–74163`, `74190–74193`, `74390`, `74393`, `744060`, `4017`), shift registers (`74164–74166`, `74194`, `74195`, `74299`, `74594`, `74595`, `744094`), adders/ALUs/encoders/decoders/muxes (`7442–7448`, `7483`, `7485`, `7487`, `74138–74158`, `74181`, `74182`, `74251`, `74257`, `74280`, `74283`, `74381`, `74688`), monostables (`74121`, `74123`), and real RC `NE555P`.
+- **Datasheet-Verified X-Ray Internals**: Renders internal gate diagrams or MSI core blocks with live signal micro-traces, authentic non-corner power pins (`7490`/`7492`/`7493` Pin 5 VCC / Pin 10 GND, `7473`/`7475`/`7476`/`7483`), and dimmed, **unconnected `NC` pins**.
+- **Verified Open Datasheet Links (`ic-datasheets.js`)**: Selecting any IC displays a `📄 Open Datasheet (<Part>) ↗` button mapped to verified official manufacturer PDFs (Texas Instruments, STMicroelectronics, Sharp, Analog Devices) or AllDatasheet archival scans for discontinued 1970s TTL chips.
+- **Proteus Instruments & Live Chronogram**: Includes `LOGICSTATE`, `Pulser`, `Hex 0–F Keypad`, `8-Bit LED Bar`, `7-Segment Display`, `3-LED Signal Tower`, `Piezo Buzzer`, `Resistors`, `Capacitors`, strict ground-return enforcement, B&W schematic PNG export, and the upgraded HiDPI **Chronogram** tracking clocks, `NE555` OUT, controls, buses, and outputs.
 
-#### 2. Strict Closed-Circuit & Ground Return Solver (`evaluateICBench`)
-- **9 Bench Components**: `Battery (+5V / −)`, `Switch`, `DIP-4 Switch Bank`, `1Hz Clock`, `220 Ω Resistor`, `LED Lamp`, `7-Segment Display`, `Logic Probe`, and `GND Terminal`.
-- **Passband Passive & Switch Bridging**: Closed switches and `220 Ω` series resistors bridge connected nets via a Union-Find disjoint-set compiler.
-- **True Ground Return Tracking (`net.hasTrueGround`)**: A net only qualifies as a valid ground return (`0V`) if connected to a real low-impedance `0V` sink (`Battery (−)`, `GND` terminal, an active-low powered IC gate output, or a closed standalone switch in `0` state). Open switches never provide a ground return path.
-- **IC Power Rail Validation**: Unless the optional *Auto-Power VCC/GND* bench helper is enabled, every 74xx IC requires valid `VCC` and `GND` rails; reversed polarity triggers an immediate `⚠ REVERSE POWER!` fault.
-- **Strict Lamp Illumination Physics**: An indicator Lamp illuminates **if and only if** `Anode === 1 (+5V)` **AND** `Cathode === 0 (GND)` with `cathodeNet.hasTrueGround === true`; otherwise an active anode without a ground return displays an amber **`OPEN GND`** badge.
+---
 
-#### 3. X-Ray Datasheet Overlay, Presets & Mobile Breadboard UX
-- **Translucent X-Ray Package Rendering**: Every 74xx DIP chip renders internal IEEE gate symbols or MSI function labels plus internal traces linking pins to internal logic; hovering or selecting an IC populates the **Live Pin State Monitor** (`H` / `L` / `Z`) in the floating inspector.
-- **Visual Wire State Differentiation**: `+5V (HIGH)` (glowing cyan `#3dd9ff`), `0V (Grounded LOW)` (slate-blue `#59677f` with `0V` badge), `OPEN` (dashed muted gray with `OPEN` badge), and `SHORT / CONTENTION` (red warning glow `#ff5a52`).
-- **9 Ready-to-Run Presets & Mobile Ergonomics**: Includes 9 starter circuits (basic gates, MSI arithmetic/muxing, sequential latches/counters) and mirrors Logic Lab's 4-angle `R` rotation, obstacle-aware routing, parallel lane separation, and compact `<= 980px` horizontal 2-row swipe palette.
+### Virtual Lab 9: 2D Electronics Lab (`electronics.html`, `logic-ic-lab.js`, `electronics-solver.js`, `electronics-components.js`, `hardware-renderer.js`, `electronics-export.js`)
+
+**Electronics Lab** is a realistic 2D solderless-breadboard and free-form hardware prototyping workbench powered by a unified hybrid analog + digital MNA solver (`electronics-solver.js`).
+
+- **Hybrid Analog + Digital MNA Physics**: Combines nodal voltage/current solving, Backward-Euler RC/RL transients, realistic transistor/MOSFET/relay/diode/Zener/Schottky conduction, real RC `NE555P` & `LM741` Op-Amp models, `L7805CV`/`LD33V` linear regulators, `L293D` Dual H-Bridge motor driver, `PC817` optocoupler, `TMP36`/`LDR`/`NTC`/`PIR`/`Tilt` sensors, DC & vibration motors, SG90 servo, DMM (`V/mA/Ω`), and DSO-Mini Oscilloscope.
+- **Full 112-Chip 74xx/4017 Breadboard IC Support**: Shares `logic-ic-74xx-pack.js` and `ic-datasheets.js` with Logic IC Lab—every DIP-14/16/20/24 chip straddles the breadboard center trough cleanly, enforces the `4.0–5.5 V` safe supply window with overvoltage/reverse-polarity fault protection, renders datasheet-accurate MSI X-Ray (`Pin#·Label`, dimmed `NC` pins, live internal micro-traces), and exposes the **`📄 Open Datasheet (<Part>) ↗`** button in the Inspector (for all 112 digital ICs plus `NE555P`, `LM741`, `L293D`, `L7805CV`, `LD33V`, `PC817`, and `TMP36`).
+- **3-Mode Save & Export (`electronics-export.js`, `schematic-io.js`)**: Saves editable `.electronics.json`, full-color **2D Bench PNG**, and textbook **IEEE B&W Schematic PNG** (all PNGs embed reloadable JSON in PNG `iTXt` chunks).
 
 ---
 
@@ -396,26 +406,26 @@ This section is written from the user's perspective, providing a visual and expe
 |    [ Kicker: Scientific simulation suite ]                                            |
 |    Title: Electricsim Platform                                                        |
 |    Dedication: Developed by Zeyad Mahmoud · Faculty of Engineering at Shoubra         |
-|    Metrics: [ 9 modules ]  [ Live SI measurements ]  [ Cause->Effect ]                |
+|    Metrics: [ 10 modules ]  [ Live SI measurements ]  [ Cause->Effect ]               |
 |                                                                                       |
 |    [ Find a lab: Search by name or topic...                           ] [Clear]       |
-|    Live Output: 9 modules                                                             |
+|    Live Output: 10 modules                                                            |
 +---------------------------------------------------------------------------------------+
 |  SIMULATIONS  ----------------------------------------------------------------------  |
 |  [ Electrostatics Simulator ]  [ Conductivity Explorer ]   [ Gauss's Law Explorer ]     |
 |  [ Capacitor Physics Explorer ] [ Semiconductor Physics Simulation ]                    |
 |                                                                                       |
 |  VIRTUAL LABS  ---------------------------------------------------------------------  |
-|  [ Capacitor Networks ]  [ Logic Lab ]  [ Electronics Lab ]  [ Circuits Lab ]         |
+|  [ Circuits Lab ]  [ Electronics Lab ]  [ Logic Lab ]  [ Logic IC Lab ]  [ Cap Nets ] |
 +---------------------------------------------------------------------------------------+
 ```
 
 ---
 
 ### Central Hub (`index.html`)
-- **Two Dedicated Sections with Section Rules**: Divides the platform into **Simulations** (5 standalone physics & carrier explorers: *Electrostatics Simulator*, *Conductivity Explorer*, *Gauss's Law Explorer*, *Capacitor Physics Explorer*, and *Semiconductor Physics Simulation*) and **Virtual Labs** (4 interactive circuit & digital engineering workbenches: *Capacitor Networks*, *Logic Lab*, *Electronics Lab*, and *Circuits Lab*), separated by styled `.hub-section-header` title + divider rules.
+- **Two Dedicated Sections with Section Rules**: Divides the platform into **Simulations** (5 standalone physics & carrier explorers: *Electrostatics Simulator*, *Conductivity Explorer*, *Gauss's Law Explorer*, *Capacitor Physics Explorer*, and *Semiconductor Physics Simulation*) and **Virtual Labs** (5 interactive engineering workbenches: *Circuits Lab*, *Electronics Lab*, *Logic Lab*, *Logic IC Lab*, and *Capacitor Networks*), separated by styled `.hub-section-header` title + divider rules.
 - **Compact Color-Accented Cards**: Deep obsidian-black background paired with compact card heights (`92px` on desktop, `74px` on mobile), custom gradient accent colors (`--accent-a` / `--accent-b`) plus top edge shimmer bars per card (`data-card-accent`), and larger centered titles without secondary `.card-meta` upper labels.
-- **Instant Search & Empty-Section Hiding**: Typing any topic or keyword dynamically filters across all 9 cards via `hub-search.js` and automatically hides empty section containers (`[data-hub-section]`). Pressing `Escape` or clicking `Clear` restores all 9 modules (`9 modules`).
+- **Instant Search & Empty-Section Hiding**: Typing any topic or keyword dynamically filters across all 10 cards via `hub-search.js` and automatically hides empty section containers (`[data-hub-section]`). Pressing `Escape` or clicking `Clear` restores all 10 modules (`10 modules`).
 - **Mobile Responsiveness**: Responsive layout (`<= 600px`, `<= 480px`) adapts seamlessly down to smartphone viewports with stacked hero headers and balanced 2-column or compact vertical cards.
 
 ---
@@ -560,41 +570,15 @@ Both capabilities now launch as clean, dedicated standalone pages from the Hub w
 
 ### Lab 5: Semiconductor Physics Simulation (`semiconductor.html`)
 
-```
-+---------------------------------------------------------------------------------------+
-| Semiconductor Physics Simulation [ Intrinsic / N-type / P-type ]       [ Reset Sample]|
-+---------------------------------------------------------------------------------------+
-|  [Canvas 1: Silicon Crystal Lattice]     | [Canvas 3: Band Energy Diagram]            |
-|       (Si) === (Si) === (Si)             |   Conduction Band (Ec)   [ - - - ] (Free e)|
-|        ||       ||       ||              |   --------------------------------------   |
-|       (Si) === ( P+ ) == (Si)            |   Donor Level (Ed)       [ . . . ]         |
-|        ||       ||       ||              |   Fermi Level (Ef)       - - - - -         |
-|       (Si) === (Si) === (Si)             |   Acceptor Level (Ea)                      |
-|                                          |   --------------------------------------   |
-|   Legend: [o] Bond [o] Free [o] Hole     |   Valence Band (Ev)      [ o o o ] (Bonds) |
-|------------------------------------------+--------------------------------------------|
-|  [Canvas 2: How a Hole is Filled - Slow Motion Closeup]                               |
-|       Bond A (Occupied) -------> Electron Transfers -------> Bond B (Vacancy)         |
-|       Step 1: State Identified  -> Step 2: Transit -> Step 3: Vacancy Relocated       |
-|---------------------------------------------------------------------------------------|
-|  Controls: [ Pause ] [ Step Event ] Speed: [ 1x v ] [ Follow Electron ] [ Follow Hole ]|
-+---------------------------------------------------------------------------------------+
-```
-
 #### What You See on the Screen
-- **The Crystal Lattice**: A 2D slice of a pure silicon crystal. Every pair of silicon atoms shares two bright covalent bond electrons.
-- **The Three Carrier Types**:
-  - *Bound Electrons* (White dots): Snugly seated inside covalent bond rungs.
-  - *Conduction Electrons* (Cyan glowing spheres): Free to roam across the crystal.
-  - *Holes* (Amber rings): Vacant bond slots where an electron is missing.
-- **The Dopants**: Purple phosphorus cores ($P^+$) releasing donor electrons, and pink boron cores ($B^-$) capturing electrons to create holes.
-- **The Magnified Closeup Viewport**: When an electron hops from bond to bond, this lower panel slows down time, highlighting Bond A and Bond B to demonstrate how hole motion is simply valence electrons moving in the opposite direction.
-- **The Band Energy Diagram**: A synchronized vertical energy chart showing energy levels ($E_c, E_v, E_F$). Watch dots jump between the valence band, impurity levels, and conduction band.
+- **3-Mode Top Switcher**: Instantly move between **Doping & Crystal**, **PN Junction Diode**, and **BJT Transistor (NPN / PNP)** inside one unified dark research workbench.
+- **Conductivity-Style High-Speed Carrier Flow**: Pre-cached glowing cyan electrons (`e⁻`) and amber hole rings (`h⁺`) glide continuously with smooth motion trails across vibrating crystal lattices, dynamic depletion zones, and multi-region transistor structures.
+- **Synchronized Dual Scientific Plots**: Below the main viewport, two live graphs track energy bands, carrier concentrations, Shockley diode I–V curves, and 5-curve BJT $I_C$–$V_{CE}$ output characteristics with glowing real-time operating-point markers.
 
 #### What You Can Do & How to Interact
-1. **Try Presets**: Click **Frozen (0 K)** (all carriers locked in bonds), **Warm crystal** (thermal generation creates electron-hole pairs), **N-type** (phosphorus doping floods crystal with free electrons), or **P-type + current** (boron doping creates abundant holes).
-2. **Follow a Particle**: Click any electron or hole and press **Follow**. The camera tags that individual carrier, letting you track its path across the crystal.
-3. **Step-by-Step Mode**: Pause the simulation and click **Step one event** to advance physics one reaction at a time: watch a single bond break, follow the electron into the conduction band, or watch a recombination event eliminate a carrier pair.
+1. **Doping & Crystal**: Pick Silicon, Germanium, or GaAs; sweep Temperature (`50–700 K`) and donor/acceptor concentrations; apply voltage to observe fast counter-propagating electron and hole drift.
+2. **PN Junction Diode**: Drag bias from deep reverse breakdown (`−8 V`) through equilibrium (`0 V`) to forward conduction (`+1.4 V`), or set asymmetric doping ($N_A \neq N_D$) to watch the depletion zone shift and the live I–V operating point climb past the knee voltage $V_\gamma$.
+3. **BJT Transistor (NPN / PNP)**: Explore **NPN** (default) or toggle **PNP** across **Cutoff**, **Forward-Active**, **Saturation**, and **Reverse-Active** regimes. Narrow the base width $W_B$ to raise $\beta_F$ and raise $V_{CE}$ to watch the CBJ depletion layer encroach into the base (**Early Effect**) while $I_E = I_B + I_C$ updates live.
 
 ---
 
@@ -653,68 +637,32 @@ Both capabilities now launch as clean, dedicated standalone pages from the Hub w
 
 ```
 +---------------------------------------------------------------------------------------+
-| ← Electricsim   Logic Lab                                                  [Presets]  |
-+---------------------------------------------------------------------------------------+
-| LIVE BOOLEAN ALGEBRA                     [ Notation: A·B + A' v ] [ Copy ] [Simplify] |
-|  F = (A · B) + (A · B') + (A · C)  ↳ Minimal SOP: F = A  [Apply Minimal] [NAND] [NOR] |
+| ← Electricsim   Logic Lab    [Examples] [Save][Open][B&W] [Undo][Redo][Clear] [Chrono]|
 +---------------------+-------------------------------------------+---------------------+
 | LEFT COMPONENT CARD | SCHEMATIC WORKSPACE                       | ANALYSIS DOCK       |
 | [↖ Move / Edit    ] |                                           | [Table][K-Map][Simp]|
-| [─●─ Wire] [✋ Pan] |   [A | 1] ●──┬──[AND]●──┐                 |  A B C │ F          |
-| [Input (A-P)]       |              │          ├──[OR]●──●[F=1]  |  0 0 0 │ 0          |
-| [Output (F-V)]      |   [B | 0] ●──┼──[AND]●──┘                 | ▶1 0 1 │ 1◀         |
-| [AND][OR][NOT][NAND]|              └─[NOT]●┘                    |                     |
-| [NOR][XOR][XNOR]    |   [C | 1] ●──────────────                 |  Σm(4, 5, 6, 7)     |
-| [HA][FA][MUX][SR/D] |                                           |                     |
-+---------------------+-------------------------------------------+---------------------+
+| [─●─ Wire] [✋ Pan] |   [A | 1] ●──┬──[AND]●──┐                 |  A B C │ Y0         |
+| [Input][Output]     |              │          ├──[OR]●──●[Y0=1] |  0 0 0 │ 0          |
+| [     Switch      ] |   [B | 0] ●──┼──[AND]●──┘                 | ▶1 0 1 │ 1◀         |
+| [AND..Buffer]       |              └─[NOT]●┘                    |                     |
+| [MSI Circuits]      |   [ 1 ] (Switch — excluded from K-Map)    |  Σm(4, 5, 6, 7)     |
+| [Clocks/FFs/4B Seq] |                                           |                     |
+| ▶ Advanced Stuff    +-------------------------------------------+---------------------+
+|                     | 📈 Chronogram (HiDPI · Fit · Live · Δt · WaveDrom / CSV / PNG)  |
++---------------------+-----------------------------------------------------------------+
 ```
 
 #### What You See on the Screen
-- **Standalone Gate & MSI/Latch Workspace**: Dedicated single-screen (`100dvh`) digital logic studio with a **Left Component Sidebar** (`Move / Edit`, `Wire`, `Pan`, up to 12 `Inputs (A–P)`, up to 8 `Outputs (F–V)`, `Const 1/0`, IEEE gates, combinational MSI blocks `HA`/`FA`/`MUX2`/`MUX4`/`ENC42`/`DEC24`/`COMP2`, and sequential `SR_LATCH`/`D_LATCH`), central schematic canvas, and Right Analysis Dock.
-- **Live Boolean Formula Bar (Top)**: Displays the live Boolean algebra equation for active outputs and lets you hover any term to highlight the exact gate on the canvas, paired with a simplification preview (`✓ Minimal` or gate-saving hint).
-- **Three-Tab Analysis Dock (Right)**:
-  - **Truth Table**: Interactive input/output rows alongside canonical minterm (`Σm`) and maxterm (`ΠM`) lists.
-  - **Karnaugh Map (K-Map)**: Gray-code 2D table with interactive Prime Implicant chips.
-  - **Simplify & Convert**: One-click **Apply Minimal**, **NAND-Only**, and **NOR-Only** synthesis converters.
-- **Responsive Mobile Layout (`<= 980px`)**: Converts the left sidebar into a sleek, space-saving **horizontal 2-row swipeable palette strip** (`grid-auto-flow: column; grid-template-rows: repeat(2, auto)`) while freeing the full phone viewport below for panning, wiring, and docking truth tables cleanly.
-- **Built-In Gate Examples**:
-  1. *Basic AND / OR circuit (`F = A·B + C`)*
-  2. *Half Adder (`Carry F & Sum G`)*
-  3. *1-Bit Full Adder (`Carry-Out F & Sum G`)*
-  4. *2-to-1 Multiplexer (`F = A·C' + B·C`)*
-  5. *De Morgan's Law (`(A·B)' = A' + B'`)*
-  6. *Simplification Demo (`F = A·B + A·B' + A·C`)*
+- **Clean 1-Bit Schematic Studio**: Single-screen (`100dvh`) digital logic workbench with a decluttered Left Component Sidebar (`Cursor & Wiring`, `I/O & Constants` with 8 `Inputs A–H`, 8 `Outputs Y0–Y7`, standalone letterless `Switch`, `Const 1/0`; 8 core `Logic Gates`; 1-bit `MSI Circuits` including `HA`, `FA`, `2:1/4:1/8:1 MUX`, `1:2/1:4/1:8 DEMUX`, `2:4/3:8 Decoder`, `4:2/8:3 Encoder`, and wide bottom `Comparator`, `Binary to BCD`, `BCD to 7-Segment Decoder`; unified `Clocks, Flip-Flops & 4-Bit Sequential`; and collapsed `Advanced Stuff` for Tri-State, Parity, PLA, ALU, and Memory).
+- **Live Boolean Formula Bar & Three-Tab Analysis Dock**: Interactive 4-notation equation bar, editable `0/1/-` Truth Table (CSV/LaTeX export), 1–6 variable Gray-code Karnaugh Map with SVG loops, and exact Quine-McCluskey + Petrick minimization with one-click Minimal SOP/POS/NAND/NOR rebuilds.
+- **Upgraded Live Chronogram Drawer**: Tracks Inputs, Switches, Clocks/555, and Outputs with auto-follow, `Fit`/`Live`, `Shift+Click Δt` delta-time cursor, vertical scroll, Ctrl+Wheel zoom, and WaveDrom/CSV/PNG export.
 
 ---
 
-### Virtual Lab 8: Electronics Lab — 74xx DIP Breadboard (`electronics.html`)
+### Virtual Lab 8: Logic IC Lab (`logic-ic.html`) & Virtual Lab 9: 2D Electronics Lab (`electronics.html`)
 
-```
-+---------------------------------------------------------------------------------------+
-| ← Electricsim   Electronics Lab (74xx IC Breadboard)         [Auto-Power]  [Presets]  |
-+---------------------+-----------------------------------------------------------------+
-| LEFT COMPONENT CARD | MAXIMIZED 74xx DIP BREADBOARD SIMULATION CANVAS                 |
-| [↖ Move / Edit    ] |                                                                 |
-| [─●─ Wire] [✋ Pan] |   [5V Battery] (+) ───────► Pin 14 (VCC)                        |
-| [5V Bat] [Switch]   |                (−) ──┐   ┌───────────────────────────────┐      |
-| [DIP-4 ] [1Hz Clk]  |   [SW A] ●───────────┼──►│ )   [X-Ray Mini Gates]        │      |
-| [220 Ω ] [Lamp]     |   [SW B] ●───────────┼──►│ 1   2   3   4   5   6   7     │      |
-| [7-Seg ] [Probe]    |                      │   └─────────┬───────────────┬─────┘      |
-| [⏚ GND ]            |                      │             └──[220Ω]──►(Lamp)─┐         |
-| 17x 74xx DIP ICs:   |                      └────────────────────────────────┴─► ⏚ GND |
-| [7404..7427]        |                                                                 |
-| [7474][7475][74279] |   [ Floating Top-Right Inspector + Live Pin State Monitor ]     |
-| [74283][74157]..[93]|                                                                 |
-+---------------------+-----------------------------------------------------------------+
-```
-
-#### What You See on the Screen
-- **Completely Standalone 74xx Bench**: Launched directly from **Virtual Labs → Electronics Lab** (`electronics.html`), putting the breadboard canvas center stage with a dedicated Left Component Sidebar and floating top-right component inspector + **Live Pin State Monitor** (`H` / `L` / `Z`).
-- **17 Authentic 74xx DIP-14 & DIP-16 ICs**: Select gate ICs (`7404`, `7400`, `7402`, `7408`, `7432`, `7486`, `74266`, `7410`, `7411`, `7427`) alongside latches, flip-flops, MSI & counters (`7474`, `7475`, `74279`, `74283`, `74157`, `74148`, `7493`). Toggle **X-Ray internal gates** to view internal logic inside translucent packages.
-- **9 Physical Bench Components**: Wire a **5V Battery**, **Toggle Switches**, **DIP-4 Switch Bank**, **1 Hz Clock**, **220 Ω Resistors**, **Multi-Color Indicator Lamps**, **BCD 7-Segment Display**, **Logic Probe**, and **Ground (`⏚ GND`)**.
-- **True Ground Return Enforcement & Auto-Power**: Indicator lamps only illuminate when their **Anode (`+`)** receives `+5V` AND their **Cathode (`−`)** has a closed return path to **Ground (`0V`)** or **Battery (`−`)** (`OPEN` dashed gray lines and amber **`OPEN GND`** badges flag incomplete return paths); optional **Auto-Power VCC/GND** helper supplies clean IC rails while prototyping.
-- **Mobile Touch & Swipe Palette (`<= 980px`)**: Automatically arranges tools, parts, and 74xx chips into a compact **horizontal 2-row scrollable component bar** above a full-width touch canvas.
-- **9 Curated 74xx IC Bench Presets**: Includes classic gate benches (`7408` AND, `7486 + 7408` Half Adder, `7411 + 7404` 3-Input Detector, `7400 + 7-Seg` Decoder, `7404 + 7408 + 7432` 2:1 Mux, `74266 + 7408` Equality Comparator) plus arithmetic, MSI muxing, and sequential latch/counter presets across the expanded catalog.
+- **Logic IC Lab (`logic-ic.html`)**: Proteus-style digital IC bench with **113 authentic DIP ICs** (`111` 74xx DIP-14/16/20/24 chips + `CD4017BE` + real RC `NE555P`), searchable IC palette, datasheet-verified **X-Ray Internals** (with disconnected, dimmed `NC` pins), **Live Pin State Monitor**, **`📄 Open Datasheet (<Part>) ↗`** links for all 113 ICs, Proteus instruments (`LOGICSTATE`, `Pulser`, `Hex Keypad`, `8-Bit LED Bar`, `7-Seg`, `Signal Tower`, `Piezo`, `Resistors`, `Capacitors`), B&W schematic PNG export, and the upgraded live **Chronogram**.
+- **2D Electronics Lab (`electronics.html`)**: Realistic 2D solderless-breadboard workbench with unified analog + digital MNA physics, **112 74xx/4017 DIP ICs** plus **NE555P**, **LM741**, **L293D**, **L7805CV**, **LD33V**, **PC817**, **TMP36**, passive/diode/transistor/relay/sensor/motor/servo parts, DMM (`V/mA/Ω`), DSO-Mini Oscilloscope, upgraded MSI X-Ray with pin numbers & micro-traces, **`📄 Open Datasheet (<Part>) ↗`** for all 119 ICs/regulators/drivers/sensors, and 3-mode drag-and-drop save/export (`.electronics.json`, 2D Bench PNG, IEEE B&W Schematic PNG).
 
 ---
 
@@ -722,17 +670,23 @@ Both capabilities now launch as clean, dedicated standalone pages from the Hub w
 
 The Electricsim web application is **100% pure client-side web technology** (HTML5, Vanilla ES6+ JavaScript, CSS3). It runs directly in any modern web browser without Node.js, npm, bundlers, compilers, or local web servers.
 
-To guarantee scientific precision and protect against regressions, the repository contains optional standalone test scripts (`*.test.js`). These files are written in standard, universal JavaScript with zero external runtime dependencies. They evaluate mathematical formulas, circuit matrices, and physics models directly:
+To guarantee scientific precision and protect against regressions, the repository contains optional standalone test scripts (`*.test.js`):
 
-| Script | Verification Focus | Checks |
-| :--- | :--- | :--- |
-| `hub-search.test.js` | Keyword search filtering, 9 simulation/lab cards across 2 Hub sections, UI aria attributes | 15 checks |
-| `semiconductor-model.test.js` | Mass-action law ($np = n_i^2$), carrier freeze-out, doping transitions | 14 checks |
-| `dc-circuit.test.js` | KVL/KCL balance, series/parallel networks, RC curves, lamp glow, oscilloscope & `1 µA` scale | 36 checks |
-| `dc-circuit.math.test.js` | 360 randomized circuit meshes, MNA linear solver, AC transformers, diodes | 17 suites |
-| `dc-circuit.improvements.test.js` | Undo/redo stability, time-slice budgeting, wire current caching | 24 checks |
-| `dc-circuit.browser.test.js` / `.interaction.test.js` | UI verification tests for circuit drawing, touch gestures, and responsive screens | E2E browser checks |
-| `logic-ic-lab.test.js` | 5 systematic scans: closed-circuit ground enforcement, 17x 74xx IC truth tables, MSI blocks, sequential latches, routing, 9 presets & standalone UI | 22 checks (5 scans) |
+| Script | Verification Focus |
+| :--- | :--- |
+| `hub-search.test.js` | Hub keyword search filtering, section visibility & ARIA attributes |
+| `semiconductor-model.test.js` | Mass-action law ($np = n_i^2$), carrier freeze-out, doping transitions |
+| `dc-circuit.test.js` | KVL/KCL balance, series/parallel networks, RC/RL/RLC curves, lamp glow & oscilloscope |
+| `dc-circuit.math.test.js` | 360 randomized circuit meshes, MNA linear solver, AC transformers, diodes |
+| `dc-circuit.improvements.test.js` | Undo/redo stability, time-slice budgeting, wire current caching |
+| `dc-circuit.browser.test.js` / `.interaction.test.js` | UI verification tests for circuit drawing, touch gestures, and responsive screens |
+| `schematic-io.test.js` | JSON & PNG `iTXt` round-trip save/load, B&W export & cross-lab drop protection |
+| `electronics-lab-2d.test.js` | 34 checks covering breadboard snap, hybrid MNA, RC/RL, NE555, LM741, L293D & 74xx ICs |
+| `logic-ic-lab.test.js` | Logic IC Lab 113-IC truth tables, ground-return enforcement, MSI/sequential, NE555 & 120-IC datasheet registry |
+| `logic-engine-upgrade.test.js` | 5-state `LogicValue`, event-driven `Propagator`, Switch, `DEMUX2`/`DEMUX8`, 1-bit MSI & sequential FFs |
+| `logic-analysis-tools.test.js` | 4-notation expression parser, 1–6 var QMC + Petrick, K-Map, `HexMemory` & `ChronoRecorder`/`ChronoViewer` |
+| `ttl-parity-upgrade.test.js` | Logisim-evolution TTL parity across 74xx counters, latches, shift registers & edge timing |
+| `harsh-stress-5rounds.test.js` | 5-round deep-cascade, feedback, open-collector, tri-state & mega-system stress suite across all 3 labs |
 
 *(Note: These verification scripts are purely supplementary regression checks. The application itself requires only a browser to open `index.html`.)*
 

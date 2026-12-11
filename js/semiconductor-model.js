@@ -1,36 +1,440 @@
-/* Shared physics and discrete teaching model. No rendering or DOM dependencies. */
+/* Shared semiconductor physics engine: Bulk Doping, PN Junction Diode, BJT (NPN/PNP) & legacy Crystal model. Zero DOM dependencies. */
 (function (root) {
     'use strict';
-    const Q = 1.602176634e-19;
-    const KB = 8.617333262e-5;
+
+    const Q = 1.602176634e-19;      // Elementary charge (C)
+    const KB = 8.617333262e-5;      // Boltzmann constant (eV/K)
+    const EPS0 = 8.854187817e-14;   // Vacuum permittivity (F/cm)
+
     const clamp = (x, lo, hi) => Math.min(hi, Math.max(lo, x));
+
+    const MATERIALS = {
+        si: {
+            id: 'si', name: 'Silicon', symbol: 'Si',
+            eg: 1.12, ni300: 1.5e10, epsR: 11.7,
+            muN0: 1350, muP0: 480,
+            color: '#6ec5ff', latticeColor: '#7689a6',
+            kneeApprox: 0.70
+        },
+        ge: {
+            id: 'ge', name: 'Germanium', symbol: 'Ge',
+            eg: 0.67, ni300: 2.4e13, epsR: 16.0,
+            muN0: 3900, muP0: 1900,
+            color: '#c9a4ff', latticeColor: '#8f7ea8',
+            kneeApprox: 0.30
+        },
+        gaas: {
+            id: 'gaas', name: 'Gallium Arsenide', symbol: 'GaAs',
+            eg: 1.42, ni300: 2.1e6, epsR: 12.9,
+            muN0: 8500, muP0: 400,
+            color: '#6ee7b7', latticeColor: '#6f9c8c',
+            kneeApprox: 1.20
+        }
+    };
+
+    const getMaterial = id => MATERIALS[id] || MATERIALS.si;
+
     const density = value => {
         const v = clamp(Number(value) || 0, 0, 80);
         return v <= 0 ? 0 : 10 ** (12 + (v - 1) / 10);
     };
+
+    function intrinsicDensity(T, mat) {
+        if (T <= 0) return 0;
+        const m = typeof mat === 'string' ? getMaterial(mat) : (mat || MATERIALS.si);
+        return m.ni300 * (T / 300) ** 1.5 * Math.exp(m.eg / (2 * KB) * (1 / 300 - 1 / T));
+    }
+
+    // ─── 1. Bulk Doped Semiconductor Solver ───────────────────────────────
     function solve(config) {
+        const mat = getMaterial(config.material);
         const T = config.temperature;
-        const ni = T <= 0 ? 0 : 1.5e10 * (T / 300) ** 1.5 * Math.exp(1.12 / (2 * KB) * (1 / 300 - 1 / T));
-        // Smooth teaching approximation for freeze-out, not a dopant-specific fit.
+        const ni = intrinsicDensity(T, mat);
+        // Smooth teaching approximation for dopant freeze-out
         const fraction = T <= 0 ? 0 : 1 / (1 + Math.exp((85 - T) / 16));
         const nd = density(config.donor) * fraction;
         const na = density(config.acceptor) * fraction;
         const delta = nd - na;
         const major = (Math.abs(delta) + Math.hypot(delta, 2 * ni)) / 2;
-        const minor = major > 0 ? ni * ni / major : 0;
+        const minor = major > 0 ? (ni * ni) / major : 0;
         const n = delta >= 0 ? major : minor;
         const p = delta >= 0 ? minor : major;
-        const mobility = (300 / Math.max(80, T)) ** 1.35 / (1 + ((nd + na) / 8e17) ** 0.42);
-        const muN = 1350 * mobility, muP = 480 * mobility;
-        const field = config.power ? config.voltage / (config.length * 1e-4) : 0;
-        const jn = Q * n * muN * field, jp = Q * p * muP * field;
-        const area = config.area * 1e-8;
+        const mobilityFactor = (300 / Math.max(80, T)) ** 1.35 / (1 + ((nd + na) / 8e17) ** 0.42);
+        const muN = mat.muN0 * mobilityFactor;
+        const muP = mat.muP0 * mobilityFactor;
+        const lengthUm = config.length || 2;
+        const areaUm2 = config.area || 0.25;
+        const field = config.power ? config.voltage / (lengthUm * 1e-4) : 0; // V/cm
+        const jn = Q * n * muN * field;
+        const jp = Q * p * muP * field;
+        const area = areaUm2 * 1e-8; // cm^2
         const sigma = Q * (n * muN + p * muP);
-        return { T, ni, nd, na, n, p, fraction, field, muN, muP, jn, jp,
+        const halfGap = mat.eg / 2 - 0.01;
+        const fermi = ni > 0 && n > 0 ? clamp(KB * T * Math.log(n / ni), -halfGap, halfGap) : 0;
+        const vdN = muN * Math.abs(field); // cm/s
+        const vdP = muP * Math.abs(field); // cm/s
+        return {
+            material: mat.id, eg: mat.eg,
+            T, ni, nd, na, n, p, fraction, field, muN, muP, jn, jp,
             in: jn * area, ip: jp * area, current: (jn + jp) * area,
             sigma, rho: sigma ? 1 / sigma : Infinity,
-            fermi: ni > 0 && n > 0 ? clamp(KB * T * Math.log(n / ni), -.55, .55) : 0 };
+            fermi, vdN, vdP
+        };
     }
+
+    // ─── 2. PN Junction Diode Solver ──────────────────────────────────────
+    const DIODE_DEFAULTS = {
+        material: 'si',
+        bias: 0.0,         // Applied voltage Va (V): -10 .. +1.5
+        naExp: 16.0,       // log10(N_A in cm^-3): 14 .. 18
+        ndExp: 16.0,       // log10(N_D in cm^-3): 14 .. 18
+        temperature: 300,  // K: 200 .. 500
+        ideality: 1.2,     // n: 1.0 .. 2.0
+        rs: 8.0,           // Series resistance (Ohm): 1 .. 50
+        vbr: 6.0,          // Reverse breakdown voltage magnitude (V): 2 .. 12
+        areaCm2: 1e-4      // Junction cross-sectional area (cm^2)
+    };
+
+    function solveDiode(rawConfig = {}) {
+        const cfg = { ...DIODE_DEFAULTS, ...rawConfig };
+        const mat = getMaterial(cfg.material);
+        const T = clamp(Number(cfg.temperature) || 300, 150, 600);
+        const vt = KB * T; // Thermal voltage in V
+        const ni = Math.max(1, intrinsicDensity(T, mat));
+        const na = 10 ** clamp(Number(cfg.naExp) || 16, 13, 19);
+        const nd = 10 ** clamp(Number(cfg.ndExp) || 16, 13, 19);
+        const nId = clamp(Number(cfg.ideality) || 1.2, 1.0, 2.5);
+        const rs = clamp(Number(cfg.rs) || 0, 0, 200);
+        const vbr = clamp(Number(cfg.vbr) || 6.0, 1.5, 25);
+        const va = clamp(Number(cfg.bias) || 0, -15, 3.0);
+        const area = cfg.areaCm2 || 1e-4;
+
+        // Built-in potential Vbi
+        const vbiRaw = vt * Math.log((na * nd) / (ni * ni));
+        const vbi = clamp(vbiRaw, 0.08, mat.eg - 0.04);
+
+        // Mobility & doping-scaled reverse saturation current Is
+        const mobScale = (300 / Math.max(100, T)) ** 1.35;
+        const muN = mat.muN0 * mobScale / (1 + (na / 8e17) ** 0.42);
+        const muP = mat.muP0 * mobScale / (1 + (nd / 8e17) ** 0.42);
+        const refFactor = 1350 / 1e16 + 480 / 1e16;
+        const dopingScale = (muN / na + muP / nd) / refFactor;
+        const niRatioSq = (ni / MATERIALS.si.ni300) ** 2;
+        const isat = clamp(2.0e-12 * niRatioSq * dopingScale * (area / 1e-4), 1e-24, 1e-2);
+
+        const vzk = 0.09; // Breakdown knee sharpness (V)
+        const brZero = Math.exp(-vbr / vzk);
+
+        // Current as a strictly monotonic function of internal junction voltage vj
+        function diodeCurrentAt(vj) {
+            const fwdArg = clamp(vj / (nId * vt), -80, 48);
+            const iShockley = isat * (Math.exp(fwdArg) - 1);
+            const brArg = clamp((-vj - vbr) / vzk, -80, 42);
+            const iBreakdown = -1e-3 * (Math.exp(brArg) - brZero);
+            return iShockley + iBreakdown;
+        }
+
+        // Solve vj + diodeCurrentAt(vj) * rs = va via robust bisection
+        let vj = va;
+        if (rs > 0 && va !== 0) {
+            let lo = va >= 0 ? 0 : Math.min(va, -vbr - 2.0);
+            let hi = va >= 0 ? Math.min(va, mat.eg + 1.5) : 0;
+            // Ensure bracket contains root
+            while (lo + diodeCurrentAt(lo) * rs > va) lo -= 1.0;
+            while (hi + diodeCurrentAt(hi) * rs < va) hi += 0.5;
+            for (let iter = 0; iter < 55; iter++) {
+                const mid = 0.5 * (lo + hi);
+                const val = mid + diodeCurrentAt(mid) * rs;
+                if (val < va) lo = mid;
+                else hi = mid;
+            }
+            vj = 0.5 * (lo + hi);
+        } else if (va === 0) {
+            vj = 0;
+        }
+
+        const current = va === 0 ? 0 : diodeCurrentAt(vj);
+
+        // Space-charge (depletion) layer physics
+        const epsS = mat.epsR * EPS0; // F/cm
+        const barrierV = Math.max(0.035, vbi - Math.min(vj, vbi - 0.035));
+        const wCm = Math.sqrt((2 * epsS / Q) * (1 / na + 1 / nd) * barrierV);
+        const xpCm = wCm * (nd / (na + nd));
+        const xnCm = wCm * (na / (na + nd));
+        const wUm = wCm * 1e4;
+        const xpUm = xpCm * 1e4;
+        const xnUm = xnCm * 1e4;
+        const eMax = (2 * barrierV) / Math.max(wCm, 1e-9); // V/cm (points N -> P)
+        const cjF = (epsS * area) / Math.max(wCm, 1e-9);   // Farads
+
+        // Equilibrium width for comparison
+        const wEqUm = Math.sqrt((2 * epsS / Q) * (1 / na + 1 / nd) * vbi) * 1e4;
+
+        // Knee voltage (where forward current crosses 1 mA)
+        const kneeV = clamp(nId * vt * Math.log(1e-3 / isat + 1), 0.15, mat.eg + 0.1);
+
+        // Normalized drift vs diffusion flux indicators (0..1)
+        const diffFlux = va >= 0
+            ? clamp(Math.log10(1 + Math.max(0, current) / 1e-7) / 6, 0.08, 1)
+            : clamp(0.08 * Math.exp(va / (4 * vt)), 0.005, 0.08);
+        const driftFlux = va < -vbr + 0.2
+            ? clamp(0.2 + Math.log10(1 + Math.abs(current) / 1e-4) / 3.5, 0.2, 1)
+            : 0.08;
+
+        // Operating regime classification
+        let regime = 'Equilibrium';
+        let regimeKey = 'eq';
+        if (Math.abs(va) < 0.015) {
+            regime = 'Thermal Equilibrium';
+            regimeKey = 'eq';
+        } else if (va > 0) {
+            if (current >= 1e-3) {
+                regime = 'Forward Conduction';
+                regimeKey = 'forward';
+            } else {
+                regime = 'Forward · Sub-threshold';
+                regimeKey = 'subthreshold';
+            }
+        } else {
+            if (-va >= vbr * 0.96 || -current >= 5e-4) {
+                regime = 'Reverse Breakdown';
+                regimeKey = 'breakdown';
+            } else {
+                regime = 'Reverse Bias · Blocking';
+                regimeKey = 'reverse';
+            }
+        }
+
+        const power = Math.abs(va * current);
+        const dynamicR = Math.abs(current) > 1e-9 ? (nId * vt) / Math.abs(current) + rs : Infinity;
+
+        return {
+            material: mat.id, materialName: mat.name, symbol: mat.symbol, eg: mat.eg,
+            T, vt, ni, na, nd, va, vj, vbi, barrierV, vbr, kneeV,
+            isat, current, power, dynamicR,
+            wUm, xpUm, xnUm, wEqUm,
+            eMax, cjF,
+            diffFlux, driftFlux,
+            regime, regimeKey,
+            inBreakdown: regimeKey === 'breakdown'
+        };
+    }
+
+    function sampleDiodeIV(rawConfig = {}, numPoints = 110) {
+        const cfg = { ...DIODE_DEFAULTS, ...rawConfig };
+        const vMin = -Math.max(cfg.vbr + 1.5, 8.0);
+        const vMax = 1.5;
+        const pts = [];
+        for (let i = 0; i <= numPoints; i++) {
+            const v = vMin + (vMax - vMin) * (i / numPoints);
+            const r = solveDiode({ ...cfg, bias: v });
+            pts.push({ v, i: r.current });
+        }
+        return pts;
+    }
+
+    // ─── 3. Bipolar Junction Transistor (BJT — NPN / PNP) Solver ──────────
+    const BJT_DEFAULTS = {
+        polarity: 'npn',   // 'npn' (primary) | 'pnp'
+        vbe: 0.72,         // Applied |V_BE| drive (V_BE for NPN, V_EB for PNP): -1.5 .. +0.95
+        vce: 5.0,          // Applied |V_CE| bias  (V_CE for NPN, V_EC for PNP):  0.0 .. 12.0
+        baseWidth: 0.8,    // Metallurgical base width W_B (µm): 0.2 .. 3.0
+        neExp: 19.0,       // log10(N_E): 17.0 .. 19.5
+        nbExp: 16.0,       // log10(N_B): 15.0 .. 17.0
+        ncExp: 15.0,       // log10(N_C): 14.0 .. 16.0
+        betaNominal: 100,  // Nominal forward gain at baseline geometry/doping: 20 .. 300
+        earlyVoltage: 100, // Early voltage V_A (V): 25 .. 200
+        temperature: 300   // K: 220 .. 450
+    };
+
+    function solveBJT(rawConfig = {}) {
+        const cfg = { ...BJT_DEFAULTS, ...rawConfig };
+        const isPNP = cfg.polarity === 'pnp';
+        const mat = MATERIALS.si;
+        const T = clamp(Number(cfg.temperature) || 300, 180, 500);
+        const vt = KB * T;
+        const ni = Math.max(1, intrinsicDensity(T, mat));
+
+        const ne = 10 ** clamp(Number(cfg.neExp) || 19, 16.5, 20);
+        const nb = 10 ** clamp(Number(cfg.nbExp) || 16, 14.5, 17.5);
+        const nc = 10 ** clamp(Number(cfg.ncExp) || 15, 13.5, 16.5);
+        const wbUm = clamp(Number(cfg.baseWidth) || 0.8, 0.15, 4.0);
+        const vaEarly = clamp(Number(cfg.earlyVoltage) || 100, 15, 300);
+        const beta0 = clamp(Number(cfg.betaNominal) || 100, 10, 500);
+
+        // Physics-coupled forward & reverse gains:
+        // Wider base -> more recombination -> lower beta_F
+        // Higher N_E / N_B -> higher emitter injection efficiency -> higher beta_F
+        const geomLoss = 0.55 * (wbUm / 0.8) ** 1.55 + 0.45 * ((nb / ne) / 1e-3) ** 0.6;
+        const betaF = clamp(beta0 / Math.max(0.15, geomLoss), 5, 600);
+        const alphaF = betaF / (betaF + 1);
+        const betaR = clamp(0.035 * betaF * (nc / 1e15) ** 0.25, 0.6, 15);
+        const alphaR = betaR / (betaR + 1);
+
+        // Transport saturation current I_S (calibrated to ~1e-14 A at 300 K, W_B = 0.8 µm)
+        const niRatioSq = (ni / MATERIALS.si.ni300) ** 2;
+        const isat = clamp(1.0e-14 * niRatioSq * (0.8 / wbUm) * (1e16 / nb) ** 0.35, 1e-22, 1e-4);
+
+        const vbeApp = clamp(Number(cfg.vbe) || 0, -2.5, 1.2);
+        const vceApp = clamp(Number(cfg.vce) || 0, -2.0, 15.0);
+
+        // Internal terminal parasitic resistances for physically bounded currents
+        const rb = 35.0; // Base spreading resistance (Ohm)
+        const rc = 12.0; // Collector bulk resistance (Ohm)
+        const re = 3.0;  // Emitter contact resistance (Ohm)
+
+        function evalEM(vbe, vce) {
+            const vbc = vbe - vce;
+            const argF = clamp(vbe / vt, -60, 42);
+            const argR = clamp(vbc / vt, -60, 42);
+            const expF = Math.exp(argF);
+            const expR = Math.exp(argR);
+            const iF = isat * (expF - 1);
+            const iR = isat * (expR - 1);
+            const earlyFac = 1 + Math.max(0, vce) / vaEarly;
+
+            const ic = iF * earlyFac - iR * (1 + 1 / betaR);
+            const ib = iF / betaF + iR / betaR;
+            const ie = ic + ib; // Exact KCL: I_E = I_B + I_C
+
+            // Partial derivatives wrt vbe, vce (for Newton-Raphson)
+            const diF_dvbe = (isat / vt) * expF;
+            const diR_dvbe = (isat / vt) * expR;
+            const diR_dvce = -diR_dvbe;
+            const dEarly_dvce = vce > 0 ? 1 / vaEarly : 0;
+
+            const dic_dvbe = diF_dvbe * earlyFac - diR_dvbe * (1 + 1 / betaR);
+            const dic_dvce = iF * dEarly_dvce - diR_dvce * (1 + 1 / betaR);
+            const dib_dvbe = diF_dvbe / betaF + diR_dvbe / betaR;
+            const dib_dvce = diR_dvce / betaR;
+            const die_dvbe = dic_dvbe + dib_dvbe;
+            const die_dvce = dic_dvce + dib_dvce;
+
+            return {
+                vbe, vce, vbc, iF, iR, ic, ib, ie,
+                dic_dvbe, dic_dvce, dib_dvbe, dib_dvce, die_dvbe, die_dvce
+            };
+        }
+
+        // Solve coupled nonlinear terminal equations via damped 2D Newton-Raphson
+        let vbeInt = clamp(vbeApp, -2.5, 0.72);
+        let vceInt = clamp(vceApp, -2.0, 15.0);
+        for (let iter = 0; iter < 50; iter++) {
+            const em = evalEM(vbeInt, vceInt);
+            const f1 = vbeInt + em.ib * rb + em.ie * re - vbeApp;
+            const f2 = vceInt + em.ic * rc + em.ie * re - vceApp;
+            if (Math.abs(f1) < 1e-10 && Math.abs(f2) < 1e-10) break;
+
+            const j11 = 1 + em.dib_dvbe * rb + em.die_dvbe * re;
+            const j12 = em.dib_dvce * rb + em.die_dvce * re;
+            const j21 = em.dic_dvbe * rc + em.die_dvbe * re;
+            const j22 = 1 + em.dic_dvce * rc + em.die_dvce * re;
+            const det = j11 * j22 - j12 * j21;
+            if (Math.abs(det) < 1e-18) break;
+
+            let dVbe = -(j22 * f1 - j12 * f2) / det;
+            let dVce = -(-j21 * f1 + j11 * f2) / det;
+            const maxStep = 2.5 * vt;
+            const stepScale = Math.min(1, maxStep / Math.max(Math.abs(dVbe), Math.abs(dVce), 1e-12));
+            vbeInt += dVbe * stepScale;
+            vceInt += dVce * stepScale;
+        }
+
+        const em = evalEM(vbeInt, vceInt);
+        const vbcInt = em.vbc;
+        const vbcApp = vbeApp - vceApp;
+
+        // Junction built-in potentials & dynamic depletion widths
+        const epsS = mat.epsR * EPS0;
+        const vbiEB = clamp(vt * Math.log((ne * nb) / (ni * ni)), 0.15, mat.eg - 0.02);
+        const vbiCB = clamp(vt * Math.log((nb * nc) / (ni * ni)), 0.15, mat.eg - 0.02);
+
+        const barrierEB = Math.max(0.04, vbiEB - Math.min(vbeInt, vbiEB - 0.04));
+        const barrierCB = Math.max(0.04, vbiCB - Math.min(vbcInt, vbiCB - 0.04));
+
+        const wEBCm = Math.sqrt((2 * epsS / Q) * (1 / ne + 1 / nb) * barrierEB);
+        const wCBCm = Math.sqrt((2 * epsS / Q) * (1 / nb + 1 / nc) * barrierCB);
+
+        const wEBUm = wEBCm * 1e4;
+        const wCBUm = wCBCm * 1e4;
+
+        // Penetrations into neutral Base (Early Effect!)
+        const xBaseEB = wEBUm * (ne / (ne + nb));
+        const xBaseCB = wCBUm * (nc / (nb + nc));
+        const wbEffUm = Math.max(0.06, wbUm - 0.45 * xBaseEB - 0.55 * xBaseCB);
+        const punchThrough = wbEffUm <= 0.08;
+
+        // Operating Region classification
+        const ebForward = vbeInt > 0.48 && em.iF > 1e-6;
+        const cbForward = vbcInt > 0.42 && em.iR > 1e-6;
+        let region = 'Cutoff';
+        let regionKey = 'cutoff';
+        if (!ebForward && !cbForward) {
+            region = 'Cutoff (OFF)';
+            regionKey = 'cutoff';
+        } else if (ebForward && !cbForward) {
+            region = 'Forward-Active';
+            regionKey = 'active';
+        } else if (ebForward && cbForward) {
+            region = 'Saturation';
+            regionKey = 'saturation';
+        } else {
+            region = 'Reverse-Active';
+            regionKey = 'reverse';
+        }
+
+        const ic = em.ic;
+        const ib = em.ib;
+        const ie = em.ie;
+        const effectiveGain = Math.abs(ib) > 1e-11 ? ic / ib : 0;
+        const gm = Math.max(0, ic) / vt; // S (A/V)
+        const power = Math.abs(vceApp * ic) + Math.abs(vbeApp * ib);
+        const recombFrac = 1 - alphaF;
+
+        // Signed terminal voltages in standard E=0 reference:
+        // For NPN: V_B = +vbeApp, V_C = +vceApp
+        // For PNP: V_B = -vbeApp, V_C = -vceApp (so V_EB = +vbeApp, V_EC = +vceApp)
+        const sign = isPNP ? -1 : 1;
+
+        return {
+            polarity: isPNP ? 'pnp' : 'npn',
+            isPNP,
+            T, vt, ni, ne, nb, nc, wbUm, wbEffUm, punchThrough,
+            betaF, betaR, alphaF, alphaR, recombFrac, effectiveGain,
+            vbeApp, vceApp, vbcApp,
+            vbeSigned: sign * vbeApp,
+            vceSigned: sign * vceApp,
+            vbcSigned: sign * vbcApp,
+            vbeInt, vceInt, vbcInt,
+            vbiEB, vbiCB, barrierEB, barrierCB,
+            wEBUm, wCBUm, xBaseEB, xBaseCB,
+            ic, ib, ie,
+            iF: em.iF, iR: em.iR,
+            gm, power,
+            region, regionKey
+        };
+    }
+
+    function sampleBJTOutputCurves(rawConfig = {}, numPoints = 64) {
+        const cfg = { ...BJT_DEFAULTS, ...rawConfig };
+        const vbeLevels = [0.64, 0.68, 0.72, 0.76, 0.80];
+        const vceMax = 12.0;
+        return vbeLevels.map(vbeVal => {
+            const points = [];
+            let ibRef = 0;
+            for (let i = 0; i <= numPoints; i++) {
+                // Denser sampling in saturation knee (0..1 V)
+                const u = i / numPoints;
+                const vce = u < 0.35 ? (u / 0.35) * 1.0 : 1.0 + ((u - 0.35) / 0.65) * (vceMax - 1.0);
+                const r = solveBJT({ ...cfg, vbe: vbeVal, vce });
+                if (i === numPoints) ibRef = r.ib;
+                points.push({ vce, ic: r.ic });
+            }
+            return { vbe: vbeVal, ibRef, points };
+        });
+    }
+
+    // ─── Legacy Discrete Crystal Model (preserved for unit test compatibility) ─
     class Crystal {
         constructor(config) {
             this.config = { ...config };
@@ -89,7 +493,6 @@
         donorPosition(atom) { return { x: atom.x + .025, y: atom.y - .045 }; }
         neighbors(hole, occupied) {
             const target = this.bonds[hole.bond];
-            // Only adjacent bonds sharing a lattice atom can exchange a valence electron.
             return occupied.filter(s => {
                 const b = this.bonds[s.bond];
                 return b.id !== target.id && [b.a, b.b].some(id => id === target.a || id === target.b);
@@ -171,7 +574,6 @@
                 if (source) this.start('contactExtract', source, { x: left ? 0 : 1, y: source.y }, source.electron, { source: source.id });
                 return;
             }
-            // Neutral impurity states are resolved before equilibrium carrier events.
             for (const kind of ['donor', 'acceptor']) {
                 const group = this.dopants.filter(d => d.kind === kind);
                 const target = Math.round(group.length * physics.fraction);
@@ -269,7 +671,12 @@
         }
         step() { if (!this.event) this.nextEvent(true); this.finishEvent(); }
     }
-    const api = { Crystal, solve, density, clamp };
+
+    const api = {
+        MATERIALS, DIODE_DEFAULTS, BJT_DEFAULTS,
+        Crystal, solve, solveDiode, sampleDiodeIV, solveBJT, sampleBJTOutputCurves,
+        intrinsicDensity, density, clamp
+    };
     if (typeof module !== 'undefined' && module.exports) module.exports = api;
     else root.SemiconductorModel = api;
 })(typeof window !== 'undefined' ? window : globalThis);

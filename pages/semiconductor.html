@@ -4,142 +4,297 @@
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <meta name="theme-color" content="#000000">
-    <meta name="description" content="See how bonding electrons become free, how electron transfers move holes, and how heat, doping and voltage change one semiconductor crystal.">
-    <title>Electricsim · Inside a semiconductor</title>
+    <meta name="description" content="Interactive Semiconductor Physics Simulation: continuous carrier drift in doped crystals, PN junction diode bias & depletion physics, and NPN/PNP bipolar junction transistors.">
+    <title>Electricsim · Semiconductor Physics Simulation</title>
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
     <link rel="stylesheet" href="../css/research-theme.css?v=2">
-    <link rel="stylesheet" href="../css/semiconductor.css?v=6">
+    <link rel="stylesheet" href="../css/semiconductor.css?v=7">
 </head>
 <body>
     <canvas id="bgCanvas" aria-hidden="true"></canvas>
+
     <header class="topbar">
         <a class="hub-link" href="../index.html">← Electricsim</a>
-        <span class="lab-label">SEMICONDUCTOR LAB</span>
-        <button id="resetBtn" class="quiet-button" type="button">Reset sample</button>
+        <nav class="mode-switcher" role="tablist" aria-label="Semiconductor device mode">
+            <button type="button" role="tab" id="tabBulk" data-mode="bulk" aria-selected="true">⚛ Doping &amp; Crystal</button>
+            <button type="button" role="tab" id="tabDiode" data-mode="diode" aria-selected="false">▷| PN Junction Diode</button>
+            <button type="button" role="tab" id="tabBJT" data-mode="bjt" aria-selected="false">⏣ BJT Transistor</button>
+        </nav>
+        <button id="resetBtn" class="quiet-button" type="button">↻ Reset</button>
     </header>
+
     <main>
         <section class="intro">
-            <div><p class="eyebrow">ONE CRYSTAL. EVERY ELECTRON HAS A ROLE.</p>
-                <h1>Inside a semiconductor</h1>
-                <p>Warm it. Replace an atom. Apply voltage. Follow what the electrons actually do.</p>
+            <div>
+                <p id="heroEyebrow" class="eyebrow">SEMICONDUCTOR PHYSICS · CONTINUOUS CARRIER DYNAMICS</p>
+                <h1 id="heroTitle">Doped Semiconductor Crystal</h1>
+                <p id="heroSubtitle">Adjust material, doping density, temperature, and electric field to watch free electrons and holes drift through a vibrating crystal lattice.</p>
             </div>
-            <div class="sample-tag"><span class="status-light"></span> Silicon · 2D bonding model</div>
+            <div class="sample-tag"><span class="status-light"></span> <span id="heroTag">Silicon · 60 FPS Carrier Stream</span></div>
         </section>
+
         <div class="lab-layout">
-            <section class="crystal-panel" aria-labelledby="crystalTitle">
+            <section class="crystal-panel" aria-labelledby="stageTitle">
                 <div class="panel-heading">
-                    <div><p class="eyebrow">THE SAME STRUCTURE, DIFFERENT CONDITIONS</p><h2 id="crystalTitle">The silicon crystal</h2></div>
-                    <span id="sampleType" class="type-badge">Intrinsic</span>
+                    <div>
+                        <p id="stageEyebrow" class="eyebrow">BULK TRANSPORT &amp; DOPING</p>
+                        <h2 id="stageTitle">Carrier Drift &amp; Thermal Excitation</h2>
+                    </div>
+                    <span id="regimeBadge" class="type-badge">Intrinsic</span>
                 </div>
-                <div class="presets" role="group" aria-label="Try an experiment">
-                    <span>Try it</span><button type="button" data-preset="cold">Frozen · 0 K</button>
-                    <button type="button" data-preset="warm">Warm crystal</button>
-                    <button type="button" data-preset="n">N-type</button>
-                    <button type="button" data-preset="p">P-type + current</button>
-                </div>
-                <div class="legend" aria-label="Visual legend">
-                    <span><i class="dot bound"></i> Bond electron</span>
-                    <span><i class="dot free"></i> Free electron −</span>
-                    <span><i class="dot hole"></i> Hole = empty slot</span>
-                    <span><i class="dopant-symbol">P</i> / <i class="dopant-symbol acceptor-symbol">B</i> Dopant</span>
-                </div>
+
+                <div id="presetBar" class="presets" role="group" aria-label="Quick experiments"></div>
+                <div id="legendBar" class="legend" aria-label="Visual legend"></div>
+
                 <div class="crystal-frame">
-                    <canvas id="crystalCanvas" role="img" aria-label="Silicon crystal with occupied bond states and free electrons" aria-describedby="crystalDescription"></canvas>
-                    <p id="crystalDescription" class="sr-only"></p>
+                    <canvas id="simCanvas" role="img" aria-label="Interactive semiconductor physics visualization"></canvas>
                 </div>
-                <div class="scene-footer"><span id="sceneHint">Click a bond electron to follow it.</span><span>Particle count and motion are magnified</span></div>
-                <section class="transfer-closeup" aria-labelledby="transferTitle">
-                    <div class="transfer-heading"><h3 id="transferTitle">How a hole is filled</h3><span>Same event · enlarged bond states</span></div>
-                    <canvas id="transferCanvas" role="img" aria-describedby="transferExplanation"></canvas>
-                    <p id="transferExplanation">Choose P-type + current to follow an electron filling a neighboring vacancy.</p>
-                </section>
-                <div class="transfer-guide" aria-label="Electron transfer sequence">
-                    <span id="transferBefore">1 · Occupied bond + vacancy</span><b aria-hidden="true">→</b>
-                    <span id="transferDuring">2 · Electron transfers</span><b aria-hidden="true">→</b>
-                    <span id="transferAfter">3 · Old bond becomes empty</span>
-                </div>
-                <p class="transfer-note">Slow-motion teaching view of valence-band transport. Dots mark electron states; the transfer path is schematic. Amber rings mark missing electrons.</p>
-                <div class="playback" role="group" aria-label="Animation controls">
+
+                <div class="playback" role="group" aria-label="Playback controls">
                     <button id="pauseBtn" class="primary-button" type="button" aria-pressed="false">Ⅱ Pause</button>
-                    <button id="stepBtn" type="button">Step one event</button>
-                    <label class="speed-control" for="speedSelect">Speed <select id="speedSelect"><option value="0.35">Slow</option><option value="1" selected>Normal</option><option value="2">Fast</option></select></label>
-                    <button id="followElectronBtn" type="button" aria-pressed="false">Follow electron</button>
-                    <button id="followHoleBtn" type="button" aria-pressed="false">Follow hole</button>
+                    <label class="speed-control" for="speedSelect">
+                        Speed
+                        <select id="speedSelect">
+                            <option value="0.5">0.5×</option>
+                            <option value="1" selected>1×</option>
+                            <option value="1.8">1.8×</option>
+                        </select>
+                    </label>
+                    <div class="live-insight" role="status" aria-live="polite">
+                        <span class="insight-dot" aria-hidden="true"></span>
+                        <span id="insightText">Apply voltage or dope the crystal to drive continuous carrier drift.</span>
+                    </div>
                 </div>
-                <div class="event-card" role="status" aria-live="polite" aria-atomic="true">
-                    <span class="event-icon" aria-hidden="true">↳</span>
-                    <div><span id="eventTitle" class="eyebrow">WATCH WHAT CHANGES</span><p id="eventText">Two shared electrons occupy each covalent bond. A hole is an empty electron state.</p></div>
+
+                <div class="plots-grid">
+                    <section class="plot-card" aria-labelledby="plotATitle">
+                        <div class="plot-heading">
+                            <h3 id="plotATitle">Energy Band Diagram</h3>
+                            <span id="plotASub">Eᴄ · Eꜰ · Eᴠ</span>
+                        </div>
+                        <canvas id="plotCanvasA" class="plot-canvas"></canvas>
+                        <p id="plotACaption" class="plot-caption">Fermi level shifts toward Eᴄ in N-type and toward Eᴠ in P-type material.</p>
+                    </section>
+                    <section class="plot-card" aria-labelledby="plotBTitle">
+                        <div class="plot-heading">
+                            <h3 id="plotBTitle">Carrier Concentrations</h3>
+                            <span id="plotBSub">Log scale · cm⁻³</span>
+                        </div>
+                        <canvas id="plotCanvasB" class="plot-canvas"></canvas>
+                        <p id="plotBCaption" class="plot-caption">Mass-action law holds at equilibrium: n · p = nᵢ².</p>
+                    </section>
                 </div>
-                <section class="energy-section" aria-labelledby="energyTitle">
-                    <div class="energy-heading"><h3 id="energyTitle">Where is the electron’s energy?</h3><span>Same electron · a second view</span></div>
-                    <canvas id="energyCanvas" role="img" aria-describedby="energyDescription"></canvas>
-                    <p id="energyDescription" class="energy-caption">Bound electrons occupy the valence band. Free electrons occupy the conduction band. Vertical position here means energy, not height in the crystal.</p>
-                </section>
             </section>
-            <aside class="controls" aria-label="Change the crystal">
-                <section class="control-section">
-                    <div class="control-title"><span class="control-number">01</span><h2>Temperature</h2><output id="temperatureOut" for="temperatureSlider">300 K</output></div>
-                    <label class="sr-only" for="temperatureSlider">Temperature in kelvin</label>
-                    <input id="temperatureSlider" type="range" min="0" max="700" step="5" value="300">
-                    <div class="range-labels"><span>0 K</span><button id="roomBtn" type="button">Room · 300 K</button><span>700 K</span></div>
-                    <p>Heat can free a bond electron, leaving a hole. Watch its energy rise into the conduction band.</p>
-                </section>
-                <section class="control-section">
-                    <div class="control-title"><span class="control-number violet">02</span><h2>Doping</h2></div>
-                    <label for="dopingSelect">Replace silicon with</label>
-                    <select id="dopingSelect"><option value="intrinsic">No dopant · intrinsic</option><option value="donor">Phosphorus · donor (N-type)</option><option value="acceptor">Boron · acceptor (P-type)</option><option value="both">Both · compensation</option></select>
-                    <div id="donorControl" hidden>
-                        <div class="label-row"><label for="donorSlider">Donor density</label><output id="donorOut" for="donorSlider">Off</output></div>
-                        <input id="donorSlider" type="range" min="0" max="61" step="1" value="0">
-                        <div class="range-labels"><span>Off / 10¹²</span><span>10¹⁵</span><span>10¹⁸ cm⁻³</span></div>
-                    </div>
-                    <div id="acceptorControl" hidden>
-                        <div class="label-row"><label for="acceptorSlider">Acceptor density</label><output id="acceptorOut" for="acceptorSlider">Off</output></div>
-                        <input id="acceptorSlider" type="range" min="0" max="61" step="1" value="0">
-                        <div class="range-labels"><span>Off / 10¹²</span><span>10¹⁵</span><span>10¹⁸ cm⁻³</span></div>
-                    </div>
-                    <div id="placementControls" hidden>
-                        <label id="placementLabel" for="placementSelect">Click tool</label>
-                        <select id="placementSelect"><option value="donor">Place phosphorus donor</option><option value="acceptor">Place boron acceptor</option></select>
-                        <button id="addDopantBtn" type="button" class="wide-button">Substitute a host atom</button>
-                    </div>
-                    <p id="dopingHint">A pure crystal has no impurity atoms. Select a dopant to see its extra electron or empty bonding state.</p>
-                </section>
-                <section class="control-section">
-                    <div class="control-title"><span class="control-number green">03</span><h2>Current flow</h2></div>
-                    <label class="switch-row" for="powerToggle"><span>Apply voltage</span><input id="powerToggle" type="checkbox" role="switch"></label>
-                    <div class="label-row"><label for="voltageSlider">Potential difference</label><output id="voltageOut" for="voltageSlider">+0.10 V</output></div>
-                    <input id="voltageSlider" type="range" min="-0.2" max="0.2" step="0.01" value="0.1">
-                    <div class="range-labels"><span>−0.20 V</span><span>0</span><span>+0.20 V</span></div>
-                    <button id="reverseBtn" type="button" class="wide-button">⇄ Reverse polarity</button>
-                    <p id="currentHint">Switch on voltage to produce directed flow. With voltage off, electrons still move thermally.</p>
-                </section>
+
+            <!-- ═══ RIGHT SIDEBAR: MODE-SPECIFIC CONTROLS ═══ -->
+            <aside class="controls" aria-label="Simulation parameters">
+
+                <!-- 1. BULK DOPING CONTROLS -->
+                <div id="controlsBulk" class="mode-controls">
+                    <section class="control-section">
+                        <div class="control-title"><span class="control-number">01</span><h2>Material &amp; Heat</h2><output id="bulkTempOut" for="bulkTempSlider">300 K</output></div>
+                        <label for="bulkMaterialSelect">Semiconductor crystal</label>
+                        <select id="bulkMaterialSelect">
+                            <option value="si" selected>Silicon (Si · Eɢ = 1.12 eV)</option>
+                            <option value="ge">Germanium (Ge · Eɢ = 0.67 eV)</option>
+                            <option value="gaas">Gallium Arsenide (GaAs · Eɢ = 1.42 eV)</option>
+                        </select>
+                        <div class="label-row"><label for="bulkTempSlider">Temperature (T)</label><button id="bulkRoomBtn" class="inline-link" type="button">Room · 300 K</button></div>
+                        <input id="bulkTempSlider" type="range" min="50" max="700" step="5" value="300">
+                        <div class="range-labels"><span>50 K</span><span>300 K</span><span>700 K</span></div>
+                        <p>Higher temperature excites more electron–hole pairs and increases lattice vibration scattering.</p>
+                    </section>
+
+                    <section class="control-section">
+                        <div class="control-title"><span class="control-number violet">02</span><h2>Doping</h2></div>
+                        <label for="bulkDopingSelect">Impurity profile</label>
+                        <select id="bulkDopingSelect">
+                            <option value="intrinsic">Intrinsic (Pure crystal)</option>
+                            <option value="donor" selected>N-type · Phosphorus donors (P⁺)</option>
+                            <option value="acceptor">P-type · Boron acceptors (B⁻)</option>
+                            <option value="both">Compensated (Donors + Acceptors)</option>
+                        </select>
+                        <div id="bulkDonorWrap">
+                            <div class="label-row"><label for="bulkDonorSlider">Donor density (Nᴅ)</label><output id="bulkDonorOut" for="bulkDonorSlider">1.0 × 10¹⁶ cm⁻³</output></div>
+                            <input id="bulkDonorSlider" type="range" min="0" max="61" step="1" value="41">
+                            <div class="range-labels"><span>Off</span><span>10¹⁵</span><span>10¹⁸ cm⁻³</span></div>
+                        </div>
+                        <div id="bulkAcceptorWrap" hidden>
+                            <div class="label-row"><label for="bulkAcceptorSlider">Acceptor density (Nₐ)</label><output id="bulkAcceptorOut" for="bulkAcceptorSlider">Off</output></div>
+                            <input id="bulkAcceptorSlider" type="range" min="0" max="61" step="1" value="0">
+                            <div class="range-labels"><span>Off</span><span>10¹⁵</span><span>10¹⁸ cm⁻³</span></div>
+                        </div>
+                        <p id="bulkDopingHint">Phosphorus adds free conduction electrons while leaving fixed positive P⁺ donor ions.</p>
+                    </section>
+
+                    <section class="control-section">
+                        <div class="control-title"><span class="control-number green">03</span><h2>Electric Field &amp; Drift</h2><output id="bulkVoltOut" for="bulkVoltSlider">+0.60 V</output></div>
+                        <label class="switch-row" for="bulkPowerToggle"><span>Apply bias voltage</span><input id="bulkPowerToggle" type="checkbox" role="switch" checked></label>
+                        <div class="label-row"><label for="bulkVoltSlider">Potential difference (V)</label></div>
+                        <input id="bulkVoltSlider" type="range" min="-2.0" max="2.0" step="0.05" value="0.60">
+                        <div class="range-labels"><span>−2.0 V</span><span>0 V</span><span>+2.0 V</span></div>
+                        <button id="bulkReverseBtn" type="button" class="wide-button">⇄ Reverse Polarity</button>
+                        <p id="bulkFieldHint">Electrons drift opposite to E; holes drift along E.</p>
+                    </section>
+                </div>
+
+                <!-- 2. PN JUNCTION DIODE CONTROLS -->
+                <div id="controlsDiode" class="mode-controls" hidden>
+                    <section class="control-section">
+                        <div class="control-title"><span class="control-number">01</span><h2>Bias Voltage</h2><output id="diodeBiasOut" for="diodeBiasSlider">0.00 V</output></div>
+                        <div class="label-row">
+                            <label for="diodeBiasSlider">Applied voltage (Vₐ)</label>
+                            <span class="quick-mini">
+                                <button id="diodeEqBtn" class="inline-link" type="button">0 V</button>
+                                <button id="diodeFwdBtn" class="inline-link" type="button">+0.8 V</button>
+                            </span>
+                        </div>
+                        <input id="diodeBiasSlider" type="range" min="-8.0" max="1.4" step="0.02" value="0.0">
+                        <div class="range-labels"><span>−8 V (Rev)</span><span>0 V</span><span>+1.4 V (Fwd)</span></div>
+                        <label for="diodeMaterialSelect" class="top-gap">Semiconductor material</label>
+                        <select id="diodeMaterialSelect">
+                            <option value="si" selected>Silicon (Si · Vγ ≈ 0.7 V)</option>
+                            <option value="ge">Germanium (Ge · Vγ ≈ 0.3 V)</option>
+                            <option value="gaas">Gallium Arsenide (GaAs · Vγ ≈ 1.2 V)</option>
+                        </select>
+                        <p>Forward bias lowers the barrier and shrinks the depletion zone. Reverse bias widens it until breakdown.</p>
+                    </section>
+
+                    <section class="control-section">
+                        <div class="control-title"><span class="control-number violet">02</span><h2>Junction Doping</h2></div>
+                        <div class="label-row"><label for="diodeNaSlider">P-side acceptors (Nₐ)</label><output id="diodeNaOut" for="diodeNaSlider">1.0 × 10¹⁶ cm⁻³</output></div>
+                        <input id="diodeNaSlider" type="range" min="14" max="18" step="0.1" value="16">
+                        <div class="range-labels"><span>10¹⁴</span><span>10¹⁶</span><span>10¹⁸ cm⁻³</span></div>
+
+                        <div class="label-row"><label for="diodeNdSlider">N-side donors (Nᴅ)</label><output id="diodeNdOut" for="diodeNdSlider">1.0 × 10¹⁶ cm⁻³</output></div>
+                        <input id="diodeNdSlider" type="range" min="14" max="18" step="0.1" value="16">
+                        <div class="range-labels"><span>10¹⁴</span><span>10¹⁶</span><span>10¹⁸ cm⁻³</span></div>
+                        <p>Depletion penetrates farther into the lightly doped side so fixed charges balance: Nₐxₚ = Nᴅxₙ.</p>
+                    </section>
+
+                    <section class="control-section">
+                        <div class="control-title"><span class="control-number green">03</span><h2>Thermal &amp; Breakdown</h2></div>
+                        <div class="label-row"><label for="diodeTempSlider">Temperature (T)</label><output id="diodeTempOut" for="diodeTempSlider">300 K</output></div>
+                        <input id="diodeTempSlider" type="range" min="200" max="480" step="5" value="300">
+                        <div class="range-labels"><span>200 K</span><span>300 K</span><span>480 K</span></div>
+
+                        <div class="label-row"><label for="diodeVbrSlider">Breakdown voltage (Vʙʀ)</label><output id="diodeVbrOut" for="diodeVbrSlider">6.0 V</output></div>
+                        <input id="diodeVbrSlider" type="range" min="2.5" max="10.0" step="0.5" value="6.0">
+                        <div class="range-labels"><span>2.5 V</span><span>6.0 V</span><span>10.0 V</span></div>
+
+                        <div class="label-row"><label for="diodeRsSlider">Series resistance (Rₛ)</label><output id="diodeRsOut" for="diodeRsSlider">8 Ω</output></div>
+                        <input id="diodeRsSlider" type="range" min="2" max="50" step="1" value="8">
+                        <div class="range-labels"><span>2 Ω</span><span>25 Ω</span><span>50 Ω</span></div>
+                    </section>
+                </div>
+
+                <!-- 3. BJT TRANSISTOR CONTROLS (NPN PRIMARY + PNP) -->
+                <div id="controlsBJT" class="mode-controls" hidden>
+                    <section class="control-section">
+                        <div class="control-title"><span class="control-number">01</span><h2>Polarity &amp; Bias</h2><output id="bjtPolOut">NPN</output></div>
+                        <div class="polarity-toggle" role="group" aria-label="Transistor polarity">
+                            <button id="btnNPN" type="button" aria-pressed="true">NPN <small>n⁺-p-n</small></button>
+                            <button id="btnPNP" type="button" aria-pressed="false">PNP <small>p⁺-n-p</small></button>
+                        </div>
+
+                        <div class="label-row"><label id="bjtVbeLabel" for="bjtVbeSlider">Base–Emitter (Vʙᴇ)</label><output id="bjtVbeOut" for="bjtVbeSlider">+0.72 V</output></div>
+                        <input id="bjtVbeSlider" type="range" min="-1.0" max="0.95" step="0.01" value="0.72">
+                        <div class="range-labels"><span>−1.0 V</span><span>0.7 V</span><span>+0.95 V</span></div>
+
+                        <div class="label-row"><label id="bjtVceLabel" for="bjtVceSlider">Collector–Emitter (Vᴄᴇ)</label><output id="bjtVceOut" for="bjtVceSlider">+5.00 V</output></div>
+                        <input id="bjtVceSlider" type="range" min="-1.5" max="12.0" step="0.05" value="5.0">
+                        <div class="range-labels"><span>−1.5 V</span><span>0.2 V</span><span>+12.0 V</span></div>
+                        <p id="bjtBiasHint">Forward-biasing EBJ injects electrons from n⁺ Emitter into thin p Base; reverse-biased CBJ sweeps ~99% into Collector.</p>
+                    </section>
+
+                    <section class="control-section">
+                        <div class="control-title"><span class="control-number violet">02</span><h2>Geometry &amp; Doping</h2></div>
+                        <div class="label-row"><label for="bjtWbSlider">Base width (Wʙ)</label><output id="bjtWbOut" for="bjtWbSlider">0.80 µm</output></div>
+                        <input id="bjtWbSlider" type="range" min="0.25" max="2.60" step="0.05" value="0.80">
+                        <div class="range-labels"><span>0.25 µm (High β)</span><span>2.6 µm (Low β)</span></div>
+
+                        <div class="label-row"><label for="bjtNeSlider">Emitter doping (Nᴇ)</label><output id="bjtNeOut" for="bjtNeSlider">10¹⁹·⁰ cm⁻³</output></div>
+                        <input id="bjtNeSlider" type="range" min="17.5" max="19.5" step="0.1" value="19.0">
+                        <div class="range-labels"><span>10¹⁷·⁵</span><span>10¹⁸·⁵</span><span>10¹⁹·⁵</span></div>
+
+                        <div class="label-row"><label for="bjtNbSlider">Base doping (Nʙ)</label><output id="bjtNbOut" for="bjtNbSlider">10¹⁶·⁰ cm⁻³</output></div>
+                        <input id="bjtNbSlider" type="range" min="15.0" max="17.0" step="0.1" value="16.0">
+                        <div class="range-labels"><span>10¹⁵</span><span>10¹⁶</span><span>10¹⁷</span></div>
+                    </section>
+
+                    <section class="control-section">
+                        <div class="control-title"><span class="control-number green">03</span><h2>Gain, Early &amp; Heat</h2></div>
+                        <div class="label-row"><label for="bjtBetaSlider">Nominal gain (β₀)</label><output id="bjtBetaOut" for="bjtBetaSlider">100</output></div>
+                        <input id="bjtBetaSlider" type="range" min="20" max="300" step="5" value="100">
+                        <div class="range-labels"><span>20</span><span>150</span><span>300</span></div>
+
+                        <div class="label-row"><label for="bjtVaSlider">Early voltage (Vᴀ)</label><output id="bjtVaOut" for="bjtVaSlider">100 V</output></div>
+                        <input id="bjtVaSlider" type="range" min="25" max="200" step="5" value="100">
+                        <div class="range-labels"><span>25 V (Steep)</span><span>200 V (Flat)</span></div>
+
+                        <div class="label-row"><label for="bjtTempSlider">Temperature (T)</label><output id="bjtTempOut" for="bjtTempSlider">300 K</output></div>
+                        <input id="bjtTempSlider" type="range" min="220" max="420" step="5" value="300">
+                        <div class="range-labels"><span>220 K</span><span>300 K</span><span>420 K</span></div>
+                    </section>
+                </div>
             </aside>
-            <section class="results" aria-label="Live results">
-                <div class="result-heading"><h2>What changed?</h2><span>Drawn sample counts · representative scale</span></div>
+
+            <!-- ═══ 4-CARD LIVE METRICS STRIP ═══ -->
+            <section class="results" aria-label="Live physical measurements">
+                <div class="result-heading">
+                    <h2 id="resultsTitle">Live Physical Readouts</h2>
+                    <span id="resultsSub">Equilibrium &amp; transport quantities</span>
+                </div>
                 <div class="result-grid">
-                    <div><span>Bond electrons</span><strong id="boundCount">90</strong><small>occupy shared bond states</small></div>
-                    <div class="electron-result"><span>Free electrons</span><strong id="freeCount">0</strong><small id="nOut">n = 1.50 × 10¹⁰ cm⁻³</small></div>
-                    <div class="hole-result"><span>Mobile holes</span><strong id="holeCount">0</strong><small id="pOut">p = 1.50 × 10¹⁰ cm⁻³</small></div>
-                    <div><span>Calculated current</span><strong id="currentOut">0 A</strong><small id="currentDirection">No applied field</small></div>
+                    <div class="kpi-card" id="kpiCard1">
+                        <span id="kpiLabel1">Free electrons (n)</span>
+                        <strong id="kpiVal1">—</strong>
+                        <small id="kpiSub1">—</small>
+                    </div>
+                    <div class="kpi-card electron-result" id="kpiCard2">
+                        <span id="kpiLabel2">Mobile holes (p)</span>
+                        <strong id="kpiVal2">—</strong>
+                        <small id="kpiSub2">—</small>
+                    </div>
+                    <div class="kpi-card hole-result" id="kpiCard3">
+                        <span id="kpiLabel3">Conductivity (σ)</span>
+                        <strong id="kpiVal3">—</strong>
+                        <small id="kpiSub3">—</small>
+                    </div>
+                    <div class="kpi-card accent-result" id="kpiCard4">
+                        <span id="kpiLabel4">Total Current (I)</span>
+                        <strong id="kpiVal4">—</strong>
+                        <small id="kpiSub4">—</small>
+                    </div>
                 </div>
             </section>
+
+            <!-- ═══ EXPANDABLE EQUATIONS & MODEL NOTES ═══ -->
             <details class="details-panel">
-                <summary>More detail <span>Physics, equations &amp; model notes</span></summary>
+                <summary>Physics Reference &amp; Detailed Measurements <span>Equations, secondary metrics &amp; accessibility</span></summary>
                 <div class="detail-grid">
-                    <section><h3>How to read this model</h3><p>Each line is a covalent bond with two shared outer electrons. Inner-shell electrons are omitted. This straight grid is a 2D teaching diagram of silicon’s 3D tetrahedral bonding.</p><p>Hole hopping shows how electron transfers displace a vacancy. It is a simplified representation of valence-band transport. At the edges, contacts can supply or collect electrons.</p><p>Colored circles around P or B stay at their lattice sites: P⁺ donated an electron; B⁻ captured one. A neutral donor keeps its extra electron nearby.</p></section>
-                    <section><h3>Physical measurements</h3><dl id="physicalReadouts"></dl><p>Bulk values are equilibrium estimates. The drawn sample approaches its representative population through individual events; its particle counts are not densities.</p></section>
-                    <section><h3>Materials &amp; energy bands</h3><p>Silicon and germanium each have four valence electrons for bonding. At room temperature, their approximate gaps are 1.12 eV and 0.67 eV. Gallium arsenide is a III–V compound with an approximate 1.42 eV gap. This interactive lattice specifically models silicon.</p><p>Conductors have partially filled bands or overlapping bands; insulators have a large gap; semiconductors have a smaller gap that permits thermally excited carriers. One electron-volt is 1.602 × 10⁻¹⁹ joules.</p></section>
-                    <section><h3>Majority carriers &amp; Fermi level</h3><p>In intrinsic material, n = p = nᵢ. Donor doping makes electrons the majority carriers; acceptor doping makes holes the majority carriers. The opposite carrier type remains present as a minority population.</p><p>The Fermi level describes equilibrium occupation, not an electron’s trajectory. It shifts toward the conduction band for N-type and toward the valence band for P-type. At low temperature, dopants can remain neutral (freeze-out); at sufficiently high temperature, intrinsic generation can dominate.</p></section>
-                    <section><h3>Equations behind the experiment</h3><p class="equation">np = nᵢ²<br>n − p = Nᴅ⁺ − Nₐ⁻<br>E = V / L<br>Jₙ = qnμₙE · Jₚ = qpμₚE<br>I = (Jₙ + Jₚ)A</p><p>For silicon at 300 K: Eɢ = 1.12 eV and nᵢ ≈ 1.5 × 10¹⁰ cm⁻³. Temperature and doping affect both carrier populations and mobility.</p><p>Diffusion is driven by a concentration gradient: Jₙ = qDₙ dn/dx and Jₚ = −qDₚ dp/dx. The main experiment here uses a uniform sample and illustrates drift.</p></section>
-                    <section><h3>Assumptions &amp; accessibility</h3><p>Energy-band transitions are teaching animations between allowed states, not stable states inside the forbidden gap. Freeze-out uses a smooth approximation. The classical carrier model and fixed 1.12 eV gap are approximate, especially at very low temperature or high doping.</p><p>Concentration is logarithmically mapped to at most six visible dopants of each type. Temperature adds up to seven representative thermal pairs. Decreasing dopant count prepares a new neutral sample; increasing it retains existing carriers.</p><label class="switch-row" for="reducedMotionToggle"><span>Reduced motion · manual stepping</span><input id="reducedMotionToggle" type="checkbox"></label><label class="switch-row" for="contrastToggle"><span>High contrast</span><input id="contrastToggle" type="checkbox"></label></section>
+                    <section>
+                        <h3>Detailed Measurements</h3>
+                        <dl id="physicalReadouts"></dl>
+                    </section>
+                    <section>
+                        <h3>Governing Equations</h3>
+                        <p class="equation" id="equationsBlock"></p>
+                        <p id="equationsNote"></p>
+                        <div class="access-controls">
+                            <label class="switch-row" for="reducedMotionToggle"><span>Reduced motion</span><input id="reducedMotionToggle" type="checkbox"></label>
+                            <label class="switch-row" for="contrastToggle"><span>High contrast</span><input id="contrastToggle" type="checkbox"></label>
+                        </div>
+                    </section>
                 </div>
             </details>
         </div>
-        <footer>Explore the cause. Follow the electron. Read the consequence.</footer>
+
+        <footer>Electricsim · Semiconductor Physics Simulation — Doping, PN Junction Diode &amp; Bipolar Junction Transistor</footer>
     </main>
-    <script src="../js/semiconductor-model.js?v=2"></script>
-    <script src="../js/semiconductor.js?v=6"></script>
+
+    <script src="../js/semiconductor-model.js?v=3"></script>
+    <script src="../js/semiconductor.js?v=7"></script>
     <script src="../js/shared-bg.js"></script>
 </body>
 </html>

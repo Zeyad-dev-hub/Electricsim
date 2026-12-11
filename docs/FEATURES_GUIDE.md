@@ -6,13 +6,13 @@ A plain-language reference for every lab, button, checkbox, slider, dropdown, an
 
 ## 1. Electricsim Hub (`index.html`)
 
-The starting page that connects all 9 simulations and virtual labs, organized into two titled sections with divider lines:
+The starting page that connects all **10** simulations and virtual labs, organized into two titled sections with divider lines:
 
 - **Simulations (5 physics simulations):** Electrostatics Simulator, Conductivity Explorer, Gauss's Law Explorer, Capacitor Physics Explorer, and Semiconductor Physics Simulation.
-- **Virtual Labs (4 interactive labs):** Capacitor Networks, Logic Lab, Electronics Lab, and Circuits Lab.
+- **Virtual Labs (5 interactive labs):** Circuits Lab, Electronics Lab, Logic Lab, Logic IC Lab, and Capacitor Networks.
 - **Find a simulation or lab (Search box):** Type any simulation/lab name or physics topic to filter cards in real time; empty sections hide automatically while filtering.
-- **Clear button:** Appears when you type in the search box; clears your search and restores both sections and all 9 modules.
-- **Module count (`9 modules`):** Shows how many cards match your current search.
+- **Clear button:** Appears when you type in the search box; clears your search and restores both sections and all 10 modules.
+- **Module count (`10 modules`):** Shows how many cards match your current search.
 - **Compact Color-Accented Cards:** Each card shows its colored gradient title and accent underline bar—click or tap any card to open that module.
 
 ---
@@ -177,45 +177,45 @@ Watch free electrons drift and collide with lattice atoms inside a wire as you c
 
 ## 7. Semiconductor Physics Simulation (`semiconductor.html`)
 
-Explore a silicon crystal lattice, see how heat and doping create free electrons and holes, and watch current flow when voltage is applied.
+A high-speed, 60 FPS three-mode semiconductor device workbench rendered in the continuous glowing-stream style of the Conductivity Explorer: **Doping & Crystal**, **PN Junction Diode**, and **BJT Transistor (NPN / PNP)**.
 
-### Top Bar & Presets
+### Top Bar & Mode Switcher
 - **← Electricsim:** Returns to the main Electricsim Hub page.
-- **Reset sample:** Resets the crystal back to its default intrinsic room-temperature state.
-- **Try it (Experiment Presets):**
-  - **Frozen · 0 K:** Sets temperature to `0 K` with no free carriers—all electrons stay locked in bonds.
-  - **Warm crystal:** Raises temperature to create thermally freed electrons and matching holes.
-  - **N-type:** Adds Phosphorus donor atoms to supply extra free electrons.
-  - **P-type + current:** Adds Boron acceptor atoms and turns on voltage so you can watch holes move.
+- **Mode Switcher (`⚛ Doping & Crystal` · `▷| PN Junction Diode` · `⏣ BJT Transistor`):** Switches instantly between bulk doped crystal transport, PN junction bias/depletion physics, and NPN/PNP bipolar junction transistor operation.
+- **↻ Reset:** Resets the active mode back to its default parameters.
+- **Playback Strip:** Includes **Ⅱ Pause / ▶ Play**, **Speed (`0.5×`, `1×`, `1.8×`)**, and a live one-line physics insight banner.
 
-### Crystal, Closeup & Playback Controls
-- **Click a bond electron on the crystal:** Highlights that electron so you can follow its motion.
-- **How a hole is filled (Closeup view):** Enlarged 3-step view showing a neighboring electron jumping into an empty bond (hole).
-- **Ⅱ Pause / Resume:** Pauses or resumes the particle animation.
-- **Step one event:** Advances the simulation by one single event while paused.
-- **Speed (dropdown):** Changes animation speed (*Slow*, *Normal*, *Fast*).
-- **Follow electron:** Highlights and tracks a free electron across the crystal and energy band diagram.
-- **Follow hole:** Highlights and tracks a hole across the crystal.
-- **Where is the electron’s energy? (Energy diagram):** Shows bound electrons in the lower valence band and free electrons in the upper conduction band.
+### Mode 1: Doping & Crystal (`⚛ Doping & Crystal`)
+- **Presets:** `Cold · 77 K`, `Intrinsic · 300 K`, `Hot · 620 K`, `N-Type + Drift`, `P-Type + Drift`, `Compensated`.
+- **Main Viewport:** Vibrating Si, Ge, or GaAs crystal bar with fixed `P⁺`/`B⁻` ionized dopant cores, glowing terminal pads, animated electric-field arrows, thermal heat glow, and continuous high-speed glowing electron (`e⁻`) and hole (`h⁺`) streams with quadratic-Bezier motion trails.
+- **Controls:**
+  - **01 Material & Heat:** Semiconductor crystal (`Si`, `Ge`, `GaAs`), **Temperature (`50 K – 700 K`)**, and **Room · 300 K** shortcut.
+  - **02 Doping:** Impurity profile (*Intrinsic*, *N-type P⁺*, *P-type B⁻*, *Compensated*) plus log-scale **Donor ($N_D$)** and **Acceptor ($N_A$)** density sliders (`10¹² – 10¹⁸ cm⁻³`).
+  - **03 Electric Field & Drift:** **Apply bias voltage** toggle, **Potential difference (`−2.0 V` to `+2.0 V`)** slider, and **⇄ Reverse Polarity** button.
+- **Dual Live Plots:** **Energy Band Diagram** ($E_c, E_F, E_v, E_D, E_A$) and **Carrier Concentrations & Current Share** ($\log_{10}$ bars for $n, p, n_i, N_D^+, N_A^-$ plus $e^-$ vs $h^+$ current split).
 
-### Right Control Panel
-- **01 Temperature:**
-  - **Temperature slider:** Adjusts crystal temperature from `0 K` to `700 K`.
-  - **Room · 300 K button:** Jumps straight to room temperature (`300 K`).
-- **02 Doping:**
-  - **Replace silicon with (dropdown):** Choose *No dopant · intrinsic*, *Phosphorus · donor (N-type)*, *Boron · acceptor (P-type)*, or *Both · compensation*.
-  - **Donor density / Acceptor density sliders:** Appear when a dopant is selected to control how much impurity is added.
-  - **Click tool (dropdown) & Substitute a host atom button:** Appears when doping is active; lets you pick donor or acceptor and manually replace a silicon atom in the lattice.
-- **03 Current flow:**
-  - **Apply voltage (switch):** Turns the external electric field on or off.
-  - **Potential difference slider:** Sets the applied voltage from `-0.20 V` to `+0.20 V`.
-  - **⇄ Reverse polarity button:** Flips the voltage sign (`+` ↔ `−`) to reverse current direction.
+### Mode 2: PN Junction Diode (`▷| PN Junction Diode`)
+- **Presets:** `Equilibrium (0 V)`, `Reverse Bias (−3 V)`, `Knee Threshold`, `Forward (+0.85 V)`, `Breakdown (−7 V)`, `Asymmetric P⁺N`.
+- **Main Viewport:** P-region (`h⁺`) | Dynamic Depletion Region (uncovered fixed `⊖` and `⊕` ions, animated internal $\mathbf{E}_{\text{int}}$ arrows) | N-region (`e⁻`) with Anode/Cathode pads. Shows depletion collapsing in forward conduction, widening asymmetrically ($N_A x_p = N_D x_n$) in reverse bias, and bursting into avalanche streams at $-V_{BR}$.
+- **Controls:**
+  - **01 Bias Voltage:** **Applied voltage ($V_a$: `−8.0 V` to `+1.4 V`)** with `0 V` / `+0.8 V` shortcuts and **Material (`Si`, `Ge`, `GaAs`)**.
+  - **02 Junction Doping:** **P-side acceptors ($N_A$)** and **N-side donors ($N_D$)** (`10¹⁴ – 10¹⁸ cm⁻³`).
+  - **03 Thermal & Breakdown:** **Temperature (`200–480 K`)**, **Breakdown Voltage ($V_{BR}$: `2.5–10 V`)**, and **Series Resistance ($R_s$: `2–50 Ω`)**.
+- **Dual Live Plots:** **Spatial Energy Band Bending** ($E_c(x), E_v(x), E_{Fp}, E_{Fn}$ showing $q(V_{bi} - V_a)$) and **Live I–V Characteristic Curve** with glowing real-time operating-point dot.
 
-### Results & Extra Details
-- **What changed? (Live Results):** Shows live counts of **Bond electrons**, **Free electrons ($n$)**, **Mobile holes ($p$)**, and **Calculated current ($I$)**.
-- **More detail (expandable section):** Contains physics notes, equations, and two accessibility switches:
-  - **Reduced motion · manual stepping:** Switches to calmer, manual-stepping animation.
-  - **High contrast:** Increases visual contrast for easier reading.
+### Mode 3: BJT Transistor (`⏣ BJT Transistor`)
+- **Polarity Toggle:** **NPN (`n⁺-p-n`, primary default)** and **PNP (`p⁺-n-p`)** switcher updating regions, majority carrier streams, signed terminal voltages, and plot axes.
+- **Presets:** `Active (Amplifier)`, `Cutoff (OFF)`, `Saturation (Switch)`, `Thin Base (High β)`, `Early Effect (11 V)`, `Reverse-Active`.
+- **Main Viewport:** Three-region `Emitter | Thin Base | Collector` cross-section with metallic `E`, `C`, and bottom `B` terminals, dual dynamic depletion zones (`EBJ` and `CBJ` showing Early-effect base narrowing $W_{B,\text{eff}}$), high-speed emitter-to-collector majority carrier sweep, base-supplied recombination flashes, and live $I_E = I_B + I_C$ terminal readouts.
+- **Controls:**
+  - **01 Polarity & Bias:** `NPN`/`PNP` toggle, **$V_{BE}$ / $V_{EB}$ (`−1.0 V` to `+0.95 V`)**, and **$V_{CE}$ / $V_{EC}$ (`−1.5 V` to `+12.0 V`)**.
+  - **02 Geometry & Doping:** **Base width ($W_B$: `0.25–2.60 µm`)**, **Emitter doping ($N_E$)**, and **Base doping ($N_B$)** directly modulating forward current gain $\beta_F$.
+  - **03 Gain, Early & Heat:** **Nominal gain ($\beta_0$: `20–300`)**, **Early voltage ($V_A$: `25–200 V`)**, and **Temperature (`220–420 K`)**.
+- **Dual Live Plots:** **Output Characteristics ($I_C$ vs $V_{CE}$ / $|V_{EC}|$)** (5-curve family with Saturation shading, Early slope, and glowing Q-point) and **E–B–C Energy Band Profile**.
+
+### Live KPIs & Physics Reference
+- **4-Card Live Physical Readouts:** Dynamically adapts to show the 4 most important quantities of the active mode (e.g., $n, p, \sigma, I$; $I_D, W, V_{\text{bar}}/E_{\max}, C_j$; or $I_C, I_B, I_E, \beta$).
+- **Physics Reference & Detailed Measurements (expandable):** Secondary calculated quantities, governing equations, plus **Reduced motion** and **High contrast** accessibility toggles.
 
 ---
 
@@ -282,103 +282,128 @@ Build custom DC and AC circuits on a blank canvas, wire components together, run
 
 ## 9. Logic Lab (`logic.html`)
 
-Build digital logic gate circuits, test truth tables and Karnaugh maps, simplify Boolean expressions, and convert circuits to universal NAND or NOR gates. (Now a standalone lab separate from Electronics Lab; on mobile screens `≤ 980px`, the component palette becomes a compact 2-row horizontal swipe strip above the canvas.)
+Build clean 1-bit schematic digital logic circuits with IEEE gates, MSI circuits, standalone switches, clocks, flip-flops, 4-bit shift registers & counters, exact 1–6 variable Karnaugh maps, Quine-McCluskey + Petrick minimization, universal NAND/NOR synthesis, and a live HiDPI Chronogram waveform viewer. (On mobile screens `≤ 980px`, the component palette becomes a compact 2-row horizontal swipe strip above the canvas.)
 
 ### Top Bar
 - **← Electricsim:** Returns to the main Electricsim Hub page.
-- **Examples (dropdown):** Loads pre-built combinational and sequential logic circuits (including adders, MUXes, latches, and 2-bit Ripple Adder).
+- **Examples (dropdown):** Loads curated combinational and sequential logic presets (Basic AND/OR, Simplification Demo, Half/Full Adder, 2-bit Ripple Adder, 4:1 MUX Router, 1:4 DEMUX, Priority Encoder, SR/D Latches, Flip-Flops, 4-Bit Up/Down Counter, Shift Registers, Universal Shift Register `USR4`, Ring & Johnson Counters).
+- **💾 Save (`Ctrl+S`) / 📂 Open / 🖨 B&W Image:** Save/open `.logic.json` files or export textbook Black & White schematic PNGs with embedded reloadable circuit data (drag & drop back onto the canvas anytime).
 - **Undo (`Ctrl+Z`) / Redo (`Ctrl+Y`) / Clear:** Reverses edits, restores undone edits, or clears the canvas.
+- **🔍 Find (`Ctrl+K`):** Opens OmniSearch to jump straight to any logic component or preset.
+- **📈 Chrono:** Opens or closes the live Chronogram timing diagram drawer.
+- **☀ Light / 🌙 Dark:** Toggles between dark and light engineering schematic themes.
 
-### Live Boolean Algebra Bar (Top)
-- **Focused output tabs (`F`, `G`, etc.):** Switch which output's equation, K-Map, and simplification are shown.
-- **Notation (dropdown):** Changes how equations are written:
-  - *Engineering* (`A·B + A'`)
-  - *Textbook* (`A·B + Ā`)
-  - *Symbolic* (`A ∧ B ∨ ¬A`)
-  - *Code* (`A && B || !A`)
-- **Copy:** Copies the current Boolean equation to your clipboard.
-- **⚡ Simplify & Convert:** Opens the simplification preview bar / tab for the current circuit.
-- **Quick Preview Buttons (`Apply Minimal`, `NAND-Only`, `NOR-Only`):** Appears in the preview bar to immediately rebuild the schematic into its minimal form or using only NAND / NOR gates.
+### Live Boolean Algebra Bar (toggled via `Live Boolean`)
+- **Focused output tabs (`Y0`, `Y1`, etc.):** Switch which output's equation, K-Map, and simplification are shown.
+- **Interactive Equation Input & Notation (dropdown):** Edit Boolean expressions directly and build circuits from text, or switch between **Engineering** (`A·B + A'`), **Textbook** (`A·B + Ā`), **Symbolic** (`A ∧ B ∨ ¬A`), and **Code** (`A && B || !A`). Hover any term to highlight the matching gate on the schematic.
+- **Copy / ⚡ Simplify & Convert / Quick Preview (`Apply Minimal`, `NAND-Only`, `NOR-Only`):** Copy equations or rebuild circuits cleanly in one click.
 
 ### Schematic Subbar
-- **Snap to grid (checkbox):** Aligns gates and wires neatly to the background grid.
-- **Keep placing (checkbox):** Lets you place multiple copies of the same gate or component in a row without re-selecting the tool each time.
-- **↻ Rotate next (R):** Rotates the next component before placing it.
+- **Live Boolean / Snap to grid / Keep placing / ↻ Rotate next (`R`):** Workspace and placement toggles.
+- **Clock Transport (`Pause/Play CLK`, `Step`, `0.5–4 Hz`):** Appears when clocks or 555 timers are present.
+- **Simulation Controls (`Sim Step`, `Reset Sim`, `Engine`, `Sim Limit`, `Jitter`):** Switch between auto/event-driven discrete propagation, single-step propagation ticks, configure oscillation detection limits, or enable random gate-delay jitter to break symmetric races.
 - **`−` / `+` / `Fit view`:** Zooms out, zooms in, or fits the entire schematic to the screen.
 
 ### Component Palette (Left Sidebar / Mobile Swipe Strip)
-- **Cursor & Wiring:** **Move / Edit** (select/drag), **Wire** (connect pins), **Pan** (move canvas).
-- **I/O & Constants:** **Input (A–P)** (up to 12 clickable `0/1` toggle inputs), **Output (F–V)** (up to 8 indicator probes), **Const 1** (always high), **Const 0** (always low).
-- **Logic Gates:** **AND**, **OR**, **NOT**, **NAND**, **NOR**, **XOR**, **XNOR**, **Buffer**.
-- **Arithmetic & MSI Blocks:** **Half Adder (HA)**, **Full Adder (FA)**, **2:1 Multiplexer (MUX 2:1)**, **4:1 Multiplexer (MUX 4:1)**, **4:2 Priority Encoder (ENC 4:2)**, **2:4 Decoder (DEC 2:4)**, **Magnitude Comparator (COMP2)**.
-- **Sequential Latches:** **SR-Latch** (Set/Reset memory) and **D-Latch** (Data/Enable gated memory).
+- **Cursor & Wiring:** **Move / Edit**, **Wire** (click empty space to add orthogonal bend joints), **Pan**.
+- **I/O & Constants:**
+  - **Input (`A–H`):** Up to **8** clickable `0/1` input variables included in Truth Tables and K-Maps.
+  - **Output (`Y0–Y7`):** Up to **8** live output probes.
+  - **Switch:** Standalone toggle switch (same housing as an Input with no variable letter, a widened `0/1` box, and a `Switch` label below). Single-click toggles open (`0`) / closed (`1`). **Strictly excluded from Truth Tables, K-Maps, and the `/8` input limit**—ideal for manual control lines like `CLR`, `EN`, or `LOAD` without cluttering analysis tables.
+  - **Const 1 / Const 0:** Fixed logic high/low sources.
+- **Logic Gates:** Core IEEE distinctive-shape gates: **AND**, **OR**, **NOT**, **NAND**, **NOR**, **XOR**, **XNOR**, **Buffer**.
+- **MSI Circuits (all 1-bit individual pins):**
+  - **Half Adder (`HA`)**, **Full Adder (`FA`)**
+  - **2:1 MUX (`MUX2`)**, **4:1 MUX (`MUX4`)**, **8:1 MUX (`MUX8`)**
+  - **1:2 DEMUX (`DEMUX2`)**, **1:4 DEMUX (`DEMUX4`)**, **1:8 DEMUX (`DEMUX8`)**
+  - **2:4 Decoder (`DEC24`)**, **3:8 Decoder (`DEC38`)**
+  - **4:2 Encoder (`ENC42`)**, **8:3 Encoder (`PRI_ENC83`)**
+  - Full-width bottom blocks: **Comparator (`COMP2`)**, **Binary to BCD (`BIN2BCD`)**, and **BCD to 7-Segment Decoder (`BCD2SEG`)**.
+- **Clocks, Flip-Flops & 4-Bit Sequential:**
+  - **⏱ Clock**, **⏲ 555 Timer (`TIMER555`)**, **SR-Latch**, **D-Latch**, **SR Flip-Flop**, **D Flip-Flop**, **JK Flip-Flop**, **T Flip-Flop**
+  - **PIPO Reg 4B (`REG4`)**, **SIPO Shift (`SREG4`)**, **SISO Shift (`SISO4`)**, **PISO Shift (`PISO4`)**, **Universal Shift (`USR4`)**
+  - **Up/Dn 4-Bit (`CNT4`)**, **BCD 0–9 (`BCD_CNT`)**, **Ring Counter (`RING4`)**, **Johnson Cnt (`JOHN4`)**
+- **Advanced Stuff *(closed by default)*:**
+  - **Tri-Buf**, **Tri-Inv**, **Odd Par**, **Even Par**, **PLA Matrix** (with interactive PLA product-term editor)
+  - **ADD**, **SUB**, **MUL**, **DIV**, **NEG**, **ABS**, **MIN/MAX**, **SQRT**, **POW**, **SHIFT**, **Bit Find**, **PopCnt**, **CMP**
+  - **RAM**, **ROM** (with hex memory editor), **REG**, **SRG**, **2P-RAM**, **CNT**, **RNG**, **RTC**
 
-### Right Inspector (when a gate or I/O is selected)
-- **Component Type (dropdown):** Change a placed gate or MSI block into another type in place.
-- **Input Pins (dropdown):** Change a basic gate between `2 inputs`, `3 inputs`, or `4 inputs`.
-- **Symbol (dropdown):** Rename an Input (`A`–`P`) or Output (`F`–`V`).
-- **Toggle State (0 ↔ 1):** Flips the selected input between `0` and `1` (you can also click the input's badge directly on the canvas).
-- **↻ Rotate / Duplicate / Delete / Done:** Rotates, copies, removes the selected item, or closes the inspector.
+### Right Inspector (when a gate, switch, or I/O is selected)
+- **Component Type / Input Pins (`2–16`):** Swap gate types or scale multi-input gates up to 16 pins.
+- **Input Bubbles:** Toggle individual inverted-input bubbles directly on any gate pin.
+- **XOR Behavior (`Odd Parity` / `One-Hot`), Output Drive (`0/1`, `Open-Drain 0/Z`, `Open-Source Z/1`), Trigger (`Rising` / `Falling` / `High` / `Low`), Gate Delay (`1–20` ticks).**
+- **Symbol (`A–H` / `Y0–Y7`)** for Inputs/Outputs, or **Switch (`0 · Open` ↔ `1 · Closed`)** toggle button.
+- **↻ Rotate / Duplicate / Delete / Done.**
 
 ### Right Analysis Dock (3 Tabs)
-- **Truth Table:** Shows input combinations (up to 64 rows for 6+ inputs) and resulting outputs. **Click any row** to apply those inputs directly to your schematic.
-- **K-Map:** Shows the Karnaugh map for the focused output (and shows a slice indicator when more than 4 inputs are present). Click prime implicant chips below it to highlight groups, or click any cell to test that input state.
-- **Simplify & Convert:** Compares your **Drawn Schematic**, **Minimal SOP**, and **Minimal POS**, lists **Prime Implicants**, and provides 4 one-click rebuild buttons:
-  - **⚡ Rebuild Minimal SOP (AND / OR / NOT)**
-  - **Rebuild Minimal POS (OR / AND / NOT)**
-  - **Convert to Universal NAND-Only**
-  - **Convert to Universal NOR-Only**
+- **Truth Table:** Shows live input/output rows (up to 64 rows for 6 inputs), **Edit (`0/1/-`)** mode with don't-care synthesis (**⚡ Build**), plus **CSV** and **LaTeX** export. Click any row to apply those inputs to the schematic.
+- **K-Map:** Exact **1–6 variable** Gray-code Karnaugh map with SVG prime-implicant loop overlays, clickable chips, and **LaTeX** export.
+- **Simplify & Convert:** Exact Quine-McCluskey + Petrick minimization comparing **Drawn Schematic**, **Minimal SOP**, and **Minimal POS**, with **⚡ Rebuild Minimal SOP**, **Rebuild Minimal POS**, **Universal NAND-Only**, and **Universal NOR-Only** buttons.
+
+### Live Chronogram Waveform Drawer (`📈 Chrono`)
+- Records **Inputs**, **Switches (`SW1…`)**, **Clocks / 555 Timers**, and **Outputs** with crisp HiDPI rendering and automatic live-edge follow.
+- **Controls:** **● Recording / ⏸ Paused**, **Every Change / Clock Edge Only**, **Clear**, **Fit** (fit full capture), **Live** (snap back to live edges), **Zoom `−`/`+`**, **WaveDrom JSON**, **CSV**, **PNG**, **Close**.
+- **Interactive Navigation:** Click/drag to scrub the primary cursor (`t`), **Shift+Click** to place a reference marker (`t0`) and measure **`Δt`**, scroll wheel to scroll rows/pan, **Ctrl+Wheel** to zoom around the pointer, right/middle-drag to pan time.
 
 ### Bottom Metrics Footer
-- Shows live counts for **Gates & Blocks**, **Inputs**, **Outputs**, **Logic Depth**, **Est. CMOS transistors**, and whether the circuit is **✓ Combinational** or **Sequential Feedback**.
+- Shows live counts for **Gates & Blocks**, **Inputs (`/8`)**, **Outputs (`/8`)**, **Logic Depth**, **Est. CMOS transistors**, **Tick**, and live status (**✓ Combinational**, **Sequential**, or **⚠ Oscillating**).
 
 ---
 
-## 10. Electronics Lab (`electronics.html`)
+## 10. Logic IC Lab (`logic-ic.html`)
 
-Build realistic 2D hardware prototypes on solderless breadboards or free-form workbenches with unified analog + digital physics, authentic component overload/corruption warnings, realistic 3D-molded 74xx DIP ICs (with toggleable X-Ray internals), and 3-mode drag-and-drop save/export.
+A dedicated Proteus-style digital IC bench featuring **113 authentic DIP ICs** (`111` 74xx DIP-14/16/20/24 chips + `CD4017BE` + real RC `NE555P`), datasheet-accurate X-Ray internals, one-click **Open Datasheet** links, and a live HiDPI Chronogram.
+
+### Top Bar & Bench Subbar
+- **← Electricsim:** Returns to the main Electricsim Hub page.
+- **IC Presets (dropdown):** Ready-to-run digital IC benches (basic gates, Half Adder, 2:1 MUX, 7493 Ripple Counter, 74161 Synchronous Counter w/ Hex Keypad, 74194 Universal Shift Register, NE555 + CD4017 LED Chaser, etc.).
+- **💾 Save (`Ctrl+S`) / 📂 Open / 🖨 B&W Image / Undo / Redo / Clear / ☀ Light–Dark Theme.**
+- **🔬 X-Ray Internals:** Toggles between translucent datasheet-verified internal diagrams (with live pin routing and disconnected, dimmed `NC` pins) and opaque black DIP packages.
+- **⚡ Auto-Power:** Automatically powers VCC (+5V) and GND (0V) on all placed ICs while prototyping.
+- **Snap / Keep placing / ↻ Rotate (`R`) / CLK Transport (`Pause/Play`, `Step`, `0.5–4 Hz`) / 📈 Chronogram / Zoom & Fit.**
+
+### Left Proteus Component & 113-IC Palette
+- **Instant Search (`Search 111 74xx ICs / tools…`):** Filters by part number (`7400`, `74194`, `4017`, `NE555`) or function (`counter`, `mux`, `shift`, `adder`, `alu`).
+- **Digital Bench Instruments & Passives:** **5V Battery**, **+5V VCC**, **GND**, **Toggle Switch**, **Push Button**, **SPDT Switch**, **DIP-4 Bank**, **LOGICSTATE (0/1)**, **Debounced Pulser**, **Hex 0–F Keypad**, **1 Hz Clock**, **Resistors (`100 Ω – 10 kΩ`)**, **Capacitors (`10 nF – 470 µF`)** (for real RC NE555 astable/monostable timing), **Indicator Lamp**, **7-Segment Display**, **8-Bit LED Bar**, **3-LED Signal Tower**, **Piezo Buzzer**, and **Logic Probe**.
+- **113 Authentic DIP ICs (DIP-8 / 14 / 16 / 20 / 24):**
+  - **Core & Extended Gates:** `7400–7438`, `7451`, `7454`, `7458`, `7464`, `7486`, `74132`, `74266`, `744075`, `747266` (including Schmitt triggers and open-collector wired-AND chips).
+  - **Latches, Flip-Flops & Registers:** `7473`, `7474`, `7475`, `7476`, `74107`, `74109`, `74112`, `74173`, `74174`, `74175`, `74259`, `74273`, `74279`, `74373`, `74374`, `74377`, `74670`.
+  - **Counters & Timers:** `7490`, `7492`, `7493`, `74160–74163`, `74190–74193`, `74390`, `74393`, `744060`, `CD4017BE`, `NE555P`, plus `74121`/`74123` monostables.
+  - **Shift Registers:** `74164`, `74165`, `74166`, `74194`, `74195`, `74299`, `74594`, `74595`, `744094`.
+  - **Arithmetic, ALUs, Multiplexers, Decoders, Encoders & Bus Drivers:** `7442–7444`, `7447`, `7448`, `7483`, `7485`, `7487`, `74125`, `74126`, `74138`, `74139`, `74147`, `74148`, `74151`, `74153–74158`, `74181`, `74182`, `74240`, `74241`, `74244`, `74245`, `74251`, `74257`, `74280`, `74283`, `74365`, `74381`, `74541`, `74640`, `74688`.
+
+### Selected IC Inspector & Open Datasheet
+- Displays the chip's part number, pin count, description, typical `Icc` & `tpd`, **Live Pin State Monitor** (color-coded `1 (5V)`, `0 (0V)`, `OPEN`, `VCC`, `GND`), power/reverse-polarity status badge, and **`📄 Open Datasheet (<Part>) ↗`** — opens the verified official manufacturer datasheet (TI PDF / archival scan) in a new tab.
+
+### Live Chronogram Drawer (`📈 Chronogram`)
+- Automatically tracks bench **Clocks**, **NE555 OUT**, **LOGICSTATE**, **Switches**, **Push Buttons**, **Pulsers**, **DIP-4**, **Hex Keypads**, **Logic Probes**, **Lamps**, **7-Segment Displays**, and **8-Bit LED Bars**.
+- Features **● Record / ⏸ Pause**, **Clear**, **Fit**, **Live**, **Zoom ±**, **WaveDrom JSON**, **CSV**, **PNG**, click cursor, **Shift+Click Δt measurement**, vertical row scrolling, and Ctrl+Wheel zoom.
+
+---
+
+## 11. Electronics Lab (`electronics.html`)
+
+Build realistic 2D hardware prototypes on solderless breadboards or free-form workbenches with unified analog + digital MNA physics, real Backward-Euler RC/RL transients, authentic component overload/corruption warnings, **112 74xx/4017 DIP ICs + analog/power/driver ICs**, one-click **Open Datasheet** links, realistic 3D-molded IC packages with datasheet-accurate MSI X-Ray internals, and 3-mode drag-and-drop save/export.
 
 ### Top Bar
 - **← Electricsim:** Returns to the main Electricsim Hub page.
-- **Presets (dropdown):** Grouped into **⚡ 2D Hardware & Breadboard Demos** (Breadboard Button+LED, DC Motor Speed Control w/ Multimeter, 9V Overload Protection Demo, NPN 2N2222 Motor & Buzzer Driver) and **🔲 74xx Digital IC Presets** (9 classic logic/MSI circuits).
-- **✨ Tidy Wires:** Clears manual waypoints and neatly auto-routes and color-codes all jumper wires into separated channels.
-- **💾 Save (`Ctrl+S`):** Downloads an editable `.electronics.json` file.
-- **📷 Bench PNG:** Exports a high-DPI full-color 2D hardware bench picture with embedded circuit data (drag & drop back in to edit!).
-- **📐 Schematic PNG:** Translates every 2D part and breadboard net into a textbook IEEE Black & White engineering schematic PNG (also drag & drop reloadable!).
-- **📂 Open:** Opens any saved `.electronics.json`, **Bench PNG**, or **Schematic PNG** (or simply drag & drop anywhere onto the page).
-- **Undo (`Ctrl+Z`) / Redo (`Ctrl+Y`) / Clear:** Reverses edits, restores undone edits, or clears the bench.
+- **Presets (dropdown):** Grouped into **⚡ 2D Hardware & Breadboard Demos** (Breadboard Button+LED, Wire-Free Demo, NE555 Astable Blinker, 9V→5V Regulated Supply, L293D H-Bridge Motor Reverser, DC Motor Speed Control, NPN 2N2222 Driver, etc.) and **🔲 74xx Digital IC Presets**.
+- **✨ Tidy Wires / 💾 Save (`Ctrl+S`) / 📷 Bench PNG / 📐 Schematic PNG / 📂 Open / Undo / Redo / Clear.**
 
 ### Bench Options Subbar
-- **🔬 X-Ray IC Internals:** Toggles between semi-transparent internal datasheet gate/pin views and realistic matte-epoxy DIP-14/16 IC packages.
-- **⚡ Auto-Power:** Automatically supplies regulated `+5V` to VCC and `0V` to GND on all 74xx ICs.
-- **〰 Flow:** Animates current pulse dashes along energized wires.
-- **🔊 Sound:** Opt-in live Web Audio synthesizer tone whenever a Piezo Buzzer is energized.
-- **Snap / Keep placing / Wire Color Swatches (`Auto` + 8 PVC jumper colors) / `−` `+` `Fit view`.**
+- **🔬 X-Ray IC Internals:** Toggles between translucent internal datasheet gate/MSI views (showing `Pin#·Label`, dimmed disconnected `NC` pins, and live internal micro-traces) and realistic matte-epoxy DIP packages.
+- **⚡ Auto-Power / 〰 Flow / 🔊 Sound / Snap / Keep placing / Wire Color Swatches (`Auto` + 8 PVC colors) / Zoom & Fit.**
 
 ### Component & IC Palette (Left Sidebar / Mobile Swipe Strip)
 - **Cursor & Wiring:** **Move / Edit**, **Wire**, **Pan**.
-- **Boards & Power:**
-  - **🧩 Half Breadboard (30-col + Rails) & Mini Breadboard (17-col):** Electrically connected internal copper strips with live green strip hover highlighting and automatic plug-in snapping when dragging components onto holes. Dragging a breadboard carries all plugged-in parts with it.
-  - **🔋 AA Pack (1–4 cells):** Authentic `1.5 V` per AA cell (`1×AA = 1.5V`, `2×AA = 3.0V`, `3×AA = 4.5V`, `4×AA = 6.0V` max) with dynamic cell visuals.
-  - **⚡ 9V Battery:** Fixed `9.0 V` PP3 alkaline battery.
-  - **🖥 Bench PSU:** Adjustable regulated `0.0 V – 12.0 V` laboratory power supply with ON/OFF toggle and live V/mA LCD.
-  - **⏚ GND:** `0 V` reference ground.
-- **Passives & Controls:**
-  - **〰 Variable 4-Band Resistor (`1 Ω – 10 MΩ`):** Live EIA 4-band color stripes update dynamically; warns on overheating (`> 250 mW`).
-  - **🎛 Pot / Dial (Potentiometer):** 3-terminal rotary voltage divider (`0–100%` wiper slider + total resistance presets).
-  - **⏺ Push Button (4-pin):** Press-and-hold momentary or toggleable latched mode.
-  - **🔀 3-Pin Switch (SPDT):** Clickable single-pole double-throw slide switch (`T1 ↔ COM ↔ T2`).
-  - **⏻ Toggle SW**, **🎚 DIP-4 Bank**, **⏱ 1Hz Clock**.
-- **Outputs, Motors & Active:**
-  - **💡 5mm LED (2-Leg):** Realistic domed LED with bent/straight legs, live brightness, and overcurrent burn-out warning (`> 35 mA`).
-  - **🌈 RGB LED (4-Leg):** Common-cathode R/G/B color-mixing LED.
-  - **⚙ DC Motor:** Live spinning rotor proportional to voltage (CW/CCW polarity reversal) and live **RPM Telemetry Card** when selected.
-  - **🔔 Piezo Buzzer:** Animated acoustic wave rings + optional Web Audio tone.
-  - **🔺 NPN 2N2222 (TO-92):** Real E-B-C transistor switching (`CUTOFF / ACTIVE / SATURATED` + base/collector overload protection).
-  - **📟 Digital Multimeter:** Clickable rotary dial cycling **`V` (Volts)**, **`mA` (Current)**, and **`Ω` (Ohms)** with backlit LCD readout.
-  - **🔎 Logic Probe** & **🔢 7-Seg Hex Display**.
-- **74xx Basic Logic & MSI/Sequential ICs (17 authentic 14/16-pin DIP chips):** Safe `4.0 V – 5.5 V` supply window; warns above `5.5 V` and halts with scorched corruption warning above `6.5 V` (e.g. `9 V`) or on reverse polarity, auto-recovering cleanly once corrected.
+- **Boards & Power:** **Half Breadboard (30-col)**, **Mini Breadboard (17-col)**, **AA Pack (1–4 cells · 1.5–6.0V)**, **9V Battery**, **CR2032 3V Coin Cell**, **Bench PSU (`0–12V`)**, **L7805CV (+5V Regulator)**, **LD33V (+3.3V LDO Regulator)**, **Glass Fuse**.
+- **Passives, Diodes & Sensors:** **Variable 4-Band Resistor (`1 Ω – 10 MΩ`)**, **Potentiometer**, **Ceramic & Electrolytic Capacitors** (with reverse-polarity fault), **Inductor**, **1N4007 Diode**, **5.1V Zener Diode**, **1N5819 Schottky Diode**, **LDR Light Sensor**, **NTC Thermistor**, **TMP36 Temp Sensor**, **HC-SR501 PIR Motion Sensor**, **SW-520D Tilt Switch**.
+- **Controls & Switching:** **Push Button**, **SPDT Switch**, **Toggle SW**, **DIP-4 Bank (breadboard & bench)**, **1Hz Clock**, **NPN 2N2222**, **PNP 2N2907**, **NMOS 2N7000**, **PMOS**, **5V SPDT Relay**.
+- **Outputs, Motors & Instruments:** **5mm LED**, **RGB LED**, **8-Segment LED Bar Graph**, **Incandescent Bulb**, **DC Motor** (live RPM & CW/CCW), **Coin Vibration Motor**, **SG90 Micro Servo**, **Piezo Buzzer**, **7-Seg Hex Display**, **Digital Multimeter (`V / mA / Ω`)**, **DSO-Mini Oscilloscope**, **Logic Probe**.
+- **Analog, Driver & Digital ICs:**
+  - **NE555P Timer** (real RC astable/monostable), **LM741 Op-Amp**, **PC817 Optocoupler**, **L293D Dual H-Bridge Motor Driver**
+  - **Full 112-Chip 74xx & CD4017 Library** (`7400–747266`, `4017`, DIP-14/16/20/24 straddling the breadboard trough cleanly, `4.0–5.5V` safe window with overvoltage & reverse-polarity protection).
 
 ### Floating Inspector & Bottom Bench Footer
-- Dynamic component controls (AA cell selector, PSU voltage slider, Resistor Ω input + quick E12 chips + 4-band preview, Potentiometer `%` knob, DC Motor live RPM card, Multimeter `V / mA / Ω`, Wire color & Net tag, Live 74xx Pin Monitor, and real-time Overload/Corruption Diagnostic Banners).
+- Dynamic component controls (AA cell selector, PSU voltage slider, Resistor Ω + E12 chips, Potentiometer knob, TMP36 °C / LDR / NTC sliders, DC Motor live RPM, Multimeter `V / mA / Ω`, Live 74xx Pin Monitor, Overload/Corruption Diagnostic Banners, and **`📄 Open Datasheet (<Part>) ↗`** for every 74xx/4017 IC plus `NE555P`, `LM741`, `L293D`, `L7805CV`, `LD33V`, `PC817`, and `TMP36`).
 - Footer tracks live **74xx ICs**, **Powered**, **Controls**, **LEDs ON**, **Wires**, **Total I (mA)**, **Power (mW)**, **t<sub>pd</sub> (ns)**, and **Bench Health / Fault status**.
