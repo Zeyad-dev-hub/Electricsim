@@ -2,29 +2,64 @@
     'use strict';
     const D=root.DCCircuit||(root.DCCircuit={});
     const clone=value=>JSON.parse(JSON.stringify(value));
-    const TYPES=['resistor','lamp','capacitor','inductor','voltage','current','switch','diode','led','zener','ac','transformer'];
-    const PREFIX={resistor:'R',lamp:'L',capacitor:'C',inductor:'L',voltage:'V',current:'I',switch:'S',diode:'D',led:'LED',zener:'ZD',ac:'AC',transformer:'T'};
-    const TERMINAL_NAMES={transformer:['P1','P2','S1','S2']};
+    const TYPES=['resistor','potentiometer','rheostat','lamp','capacitor','inductor','voltage','current','switch','pushbutton','fuse','diode','schottky','led','zener','npn','pnp','nmos','pmos','ac','transformer','ammeter','voltmeter','ohmmeter','seg7_led'];
+    const THREE_PIN_TYPES=['potentiometer','npn','pnp','nmos','pmos'];
+    const MULTI_PIN_TYPES=['seg7_led'];
+    const PREFIX={resistor:'R',potentiometer:'POT',rheostat:'RH',lamp:'L',capacitor:'C',inductor:'L',voltage:'V',current:'I',switch:'S',pushbutton:'PB',fuse:'F',diode:'D',schottky:'SD',led:'LED',zener:'ZD',npn:'Q',pnp:'Q',nmos:'M',pmos:'M',ac:'AC',transformer:'T',ammeter:'A',voltmeter:'VM',ohmmeter:'OHM',seg7_led:'SEG'};
+    const TERMINAL_NAMES={transformer:['P1','P2','S1','S2'],potentiometer:['A','B','W'],npn:['B','C','E'],pnp:['B','C','E'],nmos:['G','D','S'],pmos:['G','D','S'],seg7_led:['a','b','c','d','e','f','g','COM']};
     const terminalName=(c,i)=>TERMINAL_NAMES[c.type]?.[i]||(i?'B':'A');
-    const defaults={resistor:1000,lamp:100,capacitor:.001,inductor:.1,voltage:9,current:.01,switch:0,diode:.7,led:2,zener:5.1,ac:10,transformer:0};
+    const defaults={resistor:1000,potentiometer:10000,rheostat:10000,lamp:100,capacitor:.001,inductor:.1,voltage:9,current:.01,switch:0,pushbutton:0,fuse:.5,diode:.7,schottky:.3,led:2,zener:5.1,npn:100,pnp:100,nmos:2,pmos:2,ac:10,transformer:0,ammeter:.001,voltmeter:1e7,ohmmeter:1000,seg7_led:2};
     let serial=0;
     const uid=prefix=>`${prefix}-${Date.now().toString(36)}-${++serial}`;
     function blank(){return {schemaVersion:1,components:[],junctions:[],wires:[],referenceEndpoints:[],probes:[],view:{panX:0,panY:0,zoom:1}};}
     function component(type,x,y,label){
         const id=uid(type);
-        const c={id,type,label:label||`${PREFIX[type]}${serial}`,terminals:type==='transformer'?['p1','p2','s1','s2'].map(s=>`${id}:${s}`):[`${id}:a`,`${id}:b`],value:defaults[type],position:{x,y},rotation:0};
+        let terminals;
+        if(type==='transformer')terminals=['p1','p2','s1','s2'].map(s=>`${id}:${s}`);
+        else if(type==='potentiometer')terminals=['a','b','w'].map(s=>`${id}:${s}`);
+        else if(type==='npn'||type==='pnp')terminals=['b','c','e'].map(s=>`${id}:${s}`);
+        else if(type==='nmos'||type==='pmos')terminals=['g','d','s'].map(s=>`${id}:${s}`);
+        else if(type==='seg7_led')terminals=['a','b','c','d','e','f','g','com'].map(s=>`${id}:${s}`);
+        else terminals=[`${id}:a`,`${id}:b`];
+        const c={id,type,label:label||`${PREFIX[type]}${serial}`,terminals,value:defaults[type],position:{x,y},rotation:0};
         if(type==='capacitor')c.initialVoltage=0;
         if(type==='inductor')c.initialCurrent=0;
-        if(type==='switch')c.closed=false;
+        if(type==='switch'||type==='pushbutton')c.closed=false;
+        if(type==='potentiometer'||type==='rheostat')c.wiper=0.5;
+        if(type==='fuse')c.blown=false;
         if(type==='ac'){c.frequency=0.5;c.phase=0;}
         if(type==='transformer'){c.turnsPrimary=null;c.turnsSecondary=null;}
         return c;
     }
-    // Transformers have four terminals: P1/P2 on the left, S1/S2 on the right.
-    function terminalPosition(c,index){const angle=(c.rotation||0)*Math.PI/180,four=c.type==='transformer',lx=four?(index<2?-60:60):(index?60:-60),ly=four?(index%2?30:-30):0;return {x:c.position.x+lx*Math.cos(angle)-ly*Math.sin(angle),y:c.position.y+lx*Math.sin(angle)+ly*Math.cos(angle)};}
+    // Terminal offsets in local coordinates:
+    // - 2-pin parts: (-60,0), (+60,0)
+    // - transformer: P1/P2 left (-60,∓30), S1/S2 right (+60,∓30)
+    // - potentiometer: A (-60,0), B (+60,0), Wiper W (0,-48)
+    // - npn / nmos: B/G (-48,0), C/D (+36,-48), E/S (+36,+48)
+    // - pnp / pmos: B/G (-48,0), C/D (+36,+48), E/S (+36,-48) (Emitter/Source at top!)
+    // - seg7_led: a..g left (-48, -72..+72 step 24), COM right (+48, +72)
+    function terminalPosition(c,index){
+        const angle=(c.rotation||0)*Math.PI/180;
+        let lx,ly;
+        if(c.type==='transformer'){lx=index<2?-60:60;ly=index%2?30:-30;}
+        else if(c.type==='potentiometer'){lx=index===0?-60:index===1?60:0;ly=index===2?-48:0;}
+        else if(c.type==='npn'||c.type==='nmos'){lx=index===0?-48:36;ly=index===0?0:(index===1?-48:48);}
+        else if(c.type==='pnp'||c.type==='pmos'){lx=index===0?-48:36;ly=index===0?0:(index===1?48:-48);}
+        else if(c.type==='seg7_led'){lx=index<7?-48:48;ly=index<7?(-72+index*24):72;}
+        else{lx=index?60:-60;ly=0;}
+        return {x:c.position.x+lx*Math.cos(angle)-ly*Math.sin(angle),y:c.position.y+lx*Math.sin(angle)+ly*Math.cos(angle)};
+    }
     function endpoints(doc){const out=new Map(doc.junctions.map(j=>[j.id,{...j.position,id:j.id,kind:'junction'}]));for(const c of doc.components)c.terminals.forEach((id,i)=>out.set(id,{...terminalPosition(c,i),id,kind:'terminal',componentId:c.id,index:i}));return out;}
     const allowed={resistor:['id','type','label','terminals','value','position','rotation'],capacitor:['id','type','label','terminals','value','position','rotation','initialVoltage'],inductor:['id','type','label','terminals','value','position','rotation','initialCurrent'],voltage:['id','type','label','terminals','value','position','rotation'],current:['id','type','label','terminals','value','position','rotation'],switch:['id','type','label','terminals','value','position','rotation','closed']};
-    allowed.lamp=allowed.resistor;allowed.diode=allowed.resistor;allowed.led=allowed.resistor;allowed.zener=allowed.resistor;
+    allowed.pushbutton=allowed.switch;
+    allowed.lamp=[...allowed.resistor,'nonlinear'];
+    allowed.diode=allowed.resistor;allowed.schottky=allowed.resistor;allowed.led=allowed.resistor;allowed.zener=allowed.resistor;
+    allowed.potentiometer=[...allowed.resistor,'wiper'];
+    allowed.rheostat=[...allowed.resistor,'wiper'];
+    allowed.fuse=[...allowed.resistor,'blown'];
+    allowed.npn=allowed.resistor;allowed.pnp=allowed.resistor;allowed.nmos=allowed.resistor;allowed.pmos=allowed.resistor;
+    allowed.ammeter=allowed.resistor;allowed.voltmeter=allowed.resistor;allowed.ohmmeter=allowed.resistor;
+    allowed.seg7_led=allowed.resistor;
     allowed.ac=[...allowed.voltage,'frequency','phase'];allowed.transformer=[...allowed.resistor,'turnsPrimary','turnsSecondary'];
     const turnsValid=n=>n===null||(Number.isInteger(n)&&n>=1&&n<=100000);
     // A fixed-resistance teaching model; 1 W is the visual full-glow reference.
@@ -35,7 +70,7 @@
     // (positive voltage/current/power = delivering energy to the circuit).
     const SOURCE_TYPES=['voltage','ac','current'];
     function presentResult(comp,r){
-        if(!comp||!r||comp.type==='transformer')return null;
+        if(!comp||!r||comp.type==='transformer'||THREE_PIN_TYPES.includes(comp.type)||MULTI_PIN_TYPES.includes(comp.type))return null;
         const fin=v=>v!==null&&v!==undefined&&Number.isFinite(v);
         const v=fin(r.voltage)?r.voltage:null,i=fin(r.current)?r.current:null,p=fin(r.power)?r.power:null;
         const eps=1e-12;
@@ -64,14 +99,19 @@
             if(!TYPES.includes(c.type)){fail('Unknown component type.');continue;}
             if(Object.keys(c).some(k=>!allowed[c.type].includes(k)))fail(`Unknown field on ${c.label||c.id}.`);
             if(typeof c.label!=='string'||c.label.length>50||!point(c.position)||!Number.isFinite(c.rotation)||!Number.isFinite(c.value))fail(`Invalid values on ${c.id}.`);
-            if(['resistor','lamp','capacitor','inductor','led','zener'].includes(c.type)&&c.value<=0)fail(`${c.label}: value must be positive.`);
+            if(['resistor','potentiometer','rheostat','lamp','capacitor','inductor','schottky','led','zener','fuse','npn','pnp','nmos','pmos','ammeter','voltmeter','ohmmeter','seg7_led'].includes(c.type)&&c.value<=0)fail(`${c.label}: value must be positive.`);
+            if(c.type==='lamp'&&c.nonlinear!==undefined&&typeof c.nonlinear!=='boolean')fail(`${c.label}: invalid nonlinear lamp flag.`);
             if(c.type==='capacitor'&&!Number.isFinite(c.initialVoltage))fail(`${c.label}: invalid initial voltage.`);
             if(c.type==='inductor'&&!Number.isFinite(c.initialCurrent))fail(`${c.label}: invalid initial current.`);
-            if(c.type==='switch'&&typeof c.closed!=='boolean')fail(`${c.label}: invalid switch state.`);
-            if(c.type==='ac'&&(!Number.isFinite(c.frequency)||c.frequency<=0||c.frequency>1000||!Number.isFinite(c.phase)))fail(`${c.label}: frequency must be above 0 and at most 1000 Hz.`);
+            if((c.type==='switch'||c.type==='pushbutton')&&typeof c.closed!=='boolean')fail(`${c.label}: invalid switch state.`);
+            if((c.type==='potentiometer'||c.type==='rheostat')&&(!Number.isFinite(c.wiper)||c.wiper<0||c.wiper>1))fail(`${c.label}: wiper must be between 0 and 1.`);
+            if(c.type==='fuse'&&typeof c.blown!=='boolean')fail(`${c.label}: invalid fuse state.`);
+            if((c.type==='npn'||c.type==='pnp')&&(c.value<5||c.value>2000))fail(`${c.label}: transistor gain β must be between 5 and 2000.`);
+            if((c.type==='nmos'||c.type==='pmos')&&(c.value<0.2||c.value>15))fail(`${c.label}: MOSFET threshold Vth must be between 0.2 V and 15 V.`);
+            if(c.type==='ac'&&(!Number.isFinite(c.frequency)||c.frequency<=0||c.frequency>20000||!Number.isFinite(c.phase)))fail(`${c.label}: frequency must be above 0 and at most 20000 Hz.`);
             if(c.type==='transformer'&&(!turnsValid(c.turnsPrimary)||!turnsValid(c.turnsSecondary)))fail(`${c.label}: turns must be whole numbers from 1 to 100000.`);
-            const terminalCount=c.type==='transformer'?4:2;
-            if(!Array.isArray(c.terminals)||c.terminals.length!==terminalCount)fail(terminalCount===2?'Each component requires two terminals.':`${c.label}: a transformer requires four terminals.`);
+            const terminalCount=c.type==='transformer'?4:(c.type==='seg7_led'?8:(THREE_PIN_TYPES.includes(c.type)?3:2));
+            if(!Array.isArray(c.terminals)||c.terminals.length!==terminalCount)fail(terminalCount===2?'Each component requires two terminals.':`${c.label}: requires ${terminalCount} terminals.`);
             else for(const id of c.terminals){unique(id);ends.add(id);}
         }
         for(const j of doc.junctions){if(!j||typeof j!=='object'){fail('Invalid junction.');continue;}unique(j.id);ends.add(j.id);if(!point(j.position)||Object.keys(j).some(k=>!['id','position'].includes(k)))fail('Invalid junction.');}
@@ -110,6 +150,6 @@
         if(Math.abs(number)>=1000&&scale<1e9){[scale,prefix]=powers[powers.findIndex(([s])=>s===scale)-1];number=Number((value/scale).toPrecision(3));}
         return `${number} ${prefix}${unit}`.trim();
     }
-    Object.assign(D,{clone,TYPES,PREFIX,terminalName,uid,blank,component,terminalPosition,endpoints,validateDocument,History,wire,removeComponent,removeJunction,reading,format,lampBrightness,ledBrightness,presentResult});
+    Object.assign(D,{clone,TYPES,THREE_PIN_TYPES,MULTI_PIN_TYPES,PREFIX,terminalName,uid,blank,component,terminalPosition,endpoints,validateDocument,History,wire,removeComponent,removeJunction,reading,format,lampBrightness,ledBrightness,presentResult});
     if(typeof module!=='undefined')module.exports=D;
 })(typeof window!=='undefined'?window:globalThis);

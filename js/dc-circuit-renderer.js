@@ -27,7 +27,7 @@
         fit(doc){const ps=[...D.endpoints(doc).values(),...doc.wires.flatMap(w=>w.waypoints)];if(!ps.length){this.view={panX:0,panY:0,zoom:1};return;}const minX=Math.min(...ps.map(p=>p.x))-110,maxX=Math.max(...ps.map(p=>p.x))+110,minY=Math.min(...ps.map(p=>p.y))-110,maxY=Math.max(...ps.map(p=>p.y))+80,zoom=Math.max(.1,Math.min(1.5,this.width/(maxX-minX),this.height/(maxY-minY)));this.view={zoom,panX:-(minX+maxX)/2*zoom,panY:-(minY+maxY)/2*zoom};}
         hit(doc,p,{touch=false,preferComponent=false}={}){
             const z=this.view.zoom,radius=(touch?22:12)/z,{ends,paths}=this.geometry(doc);
-            const body=()=>{for(const c of doc.components.slice().reverse()){const dx=p.x-c.position.x,dy=p.y-c.position.y,a=-c.rotation*Math.PI/180,x=dx*Math.cos(a)-dy*Math.sin(a),y=dx*Math.sin(a)+dy*Math.cos(a),halfY=c.type==='transformer'?36:23;if(Math.abs(x)<48&&Math.abs(y)<Math.max(halfY,touch?22/z:halfY))return {kind:'component',id:c.id};}return null;};
+            const body=()=>{for(const c of doc.components.slice().reverse()){const dx=p.x-c.position.x,dy=p.y-c.position.y,a=-c.rotation*Math.PI/180,x=dx*Math.cos(a)-dy*Math.sin(a),y=dx*Math.sin(a)+dy*Math.cos(a),isSeg=c.type==='seg7_led',tall=c.type==='transformer'||(D.THREE_PIN_TYPES&&D.THREE_PIN_TYPES.includes(c.type)),halfX=isSeg?44:48,halfY=isSeg?84:(tall?38:23);if(Math.abs(x)<halfX&&Math.abs(y)<Math.max(halfY,touch?22/z:halfY))return {kind:'component',id:c.id};}return null;};
             if(preferComponent){const hit=body();if(hit)return hit;}
             for(const id of doc.referenceEndpoints){const end=ends.get(id);if(end&&Math.abs(p.x-end.x)<(touch?22:15)/z&&p.y>end.y+14/z&&p.y<end.y+42/z)return {kind:'ground',id,point:end};}
             let nearest=null,best=radius;for(const end of ends.values()){const d=Math.hypot(p.x-end.x,p.y-end.y);if(d<best){best=d;nearest={kind:end.kind,id:end.id,point:end};}}if(nearest)return nearest;
@@ -58,18 +58,130 @@
             chosen=chosen||{...preferred,width,height};this.labelBoxes.push(chosen);const x=chosen.x+width/2,y=chosen.y+height/2,ax=preferred.x+width/2,ay=preferred.y+height/2;if(Math.hypot(x-ax,y-ay)>10/z&&!side)this.stroke([{x:ax,y:ay},{x,y}],this.bw?'#444444':'#313c50',.7/z);c.fillStyle=this.bw?'#ffffff':'#070a10e8';c.fillRect(chosen.x,chosen.y,width,height);this.text(value,x,y,this.bw?'#000000':fill,11);
         }
         // Where a component's name and reading labels go: above horizontal parts, beside vertical/diagonal ones.
-        labelAnchors(comp){const z=this.view.zoom,vertical=Math.abs(Math.sin(comp.rotation*Math.PI/180))>.5,big=comp.type==='transformer';
-            if(!vertical)return {name:{x:comp.position.x,y:comp.position.y-(big?51:39)/z},reading:{x:comp.position.x,y:comp.position.y-(big?73:61)/z},side:null};
-            const half=big?42:28,x=comp.position.x+half+6/z;
+        labelAnchors(comp){const z=this.view.zoom,vertical=Math.abs(Math.sin(comp.rotation*Math.PI/180))>.5,isSeg=comp.type==='seg7_led',big=comp.type==='transformer'||(D.THREE_PIN_TYPES&&D.THREE_PIN_TYPES.includes(comp.type));
+            if(isSeg){
+                const sideX=comp.position.x+56+6/z;
+                return {name:{x:sideX,y:comp.position.y-12/z},reading:{x:sideX,y:comp.position.y+10/z},side:{mirrorX:comp.position.x}};
+            }
+            if(comp.type==='npn'||comp.type==='pnp'||comp.type==='nmos'||comp.type==='pmos'){
+                const sideX=comp.position.x+52+6/z;
+                return {name:{x:sideX,y:comp.position.y-10/z},reading:{x:sideX,y:comp.position.y+10/z},side:{mirrorX:comp.position.x}};
+            }
+            if(!vertical)return {name:{x:comp.position.x,y:comp.position.y-(big?58:39)/z},reading:{x:comp.position.x,y:comp.position.y-(big?80:61)/z},side:null};
+            const half=big?46:28,x=comp.position.x+half+6/z;
             return {name:{x,y:comp.position.y-10/z},reading:{x,y:comp.position.y+10/z},side:{mirrorX:comp.position.x}};
         }
         arrow(p,direction,fill){const a=p.angle+(direction<0?Math.PI:0),c=this.ctx;c.save();c.translate(p.x,p.y);c.rotate(a);this.stroke([{x:-6,y:-4},{x:0,y:0},{x:-6,y:4}],this.bw?'#000000':fill,1.7/this.view.zoom);c.restore();}
         symbol(comp,result,selected,highlight,error,time=0){const c=this.ctx,P=this.bw?bwColor:color;c.save();c.translate(comp.position.x,comp.position.y);c.rotate(comp.rotation*Math.PI/180);const stroke=this.bw?'#000000':(error?P.red:highlight?P.amber:selected?P.accent:P.text);c.strokeStyle=stroke;c.lineWidth=2/this.view.zoom;c.lineCap='round';
-            const halfH=comp.type==='transformer'?36:23;
+            const isTransistor=['npn','pnp','nmos','pmos'].includes(comp.type);
+            const isSeg7=comp.type==='seg7_led';
+            const halfH=isSeg7?86:((comp.type==='transformer'||isTransistor)?42:((comp.type==='potentiometer'||comp.type==='rheostat')?32:23));
             if(!this.bw&&(selected||highlight)){c.fillStyle=highlight?'#f6b9440c':'#8b9dff10';c.fillRect(-50,-halfH,100,halfH*2);}
             const seg=(p)=>this.stroke(p,stroke,2/this.view.zoom);
-            if(comp.type!=='transformer'){seg([{x:-60,y:0},{x:-30,y:0}]);seg([{x:30,y:0},{x:60,y:0}]);}
+            if(comp.type!=='transformer'&&!isTransistor&&!isSeg7){seg([{x:-60,y:0},{x:-30,y:0}]);seg([{x:30,y:0},{x:60,y:0}]);}
             if(comp.type==='resistor'){const ps=[{x:-30,y:0}];for(let i=0;i<8;i++)ps.push({x:-26+i*7.4,y:i%2?9:-9});ps.push({x:30,y:0});seg(ps);}
+            if(comp.type==='potentiometer'||comp.type==='rheostat'){
+                const w=Math.max(0,Math.min(1,comp.wiper??0.5)),wx=-24+w*48;
+                const ps=[{x:-30,y:0}];for(let i=0;i<8;i++)ps.push({x:-26+i*7.4,y:i%2?9:-9});ps.push({x:30,y:0});seg(ps);
+                // Animated slider track bar & active resistance indicator
+                const wCol=this.bw?'#000000':P.amber;
+                if(!this.bw){
+                    this.stroke([{x:-24,y:-24},{x:24,y:-24}],'#26344a',2.2/this.view.zoom);
+                    this.stroke([{x:-24,y:-24},{x:wx,y:-24}],P.cyan,2.6/this.view.zoom);
+                    this.dot({x:wx,y:-24},3.5/this.view.zoom,P.amber);
+                }
+                if(comp.type==='potentiometer'){
+                    this.stroke([{x:0,y:-48},{x:0,y:-30},{x:wx,y:-30},{x:wx,y:-12}],wCol,2/this.view.zoom);
+                }else{
+                    // Rheostat: wiper tied to terminal B via classic dashed jumper
+                    this.stroke([{x:wx,y:-24},{x:wx,y:-12}],wCol,2/this.view.zoom);
+                    c.save();
+                    c.setLineDash([4/this.view.zoom,3/this.view.zoom]);
+                    this.stroke([{x:wx,y:-24},{x:40,y:-24},{x:40,y:0}],wCol,1.6/this.view.zoom);
+                    c.restore();
+                    this.dot({x:40,y:0},2.6/this.view.zoom,wCol);
+                }
+                this.stroke([{x:wx-5,y:-18},{x:wx,y:-10},{x:wx+5,y:-18}],wCol,2/this.view.zoom);
+            }
+            if(comp.type==='fuse'){
+                const blown=Boolean(result?.blown||comp.blown);
+                const fCol=this.bw?'#000000':(blown?P.red:stroke);
+                seg([{x:-30,y:0},{x:-24,y:0}]);seg([{x:24,y:0},{x:30,y:0}]);
+                c.strokeStyle=fCol;c.lineWidth=1.8/this.view.zoom;
+                if(this.bw){c.fillStyle='#ffffff';c.fillRect(-24,-10,48,20);}
+                else if(blown){c.fillStyle='rgba(255,119,110,0.14)';c.fillRect(-24,-10,48,20);}
+                c.strokeRect(-24,-10,48,20);
+                if(blown){
+                    // Broken filament gap
+                    this.stroke([{x:-24,y:0},{x:-7,y:-4}],fCol,2/this.view.zoom);
+                    this.stroke([{x:7,y:4},{x:24,y:0}],fCol,2/this.view.zoom);
+                }else{
+                    // Classic S-curve fuse filament
+                    const pts=[];for(let i=-22;i<=22;i+=2)pts.push({x:i,y:Math.sin(i/22*Math.PI)*5});
+                    this.stroke(pts,this.bw?'#000000':P.amber,1.8/this.view.zoom);
+                }
+            }
+            if(comp.type==='npn'||comp.type==='pnp'){
+                const isPnp=comp.type==='pnp';
+                const on=!this.bw&&Boolean(result?.conducting);
+                const sat=!this.bw&&result?.region==='Saturation';
+                const qCol=this.bw?'#000000':(error?P.red:(sat?'#34d399':(on?P.cyan:stroke)));
+                if(on){
+                    const glow=c.createRadialGradient(4,0,6,4,0,36);
+                    glow.addColorStop(0,sat?'rgba(52,211,153,0.28)':'rgba(61,217,255,0.22)');
+                    glow.addColorStop(1,'rgba(61,217,255,0)');
+                    c.fillStyle=glow;c.fillRect(-34,-38,76,76);
+                }
+                // Transistor body circle
+                if(this.bw){c.beginPath();c.arc(6,0,26,0,Math.PI*2);c.fillStyle='#ffffff';c.fill();}
+                this.dot({x:6,y:0},26,qCol,true);
+                // Base lead (-48,0) -> vertical base bar at x=-6
+                this.stroke([{x:-48,y:0},{x:-6,y:0}],stroke,2/this.view.zoom);
+                this.stroke([{x:-6,y:-15},{x:-6,y:15}],qCol,2.8/this.view.zoom);
+                // Top leg (C for NPN, E for PNP) -> (36,-48); Bottom leg (E for NPN, C for PNP) -> (36,+48)
+                this.stroke([{x:-6,y:-7},{x:18,y:-20},{x:36,y:-20},{x:36,y:-48}],qCol,2/this.view.zoom);
+                this.stroke([{x:-6,y:7},{x:18,y:20},{x:36,y:20},{x:36,y:48}],qCol,2/this.view.zoom);
+                // Emitter arrow (NPN: pointing OUT along bottom leg; PNP: pointing IN along top leg)
+                c.fillStyle=qCol;c.beginPath();
+                if(!isPnp){
+                    // Arrow near (14,18) pointing down-right along (-6,7)->(18,20)
+                    c.moveTo(16,19);c.lineTo(5,18);c.lineTo(10,10);c.closePath();
+                }else{
+                    // Arrow near (2,-11) pointing down-left toward base along (18,-20)->(-6,-7)
+                    c.moveTo(-2,-9);c.lineTo(9,-10);c.lineTo(4,-18);c.closePath();
+                }
+                c.fill();
+            }
+            if(comp.type==='nmos'||comp.type==='pmos'){
+                const isPmos=comp.type==='pmos';
+                const on=!this.bw&&Boolean(result?.conducting);
+                const mCol=this.bw?'#000000':(error?P.red:(on?P.cyan:stroke));
+                if(on){
+                    const glow=c.createRadialGradient(4,0,6,4,0,36);
+                    glow.addColorStop(0,'rgba(61,217,255,0.22)');glow.addColorStop(1,'rgba(61,217,255,0)');
+                    c.fillStyle=glow;c.fillRect(-34,-38,76,76);
+                }
+                if(this.bw){c.beginPath();c.arc(6,0,26,0,Math.PI*2);c.fillStyle='#ffffff';c.fill();}
+                this.dot({x:6,y:0},26,mCol,true);
+                // Insulated Gate (-48,0) -> (-9,0) vertical gate bar
+                this.stroke([{x:-48,y:0},{x:-10,y:0}],stroke,2/this.view.zoom);
+                this.stroke([{x:-10,y:-15},{x:-10,y:15}],mCol,2.2/this.view.zoom);
+                // Broken 3-segment enhancement channel at x=-3
+                this.stroke([{x:-3,y:-16},{x:-3,y:-8}],mCol,2.4/this.view.zoom);
+                this.stroke([{x:-3,y:-4},{x:-3,y:4}],mCol,2.4/this.view.zoom);
+                this.stroke([{x:-3,y:8},{x:-3,y:16}],mCol,2.4/this.view.zoom);
+                // Top terminal (D for NMOS, S for PMOS) -> (36,-48); Bottom terminal (S for NMOS, D for PMOS) -> (36,+48)
+                this.stroke([{x:-3,y:-12},{x:36,y:-12},{x:36,y:-48}],mCol,2/this.view.zoom);
+                this.stroke([{x:-3,y:12},{x:36,y:12},{x:36,y:48}],mCol,2/this.view.zoom);
+                // Center substrate connection tied to Source
+                const srcY=isPmos?-12:12;
+                this.stroke([{x:-3,y:0},{x:16,y:0},{x:16,y:srcY}],mCol,1.8/this.view.zoom);
+                // Substrate arrow (NMOS: points IN toward channel; PMOS: points OUT away from channel)
+                c.fillStyle=mCol;c.beginPath();
+                if(!isPmos){c.moveTo(-1,0);c.lineTo(8,-4.5);c.lineTo(8,4.5);c.closePath();}
+                else{c.moveTo(11,0);c.lineTo(2,-4.5);c.lineTo(2,4.5);c.closePath();}
+                c.fill();
+            }
             if(comp.type==='lamp'){
                 const brightness=this.bw?0:D.lampBrightness(result);
                 if(brightness>0){
@@ -106,7 +218,68 @@
             if(comp.type==='voltage'){const positive=comp.value>=0;seg([{x:-30,y:0},{x:-8,y:0}]);seg([{x:8,y:0},{x:30,y:0}]);seg([{x:-8,y:positive?-21:-11},{x:-8,y:positive?21:11}]);seg([{x:8,y:positive?-11:-21},{x:8,y:positive?11:21}]);this.text(positive?'+':'−',-21,-13,stroke,10);this.text(positive?'−':'+',21,-13,stroke,10);}
             if(comp.type==='current'){const dir=comp.value>=0?1:-1;seg([{x:-30,y:0},{x:-22,y:0}]);seg([{x:22,y:0},{x:30,y:0}]);if(this.bw){c.beginPath();c.arc(0,0,22,0,Math.PI*2);c.fillStyle='#ffffff';c.fill();}this.dot({x:0,y:0},22,stroke,true);seg([{x:-12*dir,y:0},{x:12*dir,y:0},{x:6*dir,y:-5}]);seg([{x:12*dir,y:0},{x:6*dir,y:5}]);}
             if(comp.type==='switch'){seg([{x:-30,y:0},{x:comp.closed?30:22,y:comp.closed?0:-17}]);this.dot({x:-30,y:0},3,stroke);this.dot({x:30,y:0},3,stroke);}
-            if(comp.type==='diode'||comp.type==='led'||comp.type==='zener'){
+            if(comp.type==='pushbutton'){
+                const pressed=Boolean(comp.closed);
+                const barY=pressed?-2:-14;
+                const pCol=this.bw?'#000000':(pressed?P.amber:stroke);
+                this.dot({x:-24,y:0},3.2,pCol);this.dot({x:24,y:0},3.2,pCol);
+                seg([{x:-30,y:0},{x:-24,y:0}]);seg([{x:24,y:0},{x:30,y:0}]);
+                // Movable contact bar + tactile plunger
+                this.stroke([{x:-26,y:barY},{x:26,y:barY}],pCol,2.5/this.view.zoom);
+                this.stroke([{x:0,y:barY},{x:0,y:barY-12}],pCol,2/this.view.zoom);
+                this.stroke([{x:-12,y:barY-12},{x:12,y:barY-12}],pCol,3/this.view.zoom);
+            }
+            if(comp.type==='ammeter'||comp.type==='voltmeter'||comp.type==='ohmmeter'){
+                const isLiveWarn=comp.type==='ohmmeter'&&Boolean(result?.liveWarning);
+                const mCol=this.bw?'#000000':(isLiveWarn?P.red:(comp.type==='ammeter'?P.amber:(comp.type==='voltmeter'?P.cyan:'#34d399')));
+                seg([{x:-30,y:0},{x:-22,y:0}]);seg([{x:22,y:0},{x:30,y:0}]);
+                c.beginPath();c.arc(0,0,22,0,Math.PI*2);
+                c.fillStyle=this.bw?'#ffffff':'#0b111c';c.fill();
+                c.strokeStyle=mCol;c.lineWidth=2.2/this.view.zoom;c.stroke();
+                // Subtle dial arc + live needle deflection
+                if(!this.bw){
+                    c.beginPath();c.arc(0,4,15,Math.PI*1.15,Math.PI*1.85);
+                    c.strokeStyle='rgba(255,255,255,0.22)';c.lineWidth=1.4/this.view.zoom;c.stroke();
+                    let norm=0;
+                    if(comp.type==='ammeter'&&Number.isFinite(result?.measuredCurrent))norm=Math.max(-1,Math.min(1,result.measuredCurrent/0.1));
+                    else if(comp.type==='voltmeter'&&Number.isFinite(result?.measuredVoltage))norm=Math.max(-1,Math.min(1,result.measuredVoltage/12));
+                    else if(comp.type==='ohmmeter'&&Number.isFinite(result?.measuredResistance))norm=Math.max(-1,Math.min(1,1-2/(1+Math.log10(1+result.measuredResistance)/2)));
+                    const ang=-Math.PI/2+norm*0.75;
+                    this.stroke([{x:0,y:6},{x:Math.cos(ang)*14,y:6+Math.sin(ang)*14}],mCol,1.6/this.view.zoom);
+                }
+                const glyph=comp.type==='ammeter'?'A':comp.type==='voltmeter'?'V':'Ω';
+                this.text(glyph,0,9,mCol,12);
+                if(comp.type!=='ohmmeter'){this.text('+',-26,-11,stroke,9);this.text('−',26,-11,stroke,9);}
+            }
+            if(comp.type==='seg7_led'){
+                // Discrete 7-segment common-cathode LED package (a..g anodes left, COM cathode right)
+                const segBright=this.bw?[0,0,0,0,0,0,0]:(result?.segBrightness||[0,0,0,0,0,0,0]);
+                for(let k=0;k<7;k++){const y=-72+k*24;seg([{x:-48,y},{x:-36,y}]);}
+                seg([{x:36,y:72},{x:48,y:72}]);
+                c.fillStyle=this.bw?'#ffffff':'#0a0f18';
+                c.strokeStyle=stroke;c.lineWidth=2/this.view.zoom;
+                c.fillRect(-36,-82,72,164);c.strokeRect(-36,-82,72,164);
+                // 7 discrete LED segments: a(top), b(tr), c(br), d(bot), e(bl), f(tl), g(mid)
+                const segCoords=[
+                    [-16,-58, 16,-58], // a
+                    [ 20,-52, 20, -6], // b
+                    [ 20,  6, 20, 52], // c
+                    [-16, 58, 16, 58], // d
+                    [-20,  6,-20, 52], // e
+                    [-20,-52,-20, -6], // f
+                    [-16,  0, 16,  0]  // g
+                ];
+                for(let k=0;k<7;k++){
+                    const [x1,y1,x2,y2]=segCoords[k];
+                    const b=segBright[k]||0;
+                    const col=this.bw?'#bbbbbb':(b>0.02?`rgba(255,${Math.round(70+110*b)},${Math.round(60+40*b)},${0.35+0.65*b})`:'#1e293b');
+                    c.save();
+                    if(!this.bw&&b>0.05){c.shadowColor='rgba(255,95,85,0.8)';c.shadowBlur=10*b;}
+                    this.stroke([{x:x1,y:y1},{x:x2,y:y2}],col,6/this.view.zoom);
+                    c.restore();
+                }
+            }
+            if(comp.type==='diode'||comp.type==='schottky'||comp.type==='led'||comp.type==='zener'){
                 const on=this.bw?false:!!result?.conducting;
                 const mode=result?.conductionMode||'Reverse OFF';
                 const overloaded=this.bw?false:!!result?.overloaded;
@@ -119,16 +292,20 @@
                         c.fillStyle=glow;c.fillRect(-40,-42,80,80);
                     }
                 }
-                const activeColor=this.bw?'#000000':(overloaded?P.red:(comp.type==='led'?'#34d399':(mode==='Zener Breakdown'?P.amber:P.cyan)));
+                const activeColor=this.bw?'#000000':(overloaded?P.red:(comp.type==='led'?'#34d399':(comp.type==='schottky'?'#a78bfa':(mode==='Zener Breakdown'?P.amber:P.cyan))));
                 seg([{x:-30,y:0},{x:-13,y:0}]);seg([{x:13,y:0},{x:30,y:0}]);
                 c.beginPath();c.moveTo(-13,-14);c.lineTo(-13,14);c.lineTo(13,0);c.closePath();
                 if(this.bw){c.fillStyle='#ffffff';c.fill();}
-                else if(on){c.fillStyle=comp.type==='led'?'#34d39940':(mode==='Zener Breakdown'?'#f6b94438':'#3dd9ff38');c.fill();}
+                else if(on){c.fillStyle=comp.type==='led'?'#34d39940':(comp.type==='schottky'?'#a78bfa38':(mode==='Zener Breakdown'?'#f6b94438':'#3dd9ff38'));c.fill();}
                 c.strokeStyle=on?activeColor:stroke;c.lineWidth=2/this.view.zoom;c.stroke();
                 this.stroke([{x:13,y:-14},{x:13,y:14}],on?activeColor:stroke,2.4/this.view.zoom);
                 if(comp.type==='zener'){
                     this.stroke([{x:13,y:-14},{x:19,y:-14}],on?activeColor:stroke,2.2/this.view.zoom);
                     this.stroke([{x:13,y:14},{x:7,y:14}],on?activeColor:stroke,2.2/this.view.zoom);
+                }
+                if(comp.type==='schottky'){
+                    this.stroke([{x:13,y:-14},{x:19,y:-14},{x:19,y:-9}],on?activeColor:stroke,2.2/this.view.zoom);
+                    this.stroke([{x:13,y:14},{x:7,y:14},{x:7,y:9}],on?activeColor:stroke,2.2/this.view.zoom);
                 }
                 if(comp.type==='led'){
                     const arrowCol=this.bw?'#000000':(on?activeColor:P.muted);
@@ -169,11 +346,24 @@
             c.restore();
             let valueText;
             if(comp.type==='switch')valueText=comp.closed?'closed':'open';
-            else if(comp.type==='diode'||comp.type==='led')valueText=`${D.format(comp.value,'V')} Vf`;
+            else if(comp.type==='pushbutton')valueText=comp.closed?'pressed':'released';
+            else if(comp.type==='potentiometer')valueText=`${D.format(comp.value,'Ω')} · ${Math.round((comp.wiper??0.5)*100)}%`;
+            else if(comp.type==='rheostat')valueText=`${D.format(Math.max(1e-3,comp.value*(comp.wiper??0.5)),'Ω')} (${Math.round((comp.wiper??0.5)*100)}%)`;
+            else if(comp.type==='fuse')valueText=`${D.format(comp.value,'A')}${result?.blown||comp.blown?' · BLOWN':''}`;
+            else if(comp.type==='npn')valueText=`NPN · β=${Math.round(comp.value)}`;
+            else if(comp.type==='pnp')valueText=`PNP · β=${Math.round(comp.value)}`;
+            else if(comp.type==='nmos')valueText=`NMOS · Vth ${D.format(comp.value,'V')}`;
+            else if(comp.type==='pmos')valueText=`PMOS · Vth ${D.format(comp.value,'V')}`;
+            else if(comp.type==='diode'||comp.type==='schottky'||comp.type==='led')valueText=`${D.format(comp.value,'V')} Vf`;
             else if(comp.type==='zener')valueText=`${D.format(comp.value,'V')} Vz`;
             else if(comp.type==='ac')valueText=`${D.format(comp.value,'V')}p · ${D.format(comp.frequency||1,'Hz')}`;
             else if(comp.type==='transformer')valueText=(Number.isInteger(comp.turnsPrimary)&&Number.isInteger(comp.turnsSecondary))?`${comp.turnsPrimary}:${comp.turnsSecondary}`:'set Np:Ns';
-            else valueText=D.format(comp.value,{resistor:'Ω',lamp:'Ω',capacitor:'F',inductor:'H',voltage:'V',current:'A'}[comp.type]);
+            else if(comp.type==='ammeter')valueText='Ammeter';
+            else if(comp.type==='voltmeter')valueText='Voltmeter';
+            else if(comp.type==='ohmmeter')valueText='Ohmmeter';
+            else if(comp.type==='seg7_led')valueText='7-Seg LED';
+            else if(comp.type==='lamp')valueText=`${D.format(comp.value,'Ω')}${comp.nonlinear?' · PTC':''}`;
+            else valueText=D.format(comp.value,{resistor:'Ω',capacitor:'F',inductor:'H',voltage:'V',current:'A'}[comp.type]);
             const anchors=this.labelAnchors(comp);
             this.label(`${comp.label} · ${valueText}`,anchors.name,this.bw?'#000000':(selected?P.accent:P.text),`${comp.id}:value`,anchors.side);
         }
@@ -222,10 +412,31 @@
             for(const comp of doc.components){if(!inViewPt(comp.position.x,comp.position.y))continue;this.symbol(comp,this.bw?null:solution?.componentResults[comp.id],!this.bw&&selected?.id===comp.id,!this.bw&&highlights.includes(comp.id),!this.bw&&errors.includes(comp.id),simTime);}
             if(!this.bw&&options.simple)for(const comp of doc.components){
                 if(!inViewPt(comp.position.x,comp.position.y))continue;
-                const r=options.readings?.componentResults[comp.id],shown=comp.type==='transformer'?null:D.presentResult(comp,r);
-                const readingText=comp.type==='transformer'
-                    ?(r?.configured?`Vp ${D.reading(r.primaryVoltage,'V')} · Vs ${D.reading(r.secondaryVoltage,'V')}`:'Unconfigured · set Np:Ns')
-                    :`${D.reading(shown?.voltage,'V')}  ·  ${D.reading(shown?.current,'A')}`;
+                const r=options.readings?.componentResults[comp.id],shown=D.presentResult(comp,r);
+                let readingText;
+                if(comp.type==='transformer'){
+                    readingText=r?.configured?`Vp ${D.reading(r.primaryVoltage,'V')} · Vs ${D.reading(r.secondaryVoltage,'V')}`:'Unconfigured · set Np:Ns';
+                }else if(comp.type==='potentiometer'){
+                    readingText=r?`Vw ${D.reading(r.vw,'V')} · ${D.reading(Math.abs(r.iAW),'A')}`:'—';
+                }else if(comp.type==='ammeter'){
+                    readingText=r?`I = ${D.reading(r.measuredCurrent,'A')}`:'—';
+                }else if(comp.type==='voltmeter'){
+                    readingText=r?`V = ${D.reading(r.measuredVoltage,'V')}`:'—';
+                }else if(comp.type==='ohmmeter'){
+                    readingText=!r?'—':(r.liveWarning?'LIVE! Turn off sources':(r.openCircuit?'OL (Open)':`Req = ${D.format(r.measuredResistance,'Ω')}`));
+                }else if(comp.type==='seg7_led'){
+                    readingText=r?`${r.litCount}/7 lit · ${D.reading(r.current,'A')}`:'—';
+                }else if(comp.type==='npn'||comp.type==='pnp'){
+                    readingText=r?`IC ${D.reading(Math.abs(r.iCollector),'A')} · ${r.region}`:'—';
+                }else if(comp.type==='nmos'||comp.type==='pmos'){
+                    readingText=r?`ID ${D.reading(Math.abs(r.iDrain),'A')} · ${r.region}`:'—';
+                }else if(comp.type==='fuse'&&r?.blown){
+                    readingText='BLOWN · Open';
+                }else if(comp.type==='lamp'&&comp.nonlinear&&r){
+                    readingText=`${D.reading(shown?.voltage,'V')} · ${D.reading(shown?.current,'A')} (${D.format(r.effectiveResistance,'Ω')})`;
+                }else{
+                    readingText=`${D.reading(shown?.voltage,'V')}  ·  ${D.reading(shown?.current,'A')}`;
+                }
                 const anchors=this.labelAnchors(comp);
                 this.label(readingText,anchors.reading,r?P.cyan:P.muted,`${comp.id}:readings`,anchors.side);
                 comp.terminals.forEach((id,i)=>{const p=ends.get(id);this.text(D.terminalName(comp,i),p.x,p.y+13/z,P.muted,9);});

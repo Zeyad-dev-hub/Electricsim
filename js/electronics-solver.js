@@ -4,7 +4,12 @@
     const PropagatorMod = (typeof module !== 'undefined' && module.exports && typeof require === 'function')
         ? require('./logic-propagator.js')
         : (root.LogicPropagator || null);
+    const SimCore = (typeof module !== 'undefined' && module.exports && typeof require === 'function')
+        ? require('./sim-core.js')
+        : (root.SimCore || null);
     const _hybridTopoCache = new WeakMap();
+    const _scopeBufferCache = new Map();
+    const _meterRmsCache = new Map();
 
     // =========================================================================
     // ELECTRONSIM — UNIFIED HYBRID ANALOG + DIGITAL ELECTRONICS BENCH SOLVER
@@ -255,11 +260,20 @@
     }
 
     // -------------------------------------------------------------------------
-    // 3. LINEAR SOLVER (Gaussian Elimination with Partial Pivoting)
+    // 3. LINEAR SOLVER (Row-Equilibrated Float64Array LU via SimCore)
     // -------------------------------------------------------------------------
     function solveLinearSystem(A, b) {
         const n = b.length;
         if (n === 0) return [];
+        if (SimCore && typeof SimCore.solveDenseEquilibrated === 'function') {
+            const flat = new Float64Array(n * n);
+            for (let i = 0; i < n; i++) {
+                const row = A[i];
+                const off = i * n;
+                for (let j = 0; j < n; j++) flat[off + j] = row[j];
+            }
+            return SimCore.solveDenseEquilibrated(flat, b, n);
+        }
         const M = new Array(n);
         for (let i = 0; i < n; i++) {
             const row = new Float64Array(n + 1);
@@ -267,23 +281,15 @@
             row[n] = b[i];
             M[i] = row;
         }
-
         for (let col = 0; col < n; col++) {
             let pivotRow = col;
             let maxAbs = Math.abs(M[col][col]);
             for (let r = col + 1; r < n; r++) {
                 const v = Math.abs(M[r][col]);
-                if (v > maxAbs) {
-                    maxAbs = v;
-                    pivotRow = r;
-                }
+                if (v > maxAbs) { maxAbs = v; pivotRow = r; }
             }
             if (maxAbs < 1e-15) continue;
-            if (pivotRow !== col) {
-                const tmp = M[col];
-                M[col] = M[pivotRow];
-                M[pivotRow] = tmp;
-            }
+            if (pivotRow !== col) { const tmp = M[col]; M[col] = M[pivotRow]; M[pivotRow] = tmp; }
             const piv = M[col][col];
             const rowC = M[col];
             for (let r = col + 1; r < n; r++) {
@@ -291,23 +297,15 @@
                 const factor = rowR[col] / piv;
                 if (Math.abs(factor) < 1e-18) continue;
                 rowR[col] = 0;
-                for (let j = col + 1; j <= n; j++) {
-                    rowR[j] -= factor * rowC[j];
-                }
+                for (let j = col + 1; j <= n; j++) rowR[j] -= factor * rowC[j];
             }
         }
-
         const x = new Float64Array(n);
         for (let i = n - 1; i >= 0; i--) {
             const piv = M[i][i];
-            if (Math.abs(piv) < 1e-15) {
-                x[i] = 0;
-                continue;
-            }
+            if (Math.abs(piv) < 1e-15) { x[i] = 0; continue; }
             let sum = M[i][n];
-            for (let j = i + 1; j < n; j++) {
-                sum -= M[i][j] * x[j];
-            }
+            for (let j = i + 1; j < n; j++) sum -= M[i][j] * x[j];
             x[i] = sum / piv;
         }
         return x;
@@ -343,7 +341,15 @@
         }
 
         let topo = _hybridTopoCache.get(doc);
-        if (!topo || topo.sig !== topoSig) {
+        const topoChanged = !topo || topo.sig !== topoSig;
+        if (topoChanged) {
+            for (const c of compsList) {
+                if (c.kind === 'capacitor' || c.kind === 'capacitor_elec' || c.kind === 'inductor') {
+                    c._trapReady = false;
+                }
+            }
+        }
+        if (topoChanged) {
             const parent = new Map();
             const find = k => {
                 let r = k;
@@ -474,6 +480,9 @@
                     union(`${comp.id}:4`, `${comp.id}:5`);
                     union(`${comp.id}:4`, `${comp.id}:12`);
                     union(`${comp.id}:4`, `${comp.id}:13`);
+                } else if (comp.kind === 'seg7_10') {
+                    // Internal common tie between Pins 3 & 8 (com1 & com2) on real 10-pin 7-segment displays
+                    union(`${comp.id}:com1`, `${comp.id}:com2`);
                 }
             }
 
@@ -506,7 +515,7 @@
             };
 
             for (const comp of compsList) {
-                if (comp.kind === 'battery' || comp.kind === 'battery9v' || comp.kind === 'psu' || comp.kind === 'coin3v') {
+                if (comp.kind === 'battery' || comp.kind === 'battery9v' || comp.kind === 'psu' || comp.kind === 'coin3v' || comp.kind === 'func_gen' || comp.kind === 'curr_src') {
                     iUnion(netOfC(`${comp.id}:pos`), netOfC(`${comp.id}:neg`));
                 } else if (comp.kind === 'resistor' || comp.kind === 'fuse' || comp.kind === 'capacitor' || comp.kind === 'inductor' || comp.kind === 'ldr' || comp.kind === 'thermistor' || comp.kind === 'bulb') {
                     iUnion(netOfC(`${comp.id}:a`), netOfC(`${comp.id}:b`));
@@ -579,8 +588,8 @@
                         explicitGndNets.add(n);
                         islandsWithExplicitGnd.add(iFind(n));
                     }
-                } else if (comp.kind === 'battery' || comp.kind === 'battery9v' || comp.kind === 'psu' || comp.kind === 'coin3v') {
-                    if (comp.kind === 'psu' && comp.enabled === false) continue;
+                } else if (comp.kind === 'battery' || comp.kind === 'battery9v' || comp.kind === 'psu' || comp.kind === 'coin3v' || comp.kind === 'func_gen' || comp.kind === 'curr_src') {
+                    if ((comp.kind === 'psu' || comp.kind === 'func_gen' || comp.kind === 'curr_src') && comp.enabled === false) continue;
                     const np = netOfC(`${comp.id}:pos`);
                     if (np !== undefined) sourcePosNets.add(np);
                 } else if (comp.kind === 'ic' && doc.autoPower) {
@@ -595,14 +604,22 @@
 
             const gndRefNets = new Set(explicitGndNets);
             const groundedIslands = new Set(islandsWithExplicitGnd);
+            // Per-island auto-grounding:
+            // - If a source's neg pin is wired into an already-grounded island (e.g. two batteries in series via R/wire),
+            //   do NOT short it to 0V!
+            // - If a source's neg pin is unwired (implicit ground convention) or its island has no ground yet, ground it.
             for (const comp of compsList) {
-                if (comp.kind === 'battery' || comp.kind === 'battery9v' || comp.kind === 'psu' || comp.kind === 'coin3v') {
-                    const nn = netOfC(`${comp.id}:neg`);
+                if (comp.kind === 'battery' || comp.kind === 'battery9v' || comp.kind === 'psu' || comp.kind === 'coin3v' || comp.kind === 'func_gen' || comp.kind === 'curr_src') {
+                    if ((comp.kind === 'psu' || comp.kind === 'func_gen' || comp.kind === 'curr_src') && comp.enabled === false) continue;
+                    const negKey = `${comp.id}:neg`;
+                    const nn = netOfC(negKey);
                     const np = netOfC(`${comp.id}:pos`);
                     if (nn === undefined) continue;
                     if (sourcePosNets.has(nn) || explicitGndNets.has(np)) continue;
+                    const isl = iFind(nn);
+                    if (wireConnectedPins.has(negKey) && groundedIslands.has(isl)) continue;
                     gndRefNets.add(nn);
-                    groundedIslands.add(iFind(nn));
+                    groundedIslands.add(isl);
                 }
             }
             const trueGroundNets = new Set(gndRefNets);
@@ -630,6 +647,11 @@
                 if (c.kind === 'resistor' || c.kind === 'potentiometer' || c.kind === 'ldr' || c.kind === 'thermistor'
                     || c.kind === 'diode' || c.kind === 'zener' || c.kind === 'schottky' || c.kind === 'npn' || c.kind === 'pnp'
                     || c.kind === 'nmos' || c.kind === 'pmos' || c.kind === 'opamp' || c.kind === 'ic555'
+                    || c.kind === 'lamp' || c.kind === 'rgb_led' || c.kind === 'led_bar' || c.kind === 'seg7_10'
+                    || c.kind === 'capacitor' || c.kind === 'capacitor_elec' || c.kind === 'inductor'
+                    || c.kind === 'motor' || c.kind === 'buzzer' || c.kind === 'vib_motor' || c.kind === 'bulb'
+                    || c.kind === 'relay' || c.kind === 'fuse' || c.kind === 'reg7805' || c.kind === 'reg33'
+                    || c.kind === 'l293d' || c.kind === 'pir' || c.kind === 'tmp36' || c.kind === 'optocoupler'
                     || c.kind === 'battery' || c.kind === 'battery9v' || c.kind === 'psu' || c.kind === 'coin3v') {
                     for (const p of helpers.getComponentPins(c)) {
                         const nid = netOfC(p.key);
@@ -729,22 +751,28 @@
         const servoStates = new Map();
         const l293dStates = new Map();
         const scopeStates = new Map();
+        const funcGenStates = new Map();
+        const currSrcStates = new Map();
+        const bulbPtcNr = new Map(); // compId -> { v, comp }
 
-        // PWL state variables
+        // PWL & smooth NR state variables
         const ledOn = new Map();          // compId -> bool
         const rgbOn = new Map();          // "compId:ch" -> bool
-        const npnState = new Map();       // compId -> { beOn: bool, gCe: number, icTarget: number }
-        const pnpState = new Map();       // compId -> { ebOn: bool, gEc: number }
+        const npnState = new Map();       // compId -> { beOn, gCe, nr, vbePrev, vbcPrev }
+        const pnpState = new Map();       // compId -> { ebOn, gEc, nr, vebPrev, vcbPrev }
         const diodeOn = new Map();        // compId -> bool
+        const diodeNr = new Map();        // compId -> { vd, comp, mode }
         const zenerMode = new Map();      // compId -> 'OFF' | 'FWD' | 'ZENER'
-        const nmosState = new Map();      // compId -> { gDs: number, on: bool }
-        const pmosState = new Map();      // compId -> { gSd: number, on: bool }
+        const zenerNr = new Map();        // compId -> { vd, comp, mode }
+        const nmosState = new Map();      // compId -> { gDs, on, nr, vDPrev, vSPrev }
+        const pmosState = new Map();      // compId -> { gSd, on, nr, vDPrev, vSPrev }
         const regOutState = new Map();    // compId -> { active: bool, vOut: number }
         const relayEngaged = new Map();   // compId -> bool
-        const ic555State = new Map();     // compId -> { powered: bool, q: 0|1, vVcc: number, vGnd: number }
-        const opampMode = new Map();      // compId -> { powered: bool, mode: 'LINEAR'|'SAT_HIGH'|'SAT_LOW', vPlus: number, vMinus: number }
+        const ic555State = new Map();     // compId -> { powered: bool, q: 0|1, vVcc: number, vGnd: number, triggerSuppressed: bool }
+        const opampMode = new Map();      // compId -> { powered: bool, mode: 'LINEAR'|'SAT_HIGH'|'SAT_LOW', vPlus: number, vMinus: number, nr, vDiffPrev }
         const optoState = new Map();      // compId -> { ledOn: bool, gCe: number }
         const ledBarOn = new Map();       // "compId:idx" -> bool
+        const seg7TenOn = new Map();      // "compId:seg" -> bool (MNA PWL segment LEDs for seg7_10!)
         const pirState = new Map();       // compId -> { powered: bool, vOut: number }
         const tmp36State = new Map();     // compId -> { powered: bool, vOut: number }
         const l293dState = new Map();     // compId -> { powered: bool, en12: bool, en34: bool, vVcc2: number, outs: [null|0|1 x4] }
@@ -758,9 +786,9 @@
                 // Start RESET (q=0) so monostable circuits power up cleanly IDLE (OUT=0);
                 // astable circuits have Pin 2 tied to C=0V < 1/3 VCC so they auto-start HIGH on tick 1!
                 const initQ = comp._q555 === undefined ? 0 : (comp._q555 ? 1 : 0);
-                ic555State.set(comp.id, { powered: false, q: initQ, vVcc: 5, vGnd: 0 });
+                ic555State.set(comp.id, { powered: false, q: initQ, vVcc: 5, vGnd: 0, triggerSuppressed: Boolean(comp._trigSupp555) });
             } else if (comp.kind === 'opamp') {
-                opampMode.set(comp.id, { powered: false, mode: 'LINEAR', vPlus: 9, vMinus: 0 });
+                opampMode.set(comp.id, { powered: false, mode: 'LINEAR', vPlus: 9, vMinus: 0, nr: null, vDiffPrev: null });
             } else if (comp.kind === 'l293d') {
                 l293dState.set(comp.id, { powered: false, en12: false, en34: false, vVcc2: 0, outs: [null, null, null, null] });
             } else if (comp.kind === 'ic' && comp._gateOut) {
@@ -806,27 +834,286 @@
             }
         }
 
-        // Helper to solve one MNA pass given current PWL states & IC output drivers (island-partitioned!)
+        // Partition static linear/reactive stamps from dynamic nonlinear/digital stamps ONCE per evaluation!
+        // Static stamps populate staticDiag/staticB/staticOffEntries; purely linear islands cache their
+        // equilibrated LU factorization and solution across inner relaxation passes!
+        const DYNAMIC_KINDS = new Set([
+            'diode', 'schottky', 'zener', 'lamp', 'rgb_led', 'led_bar', 'seg7_10',
+            'npn', 'pnp', 'nmos', 'pmos', 'opamp', 'optocoupler', 'reg7805', 'reg33',
+            'relay', 'ic555', 'pir', 'tmp36', 'l293d'
+        ]);
+        const dynamicComps = (doc.components || []).filter(c => DYNAMIC_KINDS.has(c.kind) || (c.kind === 'bulb' && c.ptc === true));
+        const staticDiag = new Float64Array(M);
+        const staticB = new Float64Array(M);
+        const staticOffEntries = [];
+        const linearIslandCache = new Map(); // islandSig -> { sol: Float64Array }
+
+        function buildStaticStamps() {
+            staticDiag.fill(0);
+            staticB.fill(0);
+            staticOffEntries.length = 0;
+            linearIslandCache.clear();
+
+            const sG = (nA, nB, g) => {
+                const ia = netToMatIdx.get(nA);
+                const ib = netToMatIdx.get(nB);
+                if (ia !== undefined) staticDiag[ia] += g;
+                if (ib !== undefined) staticDiag[ib] += g;
+                if (ia !== undefined && ib !== undefined && ia !== ib) {
+                    staticOffEntries.push(ia, ib, -g, ib, ia, -g);
+                }
+            };
+            const sI = (nFrom, nTo, current) => {
+                const ia = netToMatIdx.get(nFrom);
+                const ib = netToMatIdx.get(nTo);
+                if (ia !== undefined) staticB[ia] -= current;
+                if (ib !== undefined) staticB[ib] += current;
+            };
+            const sVsrc = (nPos, nNeg, v, rSeries) => {
+                const g = 1 / Math.max(1e-4, rSeries);
+                sG(nPos, nNeg, g);
+                sI(nNeg, nPos, v * g);
+            };
+
+            // Tiny gmin to ground on every active node so floating nodes stay numerically finite (1e-11 S = 100 GOhm)
+            for (let i = 0; i < M; i++) staticDiag[i] += 1e-11;
+
+            for (const comp of (doc.components || [])) {
+                if (comp.kind === 'battery') {
+                    const cells = Math.max(1, Math.min(4, Number(comp.cells) || (comp.voltage ? Math.round(comp.voltage / 1.5) : 3)));
+                    const v = comp.voltage && !comp.cells ? Number(comp.voltage) : cells * 1.5;
+                    sVsrc(netOf(`${comp.id}:pos`), netOf(`${comp.id}:neg`), v, 0.2 * cells);
+                } else if (comp.kind === 'battery9v') {
+                    sVsrc(netOf(`${comp.id}:pos`), netOf(`${comp.id}:neg`), 9.0, 1.5);
+                } else if (comp.kind === 'psu') {
+                    const enabled = comp.enabled !== false;
+                    const v = enabled ? Math.max(0, Math.min(24, Number(comp.voltage ?? 5.0))) : 0;
+                    if (enabled) sVsrc(netOf(`${comp.id}:pos`), netOf(`${comp.id}:neg`), v, 0.05);
+                    else sG(netOf(`${comp.id}:pos`), netOf(`${comp.id}:neg`), 1e-6);
+                } else if (comp.kind === 'func_gen') {
+                    const enabled = comp.enabled !== false;
+                    const vpp = Math.max(0.2, Math.min(24, Number(comp.vpp ?? 10)));
+                    const freq = Math.max(0.5, Math.min(20000, Number(comp.frequency ?? 50)));
+                    const offset = Math.max(-12, Math.min(12, Number(comp.offset ?? 0)));
+                    if (enabled && dt > 0) {
+                        const prevPh = Number.isFinite(comp._phaseRad) ? comp._phaseRad : 0;
+                        comp._phaseRad = (prevPh + 2 * Math.PI * freq * dt) % (2 * Math.PI);
+                    }
+                    const ph = Number.isFinite(comp._phaseRad) ? comp._phaseRad : 0;
+                    const vInst = enabled
+                        ? (SimCore?.WaveGenerator
+                            ? SimCore.WaveGenerator.evalWave(comp.waveform || 'sine', 0, { vpp, frequency: 0, phaseRad: ph, offset })
+                            : (offset + 0.5 * vpp * Math.sin(ph)))
+                        : 0;
+                    comp._vInst = vInst;
+                    if (enabled) sVsrc(netOf(`${comp.id}:pos`), netOf(`${comp.id}:neg`), vInst, 50);
+                    else sG(netOf(`${comp.id}:pos`), netOf(`${comp.id}:neg`), 1 / 50);
+                } else if (comp.kind === 'curr_src') {
+                    const enabled = comp.enabled !== false;
+                    const iMa = Math.max(0.5, Math.min(500, Number(comp.currentMa ?? 10)));
+                    const np = netOf(`${comp.id}:pos`), nn = netOf(`${comp.id}:neg`);
+                    sG(np, nn, 1e-6); // 1 MOhm compliance shunt keeps open-circuited source finite
+                    if (enabled) sI(nn, np, iMa / 1000);
+                } else if (comp.kind === 'coin3v') {
+                    sVsrc(netOf(`${comp.id}:pos`), netOf(`${comp.id}:neg`), 3.0, 15.0);
+                } else if (comp.kind === 'resistor') {
+                    const ohms = Math.max(0.5, Number(comp.ohms) || 220);
+                    sG(netOf(`${comp.id}:a`), netOf(`${comp.id}:b`), 1 / ohms);
+                } else if (comp.kind === 'ldr') {
+                    sG(netOf(`${comp.id}:a`), netOf(`${comp.id}:b`), 1 / computeLdrOhms(comp.lightPct ?? 50));
+                } else if (comp.kind === 'thermistor') {
+                    sG(netOf(`${comp.id}:a`), netOf(`${comp.id}:b`), 1 / computeThermistorOhms(comp.tempC ?? 25, Number(comp.r25) || 10000, Number(comp.beta) || 3950));
+                } else if (comp.kind === 'bulb') {
+                    if (!comp.ptc) sG(netOf(`${comp.id}:a`), netOf(`${comp.id}:b`), 1 / Math.max(4, Number(comp.ohms) || 24));
+                } else if (comp.kind === 'fuse') {
+                    sG(netOf(`${comp.id}:a`), netOf(`${comp.id}:b`), comp.blown ? 1e-9 : (1 / 0.2));
+                } else if (comp.kind === 'capacitor' || comp.kind === 'capacitor_elec') {
+                    const isElec = comp.kind === 'capacitor_elec';
+                    const n1 = netOf(isElec ? `${comp.id}:pos` : `${comp.id}:a`);
+                    const n2 = netOf(isElec ? `${comp.id}:neg` : `${comp.id}:b`);
+                    const capF = Math.max(1e-12, Number(comp.farads) || (isElec ? 100e-6 : 100e-9));
+                    const vPrev = Number.isFinite(comp._vc) ? comp._vc : 0;
+                    if (dt > 0) {
+                        const dtJumped = Number.isFinite(comp._lastDt) && comp._lastDt > 0 && Math.abs(dt - comp._lastDt) / Math.max(dt, 1e-6) > 0.25;
+                        const useTrap = Boolean(comp._trapReady && !dtJumped && SimCore && Number.isFinite(comp._iCap));
+                        if (useTrap) {
+                            const cT = SimCore.ReactiveCompanion.capCompanionTrap(capF, dt, vPrev, comp._iCap, 0.5);
+                            sG(n1, n2, cT.gEq);
+                            sI(n2, n1, cT.iEq);
+                        } else {
+                            const rEff = dt / capF + 0.5; // Backward-Euler companion + 0.5 Ohm ESR
+                            sVsrc(n1, n2, vPrev, rEff);
+                        }
+                    } else {
+                        comp._trapReady = false;
+                        sG(n1, n2, 1e-8);
+                    }
+                } else if (comp.kind === 'inductor') {
+                    const na = netOf(`${comp.id}:a`);
+                    const nb = netOf(`${comp.id}:b`);
+                    const indH = Math.max(1e-6, Number(comp.henrys) || 0.1);
+                    const rW = Math.max(0.5, Number(comp.rw) || 2.0);
+                    const iPrev = Number.isFinite(comp._il) ? comp._il : 0;
+                    const bothConn = wireConnectedPins.has(`${comp.id}:a`) && wireConnectedPins.has(`${comp.id}:b`);
+                    if (dt > 0 && bothConn) {
+                        const dtJumped = Number.isFinite(comp._lastDt) && comp._lastDt > 0 && Math.abs(dt - comp._lastDt) / Math.max(dt, 1e-6) > 0.25;
+                        const useTrap = Boolean(comp._trapReady && !dtJumped && SimCore && Number.isFinite(comp._vInd));
+                        if (useTrap) {
+                            const lT = SimCore.ReactiveCompanion.indCompanionTrap(indH, dt, iPrev, comp._vInd, rW);
+                            sG(na, nb, lT.gEq);
+                            sI(na, nb, lT.iEq);
+                        } else {
+                            const lOverDt = indH / dt;
+                            const rEff = rW + lOverDt;
+                            const gEff = 1 / rEff;
+                            sG(na, nb, gEff);
+                            sI(na, nb, (lOverDt / rEff) * iPrev);
+                        }
+                    } else {
+                        comp._trapReady = false;
+                        sG(na, nb, 1 / rW);
+                    }
+                } else if (comp.kind === 'nmos' || comp.kind === 'pmos') {
+                    sG(netOf(`${comp.id}:g`), netOf(`${comp.id}:s`), 1e-7); // 10 MOhm insulated MOSFET gate
+                } else if (comp.kind === 'reg7805' || comp.kind === 'reg33') {
+                    sG(netOf(`${comp.id}:in`), netOf(`${comp.id}:gnd`), 1 / 1800); // ~5 mA quiescent bias
+                } else if (comp.kind === 'relay') {
+                    sG(netOf(`${comp.id}:coil1`), netOf(`${comp.id}:coil2`), 1 / 70); // 70 Ohm 5V coil
+                } else if (comp.kind === 'ic555') {
+                    if (wireConnectedPins.has(`${comp.id}:8`) && wireConnectedPins.has(`${comp.id}:1`)) {
+                        sG(netOf(`${comp.id}:8`), netOf(`${comp.id}:5`), 1 / 5000);
+                        sG(netOf(`${comp.id}:5`), netOf(`${comp.id}:1`), 1 / 10000);
+                    }
+                } else if (comp.kind === 'opamp') {
+                    sG(netOf(`${comp.id}:3`), netOf(`${comp.id}:2`), 1e-7); // High-Z differential input
+                    if (wireConnectedPins.has(`${comp.id}:7`) && wireConnectedPins.has(`${comp.id}:4`)) {
+                        sG(netOf(`${comp.id}:7`), netOf(`${comp.id}:4`), 1 / 3000);
+                    }
+                } else if (comp.kind === 'pir') {
+                    if (wireConnectedPins.has(`${comp.id}:vcc`) && wireConnectedPins.has(`${comp.id}:gnd`)) {
+                        sG(netOf(`${comp.id}:vcc`), netOf(`${comp.id}:gnd`), 1 / 10000);
+                    }
+                } else if (comp.kind === 'tmp36') {
+                    if (wireConnectedPins.has(`${comp.id}:vcc`) && wireConnectedPins.has(`${comp.id}:gnd`)) {
+                        sG(netOf(`${comp.id}:vcc`), netOf(`${comp.id}:gnd`), 1 / 50000);
+                    }
+                } else if (comp.kind === 'vib_motor') {
+                    sG(netOf(`${comp.id}:pos`), netOf(`${comp.id}:neg`), 1 / 30);
+                } else if (comp.kind === 'servo') {
+                    sG(netOf(`${comp.id}:sig`), netOf(`${comp.id}:gnd`), 1e-7);
+                    if (wireConnectedPins.has(`${comp.id}:vcc`) && wireConnectedPins.has(`${comp.id}:gnd`)) {
+                        sG(netOf(`${comp.id}:vcc`), netOf(`${comp.id}:gnd`), 1 / 120);
+                    }
+                } else if (comp.kind === 'l293d') {
+                    const nGnd = netOf(`${comp.id}:4`);
+                    if (wireConnectedPins.has(`${comp.id}:16`)) sG(netOf(`${comp.id}:16`), nGnd, 1 / 400);
+                    if (wireConnectedPins.has(`${comp.id}:8`)) sG(netOf(`${comp.id}:8`), nGnd, 1 / 2000);
+                    for (const inp of ['1', '2', '7', '9', '10', '15']) sG(netOf(`${comp.id}:${inp}`), nGnd, 1e-7);
+                } else if (comp.kind === 'scope_mini') {
+                    sG(netOf(`${comp.id}:pos`), netOf(`${comp.id}:neg`), 1e-7);
+                } else if (comp.kind === 'potentiometer') {
+                    const total = Math.max(10, Number(comp.ohms) || 10000);
+                    const pos = Math.max(0, Math.min(1, comp.wiper ?? comp.knob ?? 0.5));
+                    sG(netOf(`${comp.id}:t1`), netOf(`${comp.id}:wiper`), 1 / Math.max(1, total * pos));
+                    sG(netOf(`${comp.id}:wiper`), netOf(`${comp.id}:t2`), 1 / Math.max(1, total * (1 - pos)));
+                } else if (comp.kind === 'motor') {
+                    sG(netOf(`${comp.id}:pos`), netOf(`${comp.id}:neg`), 1 / 12);
+                } else if (comp.kind === 'buzzer') {
+                    sG(netOf(`${comp.id}:pos`), netOf(`${comp.id}:neg`), 1 / 1000);
+                } else if (comp.kind === 'multimeter') {
+                    const np = netOf(`${comp.id}:pos`), nn = netOf(`${comp.id}:neg`);
+                    const mode = comp.mode || 'V';
+                    if (mode === 'V' || mode === 'V_ac') sG(np, nn, 1e-7);
+                    else if (mode === 'mA' || mode === 'mA_ac') sG(np, nn, 10);
+                    else if (mode === 'ohm') sVsrc(np, nn, 1.0, 1000);
+                } else if (comp.kind === 'clock') {
+                    sVsrc(netOf(`${comp.id}:out`), -1, comp.value ? 5.0 : 0.0, 40);
+                } else if (comp.kind === 'dip4') {
+                    const bits = Array.isArray(comp.bits) ? comp.bits : [0, 0, 0, 0];
+                    for (let bi = 0; bi < 4; bi++) {
+                        const nk = netOf(`${comp.id}:B${bi}`);
+                        if (bits[bi]) sVsrc(nk, -1, 5.0, 40);
+                        else sG(nk, -1, 1 / 100000);
+                    }
+                } else if (comp.kind === 'ic') {
+                    const spec = IC_CATALOG[comp.model];
+                    if (spec) {
+                        const nVcc = netOf(`${comp.id}:${spec.vccPin || 14}`);
+                        const nGnd = netOf(`${comp.id}:${spec.gndPin || 7}`);
+                        if (doc.autoPower) {
+                            sVsrc(nVcc, -1, 5.0, 0.05);
+                            sG(nGnd, -1, 1000);
+                        }
+                        if (wireConnectedPins.has(`${comp.id}:${spec.vccPin || 14}`) && wireConnectedPins.has(`${comp.id}:${spec.gndPin || 7}`)) {
+                            sG(nVcc, nGnd, 1 / 625);
+                        }
+                    }
+                }
+            }
+
+            // Standalone logic switches (1-terminal wired mode matching legacy Electronics Lab switches)
+            for (const { comp, activeKey } of standaloneSwitches) {
+                const nk = netOf(activeKey);
+                if (comp.closed) sVsrc(nk, -1, 5.0, 40);
+                else sG(nk, -1, 1 / 100000);
+            }
+
+            // Open series switches with a positive supply on one side provide a weak 100k pull-down on the load side
+            for (const sw of openSeriesSwitches) {
+                const nIn = netOf(sw.inKey), nOut = netOf(sw.outKey);
+                if (sourcePosNets.has(nIn) && !sourcePosNets.has(nOut)) sG(nOut, -1, 1 / 100000);
+                else if (sourcePosNets.has(nOut) && !sourcePosNets.has(nIn)) sG(nIn, -1, 1 / 100000);
+            }
+        }
+        buildStaticStamps();
+
+        // Helper to solve one MNA pass given current smooth NR / PWL states & IC output drivers (island-partitioned!)
+        const _passDiag = new Float64Array(M);
+        const _passB = new Float64Array(M);
+        const _mnaParent = new Int32Array(M);
+        const _localIdx = new Int32Array(M);
+        const _dynMask = new Uint8Array(M);
+
         function runAnalogPass() {
-            const diag = new Float64Array(M);
-            const b = new Float64Array(M);
-            const mnaOffEntries = [];
-            const mnaParent = new Int32Array(M);
-            for (let i = 0; i < M; i++) mnaParent[i] = i;
+            _passDiag.set(staticDiag);
+            _passB.set(staticB);
+            _dynMask.fill(0);
+            const diag = _passDiag;
+            const b = _passB;
+            const mnaOffEntries = staticOffEntries.slice();
+            for (let i = 0; i < M; i++) _mnaParent[i] = i;
             const mFind = x => {
-                while (mnaParent[x] !== x) { mnaParent[x] = mnaParent[mnaParent[x]]; x = mnaParent[x]; }
+                while (_mnaParent[x] !== x) { _mnaParent[x] = _mnaParent[_mnaParent[x]]; x = _mnaParent[x]; }
                 return x;
             };
             const mUnion = (x, y) => {
                 const rx = mFind(x), ry = mFind(y);
-                if (rx !== ry) mnaParent[ry] = rx;
+                if (rx !== ry) _mnaParent[ry] = rx;
+            };
+            for (let ei = 0; ei < staticOffEntries.length; ei += 3) {
+                mUnion(staticOffEntries[ei], staticOffEntries[ei + 1]);
+            }
+
+            const markDyn = idx => { if (idx !== undefined) _dynMask[idx] = 1; };
+
+            const stampMat = (nR, nC, val) => {
+                if (!val) return;
+                const ir = netToMatIdx.get(nR);
+                const ic = netToMatIdx.get(nC);
+                if (ir === undefined || ic === undefined) return;
+                markDyn(ir); markDyn(ic);
+                if (ir === ic) diag[ir] += val;
+                else {
+                    mnaOffEntries.push(ir, ic, val);
+                    mUnion(ir, ic);
+                }
             };
 
             const stampG = (nA, nB, g) => {
                 const ia = netToMatIdx.get(nA);
                 const ib = netToMatIdx.get(nB);
-                if (ia !== undefined) diag[ia] += g;
-                if (ib !== undefined) diag[ib] += g;
+                if (ia !== undefined) { diag[ia] += g; markDyn(ia); }
+                if (ib !== undefined) { diag[ib] += g; markDyn(ib); }
                 if (ia !== undefined && ib !== undefined && ia !== ib) {
                     mnaOffEntries.push(ia, ib, -g, ib, ia, -g);
                     mUnion(ia, ib);
@@ -837,8 +1124,8 @@
                 // Conventional current flowing from nFrom -> nTo (adds +current to nTo, -current to nFrom)
                 const ia = netToMatIdx.get(nFrom);
                 const ib = netToMatIdx.get(nTo);
-                if (ia !== undefined) b[ia] -= current;
-                if (ib !== undefined) b[ib] += current;
+                if (ia !== undefined) { b[ia] -= current; markDyn(ia); }
+                if (ib !== undefined) { b[ib] += current; markDyn(ib); }
             };
 
             const stampVsrc = (nPos, nNeg, v, rSeries) => {
@@ -847,56 +1134,29 @@
                 stampI(nNeg, nPos, v * g);
             };
 
-            // Tiny gmin to ground on every active node so floating nodes stay numerically finite (1e-11 S = 100 GOhm)
-            for (let i = 0; i < M; i++) diag[i] += 1e-11;
-
-            // Stamp all components
-            for (const comp of (doc.components || [])) {
-                if (comp.kind === 'battery') {
-                    const cells = Math.max(1, Math.min(4, Number(comp.cells) || (comp.voltage ? Math.round(comp.voltage / 1.5) : 3)));
-                    const v = comp.voltage && !comp.cells ? Number(comp.voltage) : cells * 1.5;
-                    const rInt = 0.2 * cells;
-                    stampVsrc(netOf(`${comp.id}:pos`), netOf(`${comp.id}:neg`), v, rInt);
-                } else if (comp.kind === 'battery9v') {
-                    stampVsrc(netOf(`${comp.id}:pos`), netOf(`${comp.id}:neg`), 9.0, 1.5);
-                } else if (comp.kind === 'psu') {
-                    const enabled = comp.enabled !== false;
-                    const v = enabled ? Math.max(0, Math.min(12, Number(comp.voltage ?? 5.0))) : 0;
-                    if (enabled) {
-                        stampVsrc(netOf(`${comp.id}:pos`), netOf(`${comp.id}:neg`), v, 0.05);
-                    } else {
-                        stampG(netOf(`${comp.id}:pos`), netOf(`${comp.id}:neg`), 1e-6);
-                    }
-                } else if (comp.kind === 'coin3v') {
-                    stampVsrc(netOf(`${comp.id}:pos`), netOf(`${comp.id}:neg`), 3.0, 15.0);
-                } else if (comp.kind === 'resistor') {
-                    const ohms = Math.max(0.5, Number(comp.ohms) || 220);
-                    stampG(netOf(`${comp.id}:a`), netOf(`${comp.id}:b`), 1 / ohms);
-                } else if (comp.kind === 'ldr') {
-                    const ohms = computeLdrOhms(comp.lightPct ?? 50);
-                    stampG(netOf(`${comp.id}:a`), netOf(`${comp.id}:b`), 1 / ohms);
-                } else if (comp.kind === 'thermistor') {
-                    const ohms = computeThermistorOhms(comp.tempC ?? 25, Number(comp.r25) || 10000, Number(comp.beta) || 3950);
-                    stampG(netOf(`${comp.id}:a`), netOf(`${comp.id}:b`), 1 / ohms);
-                } else if (comp.kind === 'bulb') {
+            // Stamp ONLY dynamic / nonlinear components
+            for (const comp of dynamicComps) {
+                if (comp.kind === 'bulb' && comp.ptc) {
                     const na = netOf(`${comp.id}:a`);
                     const nb = netOf(`${comp.id}:b`);
-                    const rFil = Math.max(4, Number(comp.ohms) || 24);
-                    stampG(na, nb, 1 / rFil);
-                } else if (comp.kind === 'fuse') {
-                    const na = netOf(`${comp.id}:a`);
-                    const nb = netOf(`${comp.id}:b`);
-                    if (comp.blown) {
-                        stampG(na, nb, 1e-9);
+                    const nr = bulbPtcNr.get(comp.id);
+                    if (nr && nr.comp) {
+                        stampG(na, nb, nr.comp.geq);
+                        stampI(na, nb, nr.comp.ieq);
                     } else {
-                        stampG(na, nb, 1 / 0.2); // 0.2 Ohm intact cartridge fuse
+                        const rHot = Math.max(4, Number(comp.ohms) || 24);
+                        stampG(na, nb, 1 / Math.max(1, rHot / 8));
                     }
                 } else if (comp.kind === 'diode' || comp.kind === 'schottky') {
                     const na = netOf(`${comp.id}:anode`);
                     const nc = netOf(`${comp.id}:cathode`);
-                    const vf = comp.kind === 'schottky' ? 0.3 : 0.7;
-                    const ron = comp.kind === 'schottky' ? 1.2 : 2.0;
-                    if (diodeOn.get(comp.id)) {
+                    const nr = diodeNr.get(comp.id);
+                    if (nr && nr.comp) {
+                        stampG(na, nc, nr.comp.geq);
+                        stampI(na, nc, nr.comp.ieq);
+                    } else if (diodeOn.get(comp.id)) {
+                        const vf = comp.kind === 'schottky' ? 0.3 : 0.7;
+                        const ron = comp.kind === 'schottky' ? 1.2 : 2.0;
                         stampVsrc(na, nc, vf, ron);
                     } else {
                         stampG(na, nc, 1e-8);
@@ -904,95 +1164,70 @@
                 } else if (comp.kind === 'zener') {
                     const na = netOf(`${comp.id}:anode`);
                     const nc = netOf(`${comp.id}:cathode`);
-                    const vz = Math.max(2.0, Number(comp.vz) || 5.1);
-                    const mode = zenerMode.get(comp.id) || 'OFF';
-                    if (mode === 'FWD') {
-                        stampVsrc(na, nc, 0.7, 2.0);
-                    } else if (mode === 'ZENER') {
-                        // Reverse breakdown holds V(cathode) - V(anode) = Vz + I * 8 Ohm
-                        stampVsrc(nc, na, vz, 8.0);
+                    const nr = zenerNr.get(comp.id);
+                    if (nr && nr.comp) {
+                        stampG(na, nc, nr.comp.geq);
+                        stampI(na, nc, nr.comp.ieq);
                     } else {
                         stampG(na, nc, 1e-8);
                     }
-                } else if (comp.kind === 'capacitor' || comp.kind === 'capacitor_elec') {
-                    const isElec = comp.kind === 'capacitor_elec';
-                    const n1 = netOf(isElec ? `${comp.id}:pos` : `${comp.id}:a`);
-                    const n2 = netOf(isElec ? `${comp.id}:neg` : `${comp.id}:b`);
-                    const capF = Math.max(1e-12, Number(comp.farads) || (isElec ? 100e-6 : 100e-9));
-                    const vPrev = Number.isFinite(comp._vc) ? comp._vc : 0;
-                    if (dt > 0) {
-                        const rEff = dt / capF + 0.5; // Backward-Euler companion + 0.5 Ohm ESR
-                        stampVsrc(n1, n2, vPrev, rEff);
-                    } else {
-                        // DC steady-state: open circuit with realistic 100 MOhm insulation leakage
-                        stampG(n1, n2, 1e-8);
-                    }
-                } else if (comp.kind === 'inductor') {
-                    const na = netOf(`${comp.id}:a`);
-                    const nb = netOf(`${comp.id}:b`);
-                    const indH = Math.max(1e-6, Number(comp.henrys) || 0.1);
-                    const rW = Math.max(0.5, Number(comp.rw) || 2.0);
-                    const iPrev = Number.isFinite(comp._il) ? comp._il : 0;
-                    if (dt > 0) {
-                        const lOverDt = indH / dt;
-                        const rEff = rW + lOverDt;
-                        const gEff = 1 / rEff;
-                        const iEq = (lOverDt / rEff) * iPrev;
-                        stampG(na, nb, gEff);
-                        stampI(na, nb, iEq);
-                    } else {
-                        // DC steady-state: winding resistance only
-                        stampG(na, nb, 1 / rW);
-                    }
-                } else if (comp.kind === 'pnp') {
+                } else if (comp.kind === 'npn' || comp.kind === 'pnp') {
                     const ne = netOf(`${comp.id}:e`);
                     const nb = netOf(`${comp.id}:b`);
                     const nc = netOf(`${comp.id}:c`);
-                    const st = pnpState.get(comp.id) || { ebOn: false, gEc: 1e-8 };
-                    if (st.ebOn) {
-                        stampVsrc(ne, nb, 0.7, 35);
+                    const st = (comp.kind === 'npn' ? npnState : pnpState).get(comp.id);
+                    if (st && st.nr) {
+                        const c = st.nr;
+                        // Smooth Ebers-Moll 3-terminal Newton-Raphson Jacobian Y_BCE + exact KCL Norton RHS
+                        stampMat(nb, nb, c.gpi + c.gmu);
+                        stampMat(nb, nc, -c.gmu);
+                        stampMat(nb, ne, -c.gpi);
+                        stampMat(nc, nb, c.gm - c.gmu);
+                        stampMat(nc, nc, c.gmu + c.go);
+                        stampMat(nc, ne, -(c.gm + c.go));
+                        stampMat(ne, nb, -(c.gpi + c.gm));
+                        stampMat(ne, nc, -c.go);
+                        stampMat(ne, ne, c.gpi + c.gm + c.go);
+                        const ib = netToMatIdx.get(nb), ic = netToMatIdx.get(nc), ie = netToMatIdx.get(ne);
+                        if (ib !== undefined) { b[ib] += c.rhsB; markDyn(ib); }
+                        if (ic !== undefined) { b[ic] += c.rhsC; markDyn(ic); }
+                        if (ie !== undefined) { b[ie] += c.rhsE; markDyn(ie); }
                     } else {
-                        stampG(ne, nb, 1e-8);
+                        stampG(nb, ne, 1e-8);
+                        stampG(nc, ne, 1e-8);
                     }
-                    if (st.gEc > 1e-6) {
-                        stampVsrc(ne, nc, 0.2, 1 / st.gEc);
-                    } else {
-                        stampG(ne, nc, 1e-8);
-                    }
-                } else if (comp.kind === 'nmos') {
+                } else if (comp.kind === 'nmos' || comp.kind === 'pmos') {
                     const ng = netOf(`${comp.id}:g`);
                     const nd = netOf(`${comp.id}:d`);
                     const ns = netOf(`${comp.id}:s`);
-                    const st = nmosState.get(comp.id) || { gDs: 1e-8, on: false };
-                    stampG(ng, ns, 1e-7); // 10 MOhm insulated MOSFET gate
-                    stampG(nd, ns, Math.max(1e-8, st.gDs));
-                } else if (comp.kind === 'pmos') {
-                    const ng = netOf(`${comp.id}:g`);
-                    const nd = netOf(`${comp.id}:d`);
-                    const ns = netOf(`${comp.id}:s`);
-                    const st = pmosState.get(comp.id) || { gSd: 1e-8, on: false };
-                    stampG(ng, ns, 1e-7); // 10 MOhm insulated MOSFET gate
-                    stampG(ns, nd, Math.max(1e-8, st.gSd));
+                    const st = (comp.kind === 'nmos' ? nmosState : pmosState).get(comp.id);
+                    if (st && st.nr) {
+                        const c = st.nr;
+                        const nD = c.swapped ? ns : nd;
+                        const nS = c.swapped ? nd : ns;
+                        // Smooth Shichman-Hodges Newton-Raphson Jacobian (gds + gm VCCS + Norton offset)
+                        stampG(nD, nS, c.gds);
+                        if (c.gm !== 0) {
+                            stampMat(nD, ng, c.gm);
+                            stampMat(nD, nS, -c.gm);
+                            stampMat(nS, ng, -c.gm);
+                            stampMat(nS, nS, c.gm);
+                        }
+                        stampI(nS, nD, c.rhsEffD);
+                    } else {
+                        stampG(nd, ns, 1e-8);
+                    }
                 } else if (comp.kind === 'reg7805' || comp.kind === 'reg33') {
-                    const nIn = netOf(`${comp.id}:in`);
                     const nGnd = netOf(`${comp.id}:gnd`);
                     const nOut = netOf(`${comp.id}:out`);
                     const st = regOutState.get(comp.id);
-                    stampG(nIn, nGnd, 1 / 1800); // ~5 mA quiescent bias
-                    if (st && st.active) {
-                        stampVsrc(nOut, nGnd, st.vOut, 0.08);
-                    } else {
-                        stampG(nOut, nGnd, 1e-7);
-                    }
+                    if (st && st.active) stampVsrc(nOut, nGnd, st.vOut, 0.08);
+                    else stampG(nOut, nGnd, 1e-7);
                 } else if (comp.kind === 'relay') {
-                    const nc1 = netOf(`${comp.id}:coil1`);
-                    const nc2 = netOf(`${comp.id}:coil2`);
                     const nCom = netOf(`${comp.id}:com`);
                     const nNc = netOf(`${comp.id}:nc`);
                     const nNo = netOf(`${comp.id}:no`);
-                    stampG(nc1, nc2, 1 / 70); // 70 Ohm 5V sugar-cube coil (~71 mA at 5V)
-                    const eng = Boolean(relayEngaged.get(comp.id));
-                    if (eng) {
+                    if (relayEngaged.get(comp.id)) {
                         stampG(nCom, nNo, 1 / 0.05);
                         stampG(nCom, nNc, 1e-9);
                     } else {
@@ -1002,24 +1237,18 @@
                 } else if (comp.kind === 'ic555') {
                     const nGnd = netOf(`${comp.id}:1`);
                     const nOut = netOf(`${comp.id}:3`);
-                    const nCtrl = netOf(`${comp.id}:5`);
                     const nDisch = netOf(`${comp.id}:7`);
                     const nVcc = netOf(`${comp.id}:8`);
                     const st = ic555State.get(comp.id);
-                    // Internal 5k - 5k - 5k voltage divider (VCC -> CTRL = 5k, CTRL -> GND = 10k)
-                    if (wireConnectedPins.has(`${comp.id}:8`) && wireConnectedPins.has(`${comp.id}:1`)) {
-                        stampG(nVcc, nCtrl, 1 / 5000);
-                        stampG(nCtrl, nGnd, 1 / 10000);
-                    }
                     if (st && st.powered) {
                         if (st.q === 1) {
                             const supV = st.vVcc - st.vGnd;
-                            const vHi = Math.max(0.2, supV - (supV >= 4.2 ? 0.8 : 0.35));
-                            stampVsrc(nOut, nGnd, vHi, 25);
-                            stampG(nDisch, nGnd, 1e-8); // Discharge transistor OFF
+                            const dropV = supV >= 4.2 ? 0.8 : 0.35;
+                            stampVsrc(nVcc, nOut, dropV, 25);
+                            stampG(nDisch, nGnd, 1e-8);
                         } else {
                             stampVsrc(nOut, nGnd, 0.1, 15);
-                            stampG(nDisch, nGnd, 1 / 15); // Discharge transistor ON (sinks to GND)
+                            stampG(nDisch, nGnd, 1 / 10);
                         }
                     } else {
                         stampG(nOut, nGnd, 1e-7);
@@ -1030,46 +1259,22 @@
                     const nInP = netOf(`${comp.id}:3`);
                     const nVneg = netOf(`${comp.id}:4`);
                     const nOut = netOf(`${comp.id}:6`);
-                    const nVpos = netOf(`${comp.id}:7`);
                     const st = opampMode.get(comp.id);
-                    stampG(nInP, nInN, 1e-7); // High-Z differential input (10 MOhm)
-                    if (wireConnectedPins.has(`${comp.id}:7`) && wireConnectedPins.has(`${comp.id}:4`)) {
-                        stampG(nVpos, nVneg, 1 / 3000); // ~3 mA quiescent bias
-                    }
-                    if (st && st.powered) {
-                        const vMax = st.vPlus - 0.5;
-                        const vMin = st.vMinus + 0.5;
+                    if (st && st.powered && st.nr) {
+                        // Smooth C∞ tanh-clamped VCVS with exact KCL return to nVneg
+                        const gOut = st.nr.gOut;
+                        const gSlope = gOut * st.nr.slope;
+                        const iOff = gOut * st.nr.vOffset;
+                        stampMat(nOut, nOut, gOut);
+                        stampMat(nOut, nInP, -gSlope);
+                        stampMat(nOut, nInN, gSlope);
+                        stampMat(nVneg, nOut, -gOut);
+                        stampMat(nVneg, nInP, gSlope);
+                        stampMat(nVneg, nInN, -gSlope);
+                        stampI(nVneg, nOut, iOff);
+                    } else if (st && st.powered) {
                         const vMid = (st.vPlus + st.vMinus) * 0.5;
-                        if (st.mode === 'SAT_HIGH') {
-                            stampVsrc(nOut, nVneg, Math.max(0.2, vMax - st.vMinus), 50);
-                        } else if (st.mode === 'SAT_LOW') {
-                            stampVsrc(nOut, nVneg, Math.max(0.1, vMin - st.vMinus), 50);
-                        } else {
-                            // Linearized MNA VCVS stamp: G_out*(V_out - V_mid - A_ol*(V_inP - V_inN)) = 0
-                            const gOut = 1 / 50;
-                            const aOl = 2000;
-                            const iOut = netToMatIdx.get(nOut);
-                            const iP = netToMatIdx.get(nInP);
-                            const iN = netToMatIdx.get(nInN);
-                            if (iOut !== undefined) {
-                                diag[iOut] += gOut;
-                                if (iP !== undefined) {
-                                    if (iP === iOut) diag[iOut] -= gOut * aOl;
-                                    else {
-                                        mnaOffEntries.push(iOut, iP, -gOut * aOl);
-                                        mUnion(iOut, iP);
-                                    }
-                                }
-                                if (iN !== undefined) {
-                                    if (iN === iOut) diag[iOut] += gOut * aOl;
-                                    else {
-                                        mnaOffEntries.push(iOut, iN, gOut * aOl);
-                                        mUnion(iOut, iN);
-                                    }
-                                }
-                                b[iOut] += gOut * vMid;
-                            }
-                        }
+                        stampVsrc(nOut, nVneg, Math.max(0.1, vMid - st.vMinus), 50);
                     } else {
                         stampG(nOut, nVneg, 1e-7);
                     }
@@ -1079,210 +1284,72 @@
                     const nc = netOf(`${comp.id}:col`);
                     const ne = netOf(`${comp.id}:emit`);
                     const st = optoState.get(comp.id) || { ledOn: false, gCe: 1e-8 };
-                    if (st.ledOn) {
-                        stampVsrc(na, nk, 1.2, 20.0);
-                    } else {
-                        stampG(na, nk, 1e-8);
-                    }
-                    if (st.gCe > 1e-6) {
-                        stampVsrc(nc, ne, 0.2, 1 / st.gCe);
-                    } else {
-                        stampG(nc, ne, 1e-8);
-                    }
+                    if (st.ledOn) stampVsrc(na, nk, 1.2, 20.0);
+                    else stampG(na, nk, 1e-8);
+                    if (st.gCe > 1e-6) stampVsrc(nc, ne, 0.2, 1 / st.gCe);
+                    else stampG(nc, ne, 1e-8);
                 } else if (comp.kind === 'pir') {
-                    const nVcc = netOf(`${comp.id}:vcc`);
-                    const nOut = netOf(`${comp.id}:out`);
-                    const nGnd = netOf(`${comp.id}:gnd`);
+                    const nOut = netOf(`${comp.id}:out`), nGnd = netOf(`${comp.id}:gnd`);
                     const st = pirState.get(comp.id);
-                    if (wireConnectedPins.has(`${comp.id}:vcc`) && wireConnectedPins.has(`${comp.id}:gnd`)) {
-                        stampG(nVcc, nGnd, 1 / 10000);
-                    }
-                    if (st && st.powered) {
-                        stampVsrc(nOut, nGnd, st.vOut, 100);
-                    } else {
-                        stampG(nOut, nGnd, 1e-7);
-                    }
+                    if (st && st.powered) stampVsrc(nOut, nGnd, st.vOut, 100);
+                    else stampG(nOut, nGnd, 1e-7);
                 } else if (comp.kind === 'tmp36') {
-                    const nVcc = netOf(`${comp.id}:vcc`);
-                    const nOut = netOf(`${comp.id}:vout`);
-                    const nGnd = netOf(`${comp.id}:gnd`);
+                    const nOut = netOf(`${comp.id}:vout`), nGnd = netOf(`${comp.id}:gnd`);
                     const st = tmp36State.get(comp.id);
-                    if (wireConnectedPins.has(`${comp.id}:vcc`) && wireConnectedPins.has(`${comp.id}:gnd`)) {
-                        stampG(nVcc, nGnd, 1 / 50000);
-                    }
-                    if (st && st.powered) {
-                        stampVsrc(nOut, nGnd, st.vOut, 50);
-                    } else {
-                        stampG(nOut, nGnd, 1e-7);
-                    }
+                    if (st && st.powered) stampVsrc(nOut, nGnd, st.vOut, 50);
+                    else stampG(nOut, nGnd, 1e-7);
                 } else if (comp.kind === 'led_bar') {
                     const BAR_VF = [2.2, 2.2, 2.2, 2.2, 2.1, 2.1, 2.0, 2.0];
                     for (let bi = 0; bi < 8; bi++) {
-                        const na = netOf(`${comp.id}:a${bi}`);
-                        const nk = netOf(`${comp.id}:k${bi}`);
-                        if (ledBarOn.get(`${comp.id}:${bi}`)) {
-                            stampVsrc(na, nk, BAR_VF[bi], 15);
-                        } else {
-                            stampG(na, nk, 1e-8);
-                        }
-                    }
-                } else if (comp.kind === 'vib_motor') {
-                    stampG(netOf(`${comp.id}:pos`), netOf(`${comp.id}:neg`), 1 / 30);
-                } else if (comp.kind === 'servo') {
-                    const nVcc = netOf(`${comp.id}:vcc`);
-                    const nGnd = netOf(`${comp.id}:gnd`);
-                    const nSig = netOf(`${comp.id}:sig`);
-                    stampG(nSig, nGnd, 1e-7); // High-Z PWM/analog control input
-                    if (wireConnectedPins.has(`${comp.id}:vcc`) && wireConnectedPins.has(`${comp.id}:gnd`)) {
-                        stampG(nVcc, nGnd, 1 / 120); // ~42 mA at 5V
+                        const na = netOf(`${comp.id}:a${bi}`), nk = netOf(`${comp.id}:k${bi}`);
+                        if (ledBarOn.get(`${comp.id}:${bi}`)) stampVsrc(na, nk, BAR_VF[bi], 15);
+                        else stampG(na, nk, 1e-8);
                     }
                 } else if (comp.kind === 'l293d') {
                     const nGnd = netOf(`${comp.id}:4`);
-                    const nVcc1 = netOf(`${comp.id}:16`);
-                    const nVcc2 = netOf(`${comp.id}:8`);
                     const st = l293dState.get(comp.id);
-                    if (wireConnectedPins.has(`${comp.id}:16`)) stampG(nVcc1, nGnd, 1 / 400);
-                    if (wireConnectedPins.has(`${comp.id}:8`)) stampG(nVcc2, nGnd, 1 / 2000);
-                    // High-Z logic inputs (EN12=1, IN1=2, IN2=7, EN34=9, IN3=10, IN4=15)
-                    for (const inp of ['1', '2', '7', '9', '10', '15']) {
-                        stampG(netOf(`${comp.id}:${inp}`), nGnd, 1e-7);
-                    }
                     const outPins = ['3', '6', '11', '14'];
                     for (let oi = 0; oi < 4; oi++) {
                         const nOut = netOf(`${comp.id}:${outPins[oi]}`);
                         const drv = st?.powered ? st.outs[oi] : null;
-                        if (drv === 1) {
-                            const vHi = Math.max(0.2, (st.vVcc2 || 0) - 1.2);
-                            stampVsrc(nOut, nGnd, vHi, 2.5);
-                        } else if (drv === 0) {
-                            stampVsrc(nOut, nGnd, 0.2, 2.5);
-                        } else {
-                            stampG(nOut, nGnd, 1e-7);
-                        }
+                        if (drv === 1) stampVsrc(nOut, nGnd, Math.max(0.2, (st.vVcc2 || 0) - 1.2), 2.5);
+                        else if (drv === 0) stampVsrc(nOut, nGnd, 0.2, 2.5);
+                        else stampG(nOut, nGnd, 1e-7);
                     }
-                } else if (comp.kind === 'scope_mini') {
-                    stampG(netOf(`${comp.id}:pos`), netOf(`${comp.id}:neg`), 1e-7); // 10 MOhm scope probe
-                } else if (comp.kind === 'potentiometer') {
-                    const total = Math.max(10, Number(comp.ohms) || 10000);
-                    const pos = Math.max(0, Math.min(1, comp.wiper ?? comp.knob ?? 0.5));
-                    const r1 = Math.max(1, total * pos);
-                    const r2 = Math.max(1, total * (1 - pos));
-                    stampG(netOf(`${comp.id}:t1`), netOf(`${comp.id}:wiper`), 1 / r1);
-                    stampG(netOf(`${comp.id}:wiper`), netOf(`${comp.id}:t2`), 1 / r2);
                 } else if (comp.kind === 'lamp') {
-                    const na = netOf(`${comp.id}:anode`);
-                    const nc = netOf(`${comp.id}:cathode`);
+                    const na = netOf(`${comp.id}:anode`), nc = netOf(`${comp.id}:cathode`);
                     const vf = LED_VF[comp.color || 'emerald'] || 2.2;
-                    if (ledOn.get(comp.id)) {
-                        // Forward-biased PWL diode: V = vf + I * 15 Ohm
-                        stampVsrc(na, nc, vf, 15);
-                    } else {
-                        stampG(na, nc, 1e-8);
-                    }
+                    if (ledOn.get(comp.id)) stampVsrc(na, nc, vf, 15);
+                    else stampG(na, nc, 1e-8);
                 } else if (comp.kind === 'rgb_led') {
                     const ng = netOf(`${comp.id}:gnd`);
                     for (const ch of ['r', 'g', 'b']) {
                         const na = netOf(`${comp.id}:${ch}`);
-                        if (rgbOn.get(`${comp.id}:${ch}`)) {
-                            stampVsrc(na, ng, RGB_VF[ch], 15);
-                        } else {
-                            stampG(na, ng, 1e-8);
-                        }
+                        if (rgbOn.get(`${comp.id}:${ch}`)) stampVsrc(na, ng, RGB_VF[ch], 15);
+                        else stampG(na, ng, 1e-8);
                     }
-                } else if (comp.kind === 'motor') {
-                    // Brushed DC motor armature resistance 12 Ohm
-                    stampG(netOf(`${comp.id}:pos`), netOf(`${comp.id}:neg`), 1 / 12);
-                } else if (comp.kind === 'buzzer') {
-                    stampG(netOf(`${comp.id}:pos`), netOf(`${comp.id}:neg`), 1 / 1000);
-                } else if (comp.kind === 'npn') {
-                    const ne = netOf(`${comp.id}:e`);
-                    const nb = netOf(`${comp.id}:b`);
-                    const nc = netOf(`${comp.id}:c`);
-                    const st = npnState.get(comp.id) || { beOn: false, gCe: 1e-8, vceFloor: 0.2 };
-                    if (st.beOn) {
-                        stampVsrc(nb, ne, 0.7, 35);
-                    } else {
-                        stampG(nb, ne, 1e-8);
-                    }
-                    if (st.gCe > 1e-6) {
-                        // Conductive collector-emitter path with 0.2V saturation floor
-                        stampVsrc(nc, ne, st.vceFloor, 1 / st.gCe);
-                    } else {
-                        stampG(nc, ne, 1e-8);
-                    }
-                } else if (comp.kind === 'multimeter') {
-                    const np = netOf(`${comp.id}:pos`);
-                    const nn = netOf(`${comp.id}:neg`);
-                    const mode = comp.mode || 'V';
-                    if (mode === 'V') {
-                        stampG(np, nn, 1e-7); // 10 MOhm voltmeter
-                    } else if (mode === 'mA') {
-                        stampG(np, nn, 10); // 0.1 Ohm ammeter shunt
-                    } else if (mode === 'ohm') {
-                        // Only inject ohmmeter test voltage if probes aren't powered externally
-                        stampVsrc(np, nn, 1.0, 1000);
-                    }
-                } else if (comp.kind === 'clock') {
-                    const nOut = netOf(`${comp.id}:out`);
-                    const gndDummy = -1; // GND (not in netToMatIdx -> 0V)
-                    stampVsrc(nOut, gndDummy, comp.value ? 5.0 : 0.0, 40);
-                } else if (comp.kind === 'dip4') {
-                    const bits = Array.isArray(comp.bits) ? comp.bits : [0, 0, 0, 0];
-                    for (let bi = 0; bi < 4; bi++) {
-                        const nk = netOf(`${comp.id}:B${bi}`);
-                        if (bits[bi]) {
-                            stampVsrc(nk, -1, 5.0, 40);
-                        } else {
-                            // Weak pull-down (100k) so inputs read LOW without shorting strong drivers
-                            stampG(nk, -1, 1 / 100000);
-                        }
-                    }
-                } else if (comp.kind === 'ic') {
-                    const spec = IC_CATALOG[comp.model];
-                    if (spec) {
-                        const nVcc = netOf(`${comp.id}:${spec.vccPin || 14}`);
-                        const nGnd = netOf(`${comp.id}:${spec.gndPin || 7}`);
-                        if (doc.autoPower) {
-                            stampVsrc(nVcc, -1, 5.0, 0.05);
-                            stampG(nGnd, -1, 1000);
-                        }
-                        // Realistic quiescent IC load (~8 mA at 5V = 625 Ohm)
-                        if (wireConnectedPins.has(`${comp.id}:${spec.vccPin || 14}`) && wireConnectedPins.has(`${comp.id}:${spec.gndPin || 7}`)) {
-                            stampG(nVcc, nGnd, 1 / 625);
-                        }
+                } else if (comp.kind === 'seg7_10') {
+                    const nCom = netOf(`${comp.id}:com1`);
+                    for (const sn of ['a', 'b', 'c', 'd', 'e', 'f', 'g', 'dp']) {
+                        const nSeg = netOf(`${comp.id}:${sn}`);
+                        if (seg7TenOn.get(`${comp.id}:${sn}`)) stampVsrc(nSeg, nCom, 2.0, 25);
+                        else stampG(nSeg, nCom, 1e-8);
                     }
                 }
             }
 
-            // Standalone logic switches (1-terminal wired mode matching legacy Electronics Lab switches)
-            for (const { comp, activeKey } of standaloneSwitches) {
-                const nk = netOf(activeKey);
-                if (comp.closed) {
-                    stampVsrc(nk, -1, 5.0, 40);
-                } else {
-                    stampG(nk, -1, 1 / 100000);
-                }
-            }
-
-            // Open series switches with a positive supply on one side provide a weak 100k pull-down on the load side
-            // so IC gate inputs cleanly read LOW (0) without acting as a true ground return path!
-            for (const sw of openSeriesSwitches) {
-                const nIn = netOf(sw.inKey);
-                const nOut = netOf(sw.outKey);
-                if (sourcePosNets.has(nIn) && !sourcePosNets.has(nOut)) {
-                    stampG(nOut, -1, 1 / 100000);
-                } else if (sourcePosNets.has(nOut) && !sourcePosNets.has(nIn)) {
-                    stampG(nIn, -1, 1 / 100000);
-                }
-            }
-
-            // Stamp active 74xx IC output drivers (open-collector HIGH uses 20k weak pull-up for genuine analog wired-AND!)
+            // Stamp active 74xx IC output drivers
             for (const [pinKey, drv] of icOutputDrivers.entries()) {
                 const nOut = netOf(pinKey);
                 if (drv.val === 1) {
-                    stampVsrc(nOut, -1, drv.vHigh, drv.openCollector ? 20000 : 60);
+                    if (drv.openCollector) {
+                        if (analogPinNetSet.has(nOut)) stampG(nOut, -1, 1e-12);
+                        else stampVsrc(nOut, -1, drv.vHigh, 100000);
+                    } else {
+                        stampVsrc(nOut, -1, drv.vHigh, drv.rOutHi || 55);
+                    }
                 } else if (drv.val === 0) {
-                    stampVsrc(nOut, -1, drv.vLow, 15);
+                    stampVsrc(nOut, -1, drv.vLow, drv.rOutLo || 15);
                 }
             }
 
@@ -1292,51 +1359,58 @@
                 for (let i = 0; i < M; i++) {
                     const r = mFind(i);
                     let list = islands.get(r);
-                    if (!list) {
-                        list = [];
-                        islands.set(r, list);
-                    }
+                    if (!list) { list = []; islands.set(r, list); }
                     list.push(i);
                 }
-                const localIdx = new Int32Array(M);
                 const subMats = new Map();
                 for (const [rootId, nodes] of islands.entries()) {
                     const k = nodes.length;
                     if (k === 1) {
                         const idx = nodes[0];
                         sol[idx] = Math.abs(diag[idx]) > 1e-15 ? (b[idx] / diag[idx]) : 0;
-                    } else {
-                        const subA = Array.from({ length: k }, () => new Float64Array(k));
-                        const subB = new Float64Array(k);
-                        for (let li = 0; li < k; li++) {
-                            const gi = nodes[li];
-                            localIdx[gi] = li;
-                            subA[li][li] = diag[gi];
-                            subB[li] = b[gi];
-                        }
-                        subMats.set(rootId, { nodes, subA, subB });
+                        continue;
                     }
+                    let hasDyn = false;
+                    for (let li = 0; li < k; li++) {
+                        if (_dynMask[nodes[li]]) { hasDyn = true; break; }
+                    }
+                    if (!hasDyn) {
+                        const cached = linearIslandCache.get(rootId);
+                        if (cached && cached.nodes.length === k) {
+                            for (let li = 0; li < k; li++) sol[nodes[li]] = cached.sol[li];
+                            continue;
+                        }
+                    }
+                    const flatA = new Float64Array(k * k);
+                    const subB = new Float64Array(k);
+                    for (let li = 0; li < k; li++) {
+                        const gi = nodes[li];
+                        _localIdx[gi] = li;
+                        flatA[li * k + li] = diag[gi];
+                        subB[li] = b[gi];
+                    }
+                    subMats.set(rootId, { nodes, k, flatA, subB, hasDyn });
                 }
                 for (let ei = 0; ei < mnaOffEntries.length; ei += 3) {
                     const r = mnaOffEntries[ei];
-                    const c = mnaOffEntries[ei + 1];
-                    const v = mnaOffEntries[ei + 2];
                     const entry = subMats.get(mFind(r));
                     if (entry) {
-                        entry.subA[localIdx[r]][localIdx[c]] += v;
+                        const c = mnaOffEntries[ei + 1];
+                        entry.flatA[_localIdx[r] * entry.k + _localIdx[c]] += mnaOffEntries[ei + 2];
                     }
                 }
-                for (const { nodes, subA, subB } of subMats.values()) {
-                    const subSol = solveLinearSystem(subA, subB);
-                    for (let li = 0; li < nodes.length; li++) {
-                        sol[nodes[li]] = subSol[li];
+                for (const [rootId, { nodes, k, flatA, subB, hasDyn }] of subMats.entries()) {
+                    const subSol = SimCore
+                        ? SimCore.solveDenseEquilibrated(flatA, subB, k)
+                        : solveLinearSystem(Array.from({ length: k }, (_, r) => flatA.subarray(r * k, (r + 1) * k)), subB);
+                    for (let li = 0; li < k; li++) sol[nodes[li]] = Number.isFinite(subSol[li]) ? subSol[li] : 0;
+                    if (!hasDyn) {
+                        linearIslandCache.set(rootId, { nodes, sol: Float64Array.from(subSol, v => Number.isFinite(v) ? v : 0) });
                     }
                 }
             }
             const nodeV = new Float64Array(nets.length);
-            for (let i = 0; i < M; i++) {
-                nodeV[matIdxToNet[i]] = sol[i];
-            }
+            for (let i = 0; i < M; i++) nodeV[matIdxToNet[i]] = Number.isFinite(sol[i]) ? sol[i] : 0;
             return nodeV;
         }
 
@@ -1344,7 +1418,7 @@
         function computeDrivenNets() {
             const driven = new Set(gndRefNets);
             for (const comp of (doc.components || [])) {
-                if (comp.kind === 'battery' || comp.kind === 'battery9v' || comp.kind === 'coin3v' || (comp.kind === 'psu' && comp.enabled !== false)) {
+                if (comp.kind === 'battery' || comp.kind === 'battery9v' || comp.kind === 'coin3v' || ((comp.kind === 'psu' || comp.kind === 'func_gen' || comp.kind === 'curr_src') && comp.enabled !== false)) {
                     driven.add(netOf(`${comp.id}:pos`));
                     driven.add(netOf(`${comp.id}:neg`));
                 } else if (comp.kind === 'clock') {
@@ -1383,8 +1457,41 @@
                     } else if ((comp.kind === 'capacitor' || comp.kind === 'capacitor_elec') && dt > 0) {
                         const isElec = comp.kind === 'capacitor_elec';
                         prop(netOf(isElec ? `${comp.id}:pos` : `${comp.id}:a`), netOf(isElec ? `${comp.id}:neg` : `${comp.id}:b`));
-                    } else if ((comp.kind === 'diode' || comp.kind === 'schottky') && diodeOn.get(comp.id)) {
-                        prop(netOf(`${comp.id}:anode`), netOf(`${comp.id}:cathode`));
+                    } else if (comp.kind === 'diode' || comp.kind === 'schottky') {
+                        if (diodeOn.get(comp.id)) prop(netOf(`${comp.id}:anode`), netOf(`${comp.id}:cathode`));
+                    } else if (comp.kind === 'lamp') {
+                        // Propagate driven backward from cathode -> anode (for series LEDs!) without falsely driving an open floating cathode
+                        const na = netOf(`${comp.id}:anode`), nc = netOf(`${comp.id}:cathode`);
+                        if (wireConnectedPins.has(`${comp.id}:anode`) && wireConnectedPins.has(`${comp.id}:cathode`)) {
+                            if (ledOn.get(comp.id)) prop(na, nc);
+                            else if (nc !== undefined && driven.has(nc) && na !== undefined && !driven.has(na)) { driven.add(na); changed = true; }
+                        }
+                    } else if (comp.kind === 'rgb_led') {
+                        const ng = netOf(`${comp.id}:gnd`);
+                        for (const ch of ['r', 'g', 'b']) {
+                            const na = netOf(`${comp.id}:${ch}`);
+                            if (wireConnectedPins.has(`${comp.id}:${ch}`)) {
+                                if (rgbOn.get(`${comp.id}:${ch}`)) prop(na, ng);
+                                else if (ng !== undefined && driven.has(ng) && na !== undefined && !driven.has(na)) { driven.add(na); changed = true; }
+                            }
+                        }
+                    } else if (comp.kind === 'led_bar') {
+                        for (let bi = 0; bi < 8; bi++) {
+                            const na = netOf(`${comp.id}:a${bi}`), nk = netOf(`${comp.id}:k${bi}`);
+                            if (wireConnectedPins.has(`${comp.id}:a${bi}`) && wireConnectedPins.has(`${comp.id}:k${bi}`)) {
+                                if (ledBarOn.get(`${comp.id}:${bi}`)) prop(na, nk);
+                                else if (nk !== undefined && driven.has(nk) && na !== undefined && !driven.has(na)) { driven.add(na); changed = true; }
+                            }
+                        }
+                    } else if (comp.kind === 'seg7_10') {
+                        const nCom = netOf(`${comp.id}:com1`);
+                        for (const sn of ['a', 'b', 'c', 'd', 'e', 'f', 'g', 'dp']) {
+                            const nSeg = netOf(`${comp.id}:${sn}`);
+                            if (wireConnectedPins.has(`${comp.id}:${sn}`)) {
+                                if (seg7TenOn.get(`${comp.id}:${sn}`)) prop(nSeg, nCom);
+                                else if (nCom !== undefined && driven.has(nCom) && nSeg !== undefined && !driven.has(nSeg)) { driven.add(nSeg); changed = true; }
+                            }
+                        }
                     } else if (comp.kind === 'zener' && (zenerMode.get(comp.id) === 'FWD' || zenerMode.get(comp.id) === 'ZENER')) {
                         prop(netOf(`${comp.id}:anode`), netOf(`${comp.id}:cathode`));
                     } else if (comp.kind === 'potentiometer') {
@@ -1392,18 +1499,8 @@
                         prop(netOf(`${comp.id}:wiper`), netOf(`${comp.id}:t2`));
                     } else if (comp.kind === 'motor' || comp.kind === 'buzzer' || comp.kind === 'vib_motor') {
                         prop(netOf(`${comp.id}:pos`), netOf(`${comp.id}:neg`));
-                    } else if (comp.kind === 'multimeter' && (comp.mode === 'mA' || comp.mode === 'ohm')) {
+                    } else if (comp.kind === 'multimeter' && (comp.mode === 'mA' || comp.mode === 'mA_ac' || comp.mode === 'ohm')) {
                         prop(netOf(`${comp.id}:pos`), netOf(`${comp.id}:neg`));
-                    } else if (comp.kind === 'lamp' && ledOn.get(comp.id)) {
-                        prop(netOf(`${comp.id}:anode`), netOf(`${comp.id}:cathode`));
-                    } else if (comp.kind === 'led_bar') {
-                        for (let bi = 0; bi < 8; bi++) {
-                            if (ledBarOn.get(`${comp.id}:${bi}`)) prop(netOf(`${comp.id}:a${bi}`), netOf(`${comp.id}:k${bi}`));
-                        }
-                    } else if (comp.kind === 'rgb_led') {
-                        for (const ch of ['r', 'g', 'b']) {
-                            if (rgbOn.get(`${comp.id}:${ch}`)) prop(netOf(`${comp.id}:${ch}`), netOf(`${comp.id}:gnd`));
-                        }
                     } else if (comp.kind === 'npn') {
                         const st = npnState.get(comp.id);
                         if (st?.beOn) prop(netOf(`${comp.id}:b`), netOf(`${comp.id}:e`));
@@ -1491,8 +1588,37 @@
                     } else if ((comp.kind === 'capacitor' || comp.kind === 'capacitor_elec') && dt > 0) {
                         const isElec = comp.kind === 'capacitor_elec';
                         prop(netOf(isElec ? `${comp.id}:pos` : `${comp.id}:a`), netOf(isElec ? `${comp.id}:neg` : `${comp.id}:b`));
-                    } else if ((comp.kind === 'diode' || comp.kind === 'schottky') && diodeOn.get(comp.id)) {
-                        prop(netOf(`${comp.id}:anode`), netOf(`${comp.id}:cathode`));
+                    } else if (comp.kind === 'diode' || comp.kind === 'schottky') {
+                        if (diodeOn.get(comp.id)) prop(netOf(`${comp.id}:anode`), netOf(`${comp.id}:cathode`));
+                    } else if (comp.kind === 'lamp') {
+                        // Allow series LEDs (V -> R -> LED1 -> LED2 -> GND) to propagate ground return path!
+                        const na = netOf(`${comp.id}:anode`), nc = netOf(`${comp.id}:cathode`);
+                        if (wireConnectedPins.has(`${comp.id}:anode`) && wireConnectedPins.has(`${comp.id}:cathode`) && ret.has(nc) && !ret.has(na)) {
+                            ret.add(na); changed = true;
+                        }
+                    } else if (comp.kind === 'rgb_led') {
+                        const ng = netOf(`${comp.id}:gnd`);
+                        if (ng !== undefined && ret.has(ng)) {
+                            for (const ch of ['r', 'g', 'b']) {
+                                const na = netOf(`${comp.id}:${ch}`);
+                                if (wireConnectedPins.has(`${comp.id}:${ch}`) && na !== undefined && !ret.has(na)) { ret.add(na); changed = true; }
+                            }
+                        }
+                    } else if (comp.kind === 'led_bar') {
+                        for (let bi = 0; bi < 8; bi++) {
+                            const na = netOf(`${comp.id}:a${bi}`), nk = netOf(`${comp.id}:k${bi}`);
+                            if (wireConnectedPins.has(`${comp.id}:a${bi}`) && wireConnectedPins.has(`${comp.id}:k${bi}`) && ret.has(nk) && !ret.has(na)) {
+                                ret.add(na); changed = true;
+                            }
+                        }
+                    } else if (comp.kind === 'seg7_10') {
+                        const nCom = netOf(`${comp.id}:com1`);
+                        if (nCom !== undefined && ret.has(nCom)) {
+                            for (const sn of ['a', 'b', 'c', 'd', 'e', 'f', 'g', 'dp']) {
+                                const nSeg = netOf(`${comp.id}:${sn}`);
+                                if (wireConnectedPins.has(`${comp.id}:${sn}`) && nSeg !== undefined && !ret.has(nSeg)) { ret.add(nSeg); changed = true; }
+                            }
+                        }
                     } else if (comp.kind === 'zener' && (zenerMode.get(comp.id) === 'FWD' || zenerMode.get(comp.id) === 'ZENER')) {
                         prop(netOf(`${comp.id}:anode`), netOf(`${comp.id}:cathode`));
                     } else if (comp.kind === 'potentiometer') {
@@ -1500,7 +1626,7 @@
                         prop(netOf(`${comp.id}:wiper`), netOf(`${comp.id}:t2`));
                     } else if (comp.kind === 'motor' || comp.kind === 'buzzer' || comp.kind === 'vib_motor') {
                         prop(netOf(`${comp.id}:pos`), netOf(`${comp.id}:neg`));
-                    } else if (comp.kind === 'multimeter' && comp.mode === 'mA') {
+                    } else if (comp.kind === 'multimeter' && (comp.mode === 'mA' || comp.mode === 'mA_ac')) {
                         prop(netOf(`${comp.id}:pos`), netOf(`${comp.id}:neg`));
                     } else if (comp.kind === 'npn') {
                         const st = npnState.get(comp.id);
@@ -1559,14 +1685,28 @@
             let stateChanged = false;
             // 1. Update LED PWL diode states
             for (const comp of (doc.components || [])) {
-                if (comp.kind === 'lamp') {
+                if (comp.kind === 'bulb' && comp.ptc && SimCore?.Nonlinear) {
+                    const na = netOf(`${comp.id}:a`);
+                    const nb = netOf(`${comp.id}:b`);
+                    const bothDriven = drivenNets.has(na) && drivenNets.has(nb);
+                    const vNew = bothDriven ? (nodeV[na] - nodeV[nb]) : 0;
+                    const prev = bulbPtcNr.get(comp.id);
+                    const rHot = Math.max(4, Number(comp.ohms) || 24);
+                    const compPtc = SimCore.Nonlinear.ptcFilamentCompanion(vNew, { rHot, rCold: rHot / 8, vRated: 9 });
+                    if (!prev || Math.abs(vNew - prev.v) > 1e-3) {
+                        bulbPtcNr.set(comp.id, { v: vNew, comp: compPtc });
+                        stateChanged = true;
+                    } else {
+                        bulbPtcNr.set(comp.id, { v: vNew, comp: compPtc });
+                    }
+                } else if (comp.kind === 'lamp') {
                     const na = netOf(`${comp.id}:anode`);
                     const nc = netOf(`${comp.id}:cathode`);
                     const bothDriven = drivenNets.has(na) && drivenNets.has(nc) && curGndRet.has(nc);
                     const vf = LED_VF[comp.color || 'emerald'] || 2.2;
                     const vd = nodeV[na] - nodeV[nc];
                     const wasOn = Boolean(ledOn.get(comp.id));
-                    const nextOn = bothDriven && (wasOn ? vd > vf - 0.05 : vd >= vf);
+                    const nextOn = bothDriven && (wasOn ? vd > vf - 0.005 : vd >= vf);
                     if (nextOn !== wasOn) {
                         ledOn.set(comp.id, nextOn);
                         stateChanged = true;
@@ -1580,9 +1720,23 @@
                         const vf = RGB_VF[ch];
                         const vd = nodeV[na] - nodeV[ng];
                         const wasOn = Boolean(rgbOn.get(key));
-                        const nextOn = bothDriven && (wasOn ? vd > vf - 0.05 : vd >= vf);
+                        const nextOn = bothDriven && (wasOn ? vd > vf - 0.005 : vd >= vf);
                         if (nextOn !== wasOn) {
                             rgbOn.set(key, nextOn);
+                            stateChanged = true;
+                        }
+                    }
+                } else if (comp.kind === 'seg7_10') {
+                    const nCom = netOf(`${comp.id}:com1`);
+                    for (const sn of ['a', 'b', 'c', 'd', 'e', 'f', 'g', 'dp']) {
+                        const nSeg = netOf(`${comp.id}:${sn}`);
+                        const key = `${comp.id}:${sn}`;
+                        const bothDriven = drivenNets.has(nSeg) && drivenNets.has(nCom) && curGndRet.has(nCom);
+                        const vd = nodeV[nSeg] - nodeV[nCom];
+                        const wasOn = Boolean(seg7TenOn.get(key));
+                        const nextOn = bothDriven && (wasOn ? vd > 1.995 : vd >= 2.0);
+                        if (nextOn !== wasOn) {
+                            seg7TenOn.set(key, nextOn);
                             stateChanged = true;
                         }
                     }
@@ -1590,36 +1744,52 @@
                     const ne = netOf(`${comp.id}:e`);
                     const nb = netOf(`${comp.id}:b`);
                     const nc = netOf(`${comp.id}:c`);
-                    const prev = npnState.get(comp.id) || { beOn: false, gCe: 1e-8, vceFloor: 0.2 };
-                    const vbe = nodeV[nb] - nodeV[ne];
-                    const vce = nodeV[nc] - nodeV[ne];
+                    const prev = npnState.get(comp.id) || { beOn: false, gCe: 1e-8, nr: null, vbePrev: 0, vbcPrev: 0 };
                     const beDriven = drivenNets.has(nb) && drivenNets.has(ne);
-                    const nextBeOn = beDriven && (prev.beOn ? vbe > 0.65 : vbe >= 0.7);
-                    const ib = nextBeOn ? Math.max(0, (vbe - 0.7) / 35) : 0;
-
-                    let nextGCe = 1e-8;
-                    if (nextBeOn && ib > 1e-6 && vce > 0.15) {
-                        const icDesired = Math.min(0.8, 100 * ib); // beta = 100, cap 800 mA
-                        const vOver = Math.max(0.05, vce - 0.2);
-                        // Compute equivalent conductance capped at saturation (R_sat = 2 Ohm -> G = 0.5 S)
-                        const targetG = Math.min(0.5, icDesired / vOver);
-                        // Smooth damping for fast convergence
-                        nextGCe = prev.gCe > 1e-5 ? (0.5 * prev.gCe + 0.5 * targetG) : targetG;
-                    }
-                    if (nextBeOn !== prev.beOn || Math.abs(nextGCe - prev.gCe) > Math.max(1e-5, prev.gCe * 0.08)) {
-                        npnState.set(comp.id, { beOn: nextBeOn, gCe: nextGCe, vceFloor: 0.2 });
+                    if (beDriven && SimCore && SimCore.Nonlinear) {
+                        const vB = nodeV[nb], vC = drivenNets.has(nc) ? nodeV[nc] : nodeV[ne], vE = nodeV[ne];
+                        const nr = SimCore.Nonlinear.bjtCompanion(vB, vC, vE, {
+                            polarity: 1, betaF: 100, betaR: 2.0, vaf: 100, is: 1e-13, gmin: 1e-8,
+                            vbePrev: prev.vbePrev, vbcPrev: prev.vbcPrev
+                        });
+                        const nextBeOn = nr.vbe > 0.45;
+                        const nextGCe = Math.max(1e-8, nr.gm + nr.go);
+                        const dV = Math.max(Math.abs(nr.vbe - prev.vbePrev), Math.abs(nr.vbc - prev.vbcPrev));
+                        if (!prev.nr || nr.limited || dV > 1e-3 || nextBeOn !== prev.beOn) {
+                            npnState.set(comp.id, { beOn: nextBeOn, gCe: nextGCe, nr, vbePrev: nr.vbe, vbcPrev: nr.vbc });
+                            stateChanged = true;
+                        } else {
+                            npnState.set(comp.id, { beOn: nextBeOn, gCe: nextGCe, nr, vbePrev: nr.vbe, vbcPrev: nr.vbc });
+                        }
+                    } else if (prev.nr || prev.beOn) {
+                        npnState.set(comp.id, { beOn: false, gCe: 1e-8, nr: null, vbePrev: 0, vbcPrev: 0 });
                         stateChanged = true;
                     }
                 } else if (comp.kind === 'diode' || comp.kind === 'schottky') {
                     const na = netOf(`${comp.id}:anode`);
                     const nc = netOf(`${comp.id}:cathode`);
-                    const vf = comp.kind === 'schottky' ? 0.3 : 0.7;
+                    const isSch = comp.kind === 'schottky';
+                    const vf = isSch ? 0.3 : 0.7;
+                    const rs = isSch ? 1.2 : 2.0;
                     const bothDriven = drivenNets.has(na) && drivenNets.has(nc);
-                    const vd = nodeV[na] - nodeV[nc];
-                    const wasOn = Boolean(diodeOn.get(comp.id));
-                    const nextOn = bothDriven && (wasOn ? vd > vf - 0.05 : vd >= vf);
-                    if (nextOn !== wasOn) {
-                        diodeOn.set(comp.id, nextOn);
+                    const vdRaw = bothDriven ? (nodeV[na] - nodeV[nc]) : 0;
+                    if (bothDriven && SimCore && SimCore.Nonlinear) {
+                        const prevNr = diodeNr.get(comp.id);
+                        const vOld = prevNr ? prevNr.vd : 0;
+                        const dOpts = { vf, vScale: 0.012, iRef: 0.01, rs, gmin: 1e-8 };
+                        const lim = SimCore.Nonlinear.limitDiodeStep(vdRaw, vOld, dOpts);
+                        const c = SimCore.Nonlinear.diodeCompanion(lim.v, dOpts);
+                        const nextOn = c.i > 1e-5;
+                        if (!prevNr || lim.limited || Math.abs(lim.v - vOld) > 1e-3 || nextOn !== Boolean(diodeOn.get(comp.id))) {
+                            diodeNr.set(comp.id, { vd: lim.v, comp: c, mode: c.mode });
+                            diodeOn.set(comp.id, nextOn);
+                            stateChanged = true;
+                        } else {
+                            diodeNr.set(comp.id, { vd: lim.v, comp: c, mode: c.mode });
+                        }
+                    } else if (diodeNr.has(comp.id) || diodeOn.get(comp.id)) {
+                        diodeNr.delete(comp.id);
+                        diodeOn.set(comp.id, false);
                         stateChanged = true;
                     }
                 } else if (comp.kind === 'zener') {
@@ -1627,36 +1797,49 @@
                     const nc = netOf(`${comp.id}:cathode`);
                     const vz = Math.max(2.0, Number(comp.vz) || 5.1);
                     const bothDriven = drivenNets.has(na) && drivenNets.has(nc);
-                    const vd = nodeV[na] - nodeV[nc]; // positive = forward, negative = reverse
-                    const prevM = zenerMode.get(comp.id) || 'OFF';
-                    let nextM = 'OFF';
-                    if (bothDriven) {
-                        if (prevM === 'FWD' ? vd > 0.65 : vd >= 0.7) nextM = 'FWD';
-                        else if (prevM === 'ZENER' ? -vd > vz - 0.05 : -vd >= vz) nextM = 'ZENER';
-                    }
-                    if (nextM !== prevM) {
-                        zenerMode.set(comp.id, nextM);
+                    const vdRaw = bothDriven ? (nodeV[na] - nodeV[nc]) : 0;
+                    if (bothDriven && SimCore && SimCore.Nonlinear) {
+                        const prevNr = zenerNr.get(comp.id);
+                        const vOld = prevNr ? prevNr.vd : 0;
+                        const zOpts = { vf: 0.7, vz, vScale: 0.012, vScaleZ: 0.012, iRef: 0.01, iRefZ: 0.005, rs: vdRaw < 0 ? 8.0 : 2.0, gmin: 1e-8 };
+                        const lim = SimCore.Nonlinear.limitDiodeStep(vdRaw, vOld, zOpts);
+                        const c = SimCore.Nonlinear.diodeCompanion(lim.v, zOpts);
+                        const nextM = c.i > 1e-5 ? 'FWD' : (c.i < -1e-5 ? 'ZENER' : 'OFF');
+                        if (!prevNr || lim.limited || Math.abs(lim.v - vOld) > 1e-3 || nextM !== (zenerMode.get(comp.id) || 'OFF')) {
+                            zenerNr.set(comp.id, { vd: lim.v, comp: c, mode: nextM });
+                            zenerMode.set(comp.id, nextM);
+                            stateChanged = true;
+                        } else {
+                            zenerNr.set(comp.id, { vd: lim.v, comp: c, mode: nextM });
+                        }
+                    } else if (zenerNr.has(comp.id) || (zenerMode.get(comp.id) || 'OFF') !== 'OFF') {
+                        zenerNr.delete(comp.id);
+                        zenerMode.set(comp.id, 'OFF');
                         stateChanged = true;
                     }
                 } else if (comp.kind === 'pnp') {
                     const ne = netOf(`${comp.id}:e`);
                     const nb = netOf(`${comp.id}:b`);
                     const nc = netOf(`${comp.id}:c`);
-                    const prev = pnpState.get(comp.id) || { ebOn: false, gEc: 1e-8 };
-                    const veb = nodeV[ne] - nodeV[nb];
-                    const vec = nodeV[ne] - nodeV[nc];
+                    const prev = pnpState.get(comp.id) || { ebOn: false, gEc: 1e-8, nr: null, vbePrev: 0, vbcPrev: 0 };
                     const ebDriven = drivenNets.has(ne) && drivenNets.has(nb);
-                    const nextEbOn = ebDriven && (prev.ebOn ? veb > 0.65 : veb >= 0.7);
-                    const ib = nextEbOn ? Math.max(0, (veb - 0.7) / 35) : 0;
-                    let nextGEc = 1e-8;
-                    if (nextEbOn && ib > 1e-6 && vec > 0.15) {
-                        const icDesired = Math.min(0.8, 100 * ib);
-                        const vOver = Math.max(0.05, vec - 0.2);
-                        const targetG = Math.min(0.5, icDesired / vOver);
-                        nextGEc = prev.gEc > 1e-5 ? (0.5 * prev.gEc + 0.5 * targetG) : targetG;
-                    }
-                    if (nextEbOn !== prev.ebOn || Math.abs(nextGEc - prev.gEc) > Math.max(1e-5, prev.gEc * 0.08)) {
-                        pnpState.set(comp.id, { ebOn: nextEbOn, gEc: nextGEc });
+                    if (ebDriven && SimCore && SimCore.Nonlinear) {
+                        const vB = nodeV[nb], vC = drivenNets.has(nc) ? nodeV[nc] : nodeV[ne], vE = nodeV[ne];
+                        const nr = SimCore.Nonlinear.bjtCompanion(vB, vC, vE, {
+                            polarity: -1, betaF: 100, betaR: 2.0, vaf: 100, is: 1e-13, gmin: 1e-8,
+                            vbePrev: prev.vbePrev, vbcPrev: prev.vbcPrev
+                        });
+                        const nextEbOn = nr.vbe > 0.45;
+                        const nextGEc = Math.max(1e-8, nr.gm + nr.go);
+                        const dV = Math.max(Math.abs(nr.vbe - prev.vbePrev), Math.abs(nr.vbc - prev.vbcPrev));
+                        if (!prev.nr || nr.limited || dV > 1e-3 || nextEbOn !== prev.ebOn) {
+                            pnpState.set(comp.id, { ebOn: nextEbOn, gEc: nextGEc, nr, vbePrev: nr.vbe, vbcPrev: nr.vbc });
+                            stateChanged = true;
+                        } else {
+                            pnpState.set(comp.id, { ebOn: nextEbOn, gEc: nextGEc, nr, vbePrev: nr.vbe, vbcPrev: nr.vbc });
+                        }
+                    } else if (prev.nr || prev.ebOn) {
+                        pnpState.set(comp.id, { ebOn: false, gEc: 1e-8, nr: null, vbePrev: 0, vbcPrev: 0 });
                         stateChanged = true;
                     }
                 } else if (comp.kind === 'nmos') {
@@ -1664,20 +1847,26 @@
                     const nd = netOf(`${comp.id}:d`);
                     const ns = netOf(`${comp.id}:s`);
                     const vth = Math.max(0.8, Math.min(5.0, Number(comp.vth) || 2.0));
-                    const prev = nmosState.get(comp.id) || { gDs: 1e-8, on: false };
+                    const prev = nmosState.get(comp.id) || { gDs: 1e-8, on: false, nr: null, vDPrev: 0, vSPrev: 0, vGPrev: 0 };
                     const gsDriven = drivenNets.has(ng) && drivenNets.has(ns);
-                    const vgs = gsDriven ? (nodeV[ng] - nodeV[ns]) : 0;
-                    let nextG = 1e-8;
-                    let nextOn = false;
-                    if (vgs >= vth) {
-                        nextOn = true;
-                        const overdrive = Math.min(3.0, vgs - vth);
-                        // Smoothly ramps up to R_ds(on) = 0.2 Ohm (G = 5.0 S)
-                        const targetG = Math.min(5.0, 0.05 + overdrive * overdrive * 1.6);
-                        nextG = prev.gDs > 1e-4 ? (0.55 * prev.gDs + 0.45 * targetG) : targetG;
-                    }
-                    if (nextOn !== prev.on || Math.abs(nextG - prev.gDs) > Math.max(1e-4, prev.gDs * 0.08)) {
-                        nmosState.set(comp.id, { gDs: nextG, on: nextOn });
+                    if (gsDriven && SimCore && SimCore.Nonlinear) {
+                        const vG = nodeV[ng], vS = nodeV[ns], vD = drivenNets.has(nd) ? nodeV[nd] : vS;
+                        const nr = SimCore.Nonlinear.mosfetCompanion(vG, vD, vS, {
+                            polarity: 1, vth, beta: 0.5, lambda: 0.02, gmin: 1e-8,
+                            vDPrev: prev.nr ? prev.vDPrev : undefined,
+                            vSPrev: prev.nr ? prev.vSPrev : undefined
+                        });
+                        const nextOn = nr.region !== 'CUTOFF';
+                        const nextG = Math.max(1e-8, nr.gds + nr.gm);
+                        const dV = Math.max(Math.abs(vG - prev.vGPrev), Math.abs(vD - prev.vDPrev), Math.abs(vS - prev.vSPrev));
+                        if (!prev.nr || nextOn !== prev.on || dV > 2e-3) {
+                            nmosState.set(comp.id, { gDs: nextG, on: nextOn, nr, vDPrev: vD, vSPrev: vS, vGPrev: vG });
+                            stateChanged = true;
+                        } else {
+                            nmosState.set(comp.id, { gDs: nextG, on: nextOn, nr, vDPrev: vD, vSPrev: vS, vGPrev: vG });
+                        }
+                    } else if (prev.nr || prev.on) {
+                        nmosState.set(comp.id, { gDs: 1e-8, on: false, nr: null, vDPrev: 0, vSPrev: 0, vGPrev: 0 });
                         stateChanged = true;
                     }
                 } else if (comp.kind === 'reg7805' || comp.kind === 'reg33') {
@@ -1699,21 +1888,29 @@
                     }
                 } else if (comp.kind === 'pmos') {
                     const ng = netOf(`${comp.id}:g`);
+                    const nd = netOf(`${comp.id}:d`);
                     const ns = netOf(`${comp.id}:s`);
                     const vth = Math.max(0.8, Math.min(5.0, Number(comp.vth) || 2.0));
-                    const prev = pmosState.get(comp.id) || { gSd: 1e-8, on: false };
+                    const prev = pmosState.get(comp.id) || { gSd: 1e-8, on: false, nr: null, vDPrev: 0, vSPrev: 0, vGPrev: 0 };
                     const gsDriven = drivenNets.has(ng) && drivenNets.has(ns);
-                    const vsg = gsDriven ? (nodeV[ns] - nodeV[ng]) : 0;
-                    let nextG = 1e-8;
-                    let nextOn = false;
-                    if (vsg >= vth) {
-                        nextOn = true;
-                        const overdrive = Math.min(3.0, vsg - vth);
-                        const targetG = Math.min(5.0, 0.05 + overdrive * overdrive * 1.6);
-                        nextG = prev.gSd > 1e-4 ? (0.55 * prev.gSd + 0.45 * targetG) : targetG;
-                    }
-                    if (nextOn !== prev.on || Math.abs(nextG - prev.gSd) > Math.max(1e-4, prev.gSd * 0.08)) {
-                        pmosState.set(comp.id, { gSd: nextG, on: nextOn });
+                    if (gsDriven && SimCore && SimCore.Nonlinear) {
+                        const vG = nodeV[ng], vS = nodeV[ns], vD = drivenNets.has(nd) ? nodeV[nd] : vS;
+                        const nr = SimCore.Nonlinear.mosfetCompanion(vG, vD, vS, {
+                            polarity: -1, vth, beta: 0.5, lambda: 0.02, gmin: 1e-8,
+                            vDPrev: prev.nr ? prev.vDPrev : undefined,
+                            vSPrev: prev.nr ? prev.vSPrev : undefined
+                        });
+                        const nextOn = nr.region !== 'CUTOFF';
+                        const nextG = Math.max(1e-8, nr.gds + nr.gm);
+                        const dV = Math.max(Math.abs(vG - prev.vGPrev), Math.abs(vD - prev.vDPrev), Math.abs(vS - prev.vSPrev));
+                        if (!prev.nr || nextOn !== prev.on || dV > 2e-3) {
+                            pmosState.set(comp.id, { gSd: nextG, on: nextOn, nr, vDPrev: vD, vSPrev: vS, vGPrev: vG });
+                            stateChanged = true;
+                        } else {
+                            pmosState.set(comp.id, { gSd: nextG, on: nextOn, nr, vDPrev: vD, vSPrev: vS, vGPrev: vG });
+                        }
+                    } else if (prev.nr || prev.on) {
+                        pmosState.set(comp.id, { gSd: 1e-8, on: false, nr: null, vDPrev: 0, vSPrev: 0, vGPrev: 0 });
                         stateChanged = true;
                     }
                 } else if (comp.kind === 'optocoupler') {
@@ -1864,7 +2061,6 @@
                     const nInN = netOf(`${comp.id}:2`);
                     const nInP = netOf(`${comp.id}:3`);
                     const nVneg = netOf(`${comp.id}:4`);
-                    const nOut = netOf(`${comp.id}:6`);
                     const nVpos = netOf(`${comp.id}:7`);
                     const vpConn = wireConnectedPins.has(`${comp.id}:7`) && drivenNets.has(nVpos);
                     const vnConn = wireConnectedPins.has(`${comp.id}:4`) && drivenNets.has(nVneg);
@@ -1872,27 +2068,25 @@
                     const vMinus = vnConn ? nodeV[nVneg] : 0;
                     const sup = (vpConn && vnConn) ? (vPlus - vMinus) : 0;
                     const powered = vpConn && vnConn && sup >= 3.0 && sup <= 36.0;
-                    const prev = opampMode.get(comp.id) || { powered: false, mode: 'LINEAR', vPlus: 9, vMinus: 0 };
-                    let nextMode = prev.mode;
+                    const prev = opampMode.get(comp.id) || { powered: false, mode: 'LINEAR', vPlus: 9, vMinus: 0, nr: null, vDiffPrev: null };
                     if (!powered) {
-                        nextMode = 'LINEAR';
-                    } else {
+                        if (prev.powered || prev.nr) {
+                            opampMode.set(comp.id, { powered: false, mode: 'LINEAR', vPlus, vMinus, nr: null, vDiffPrev: null });
+                            stateChanged = true;
+                        }
+                    } else if (SimCore && SimCore.Nonlinear) {
                         const vMax = vPlus - 0.5;
                         const vMin = vMinus + 0.5;
-                        const vOut = nodeV[nOut];
-                        const vDiff = (drivenNets.has(nInP) ? nodeV[nInP] : 0) - (drivenNets.has(nInN) ? nodeV[nInN] : 0);
-                        if (prev.mode === 'LINEAR') {
-                            if (vOut > vMax + 0.02) nextMode = 'SAT_HIGH';
-                            else if (vOut < vMin - 0.02) nextMode = 'SAT_LOW';
-                        } else if (prev.mode === 'SAT_HIGH') {
-                            if (vDiff < -0.002) nextMode = 'LINEAR';
-                        } else if (prev.mode === 'SAT_LOW') {
-                            if (vDiff > 0.002) nextMode = 'LINEAR';
+                        const vInP = drivenNets.has(nInP) ? nodeV[nInP] : 0;
+                        const vInN = drivenNets.has(nInN) ? nodeV[nInN] : 0;
+                        const nr = SimCore.Nonlinear.opAmpCompanion(vInP, vInN, vMax, vMin, 2000, 50, prev.vDiffPrev);
+                        const dDiff = prev.vDiffPrev === null ? 1 : Math.abs(nr.vDiff - prev.vDiffPrev);
+                        if (!prev.powered || !prev.nr || nr.mode !== prev.mode || dDiff > 5e-4 || Math.abs(vPlus - prev.vPlus) > 0.05 || Math.abs(vMinus - prev.vMinus) > 0.05) {
+                            opampMode.set(comp.id, { powered: true, mode: nr.mode, vPlus, vMinus, nr, vDiffPrev: nr.vDiff });
+                            stateChanged = true;
+                        } else {
+                            opampMode.set(comp.id, { powered: true, mode: nr.mode, vPlus, vMinus, nr, vDiffPrev: nr.vDiff });
                         }
-                    }
-                    if (powered !== prev.powered || nextMode !== prev.mode || Math.abs(vPlus - prev.vPlus) > 0.05 || Math.abs(vMinus - prev.vMinus) > 0.05) {
-                        opampMode.set(comp.id, { powered, mode: nextMode, vPlus, vMinus });
-                        stateChanged = true;
                     }
                 }
             }
@@ -1913,7 +2107,7 @@
             // 2. Evaluate all 74xx DIP ICs (Safe operating window: 4.0V - 5.5V, Warning: 5.5V - 6.5V, Corrupted: >6.5V or Reverse)
             // Fast inner digital combinational propagation (up to 128 levels) settles deep multi-IC gate chains
             // in 1-2 MNA passes instead of hitting the 16-pass analog loop cap!
-            const gndReturnNets = computeGroundReturnNets();
+            const gndReturnNets = curGndRet;
             const fastNetDrivers = new Map();        // netId -> Map<driverId, 0 | 1>
             const fastDigitalNetVal = new Map();     // netId -> 0 | 1 (updated strong IC drivers within this pass)
             const fastDigitalConflicted = new Set(); // nets with opposing strong drivers -> defer to MNA
@@ -2004,13 +2198,14 @@
                     const vGnd = doc.autoPower ? 0.0 : (gndConn ? nodeV[nGnd] : null);
                     const hasGndReturn = doc.autoPower || gndReturnNets.has(nGnd);
 
+                    const family = SimCore ? SimCore.MixedSignalBridge.getFamily(comp.model, spec) : { vccMin: 4.0, vccMax: 5.5, burnoutV: 6.5, vIL: 0.8, vIH: 2.0, schmitt: false };
                     const supplyV = (vVcc !== null && vGnd !== null) ? (vVcc - vGnd) : null;
                     const reversePower = Boolean(supplyV !== null && supplyV < -0.3);
-                    const overVoltageCorrupted = Boolean(supplyV !== null && supplyV > 6.5);
-                    const overVoltageWarn = Boolean(supplyV !== null && supplyV > 5.5 && supplyV <= 6.5);
-                    const underVoltage = Boolean(supplyV !== null && supplyV >= 0.3 && supplyV < 4.0);
+                    const overVoltageCorrupted = Boolean(supplyV !== null && supplyV > family.burnoutV);
+                    const overVoltageWarn = Boolean(supplyV !== null && supplyV > family.vccMax && supplyV <= family.burnoutV);
+                    const underVoltage = Boolean(supplyV !== null && supplyV >= 0.3 && supplyV < family.vccMin);
                     const corrupted = reversePower || overVoltageCorrupted;
-                    const powered = Boolean(supplyV !== null && hasGndReturn && supplyV >= 4.0 && !corrupted);
+                    const powered = Boolean(supplyV !== null && hasGndReturn && supplyV >= family.vccMin && !corrupted);
 
                     const getLogicPinByKey = pk => {
                         const np = netOf(pk);
@@ -2022,6 +2217,15 @@
                             return openSwitchLogicBias.has(np) ? openSwitchLogicBias.get(np) : null;
                         }
                         const vRel = nodeV[np] - (vGnd || 0);
+                        if (SimCore) {
+                            const prevBit = comp._schmittIn ? comp._schmittIn[pk] : null;
+                            const bit = SimCore.MixedSignalBridge.classifyVoltage(vRel, prevBit, family, supplyV || 5.0, family.schmitt);
+                            if (family.schmitt && (bit === 0 || bit === 1)) {
+                                if (!comp._schmittIn) comp._schmittIn = {};
+                                comp._schmittIn[pk] = bit;
+                            }
+                            return bit;
+                        }
                         if (vRel >= 2.0) return 1;
                         if (vRel <= 0.8) return 0;
                         return null;
@@ -2148,11 +2352,22 @@
                     if (comp.kind !== 'ic') continue;
                     const spec = IC_CATALOG[comp.model];
                     const st = icStates.get(comp.id);
-                    if (!spec || !spec.msi || !st || !st.powered) continue;
+                    if (!spec) continue;
+                    if (!st || !st.powered) {
+                        // Reset sequential/Schmitt state only AFTER MNA has settled as truly unpowered
+                        if (ripplePass === 0) {
+                            if (comp.state) comp.state = null;
+                            if (comp._schmittIn) comp._schmittIn = null;
+                        }
+                        continue;
+                    }
+                    if (!spec.msi) continue;
                     const vccKey = `${comp.id}:${spec.vccPin || 14}`;
                     const gndKey = `${comp.id}:${spec.gndPin || 7}`;
+                    const family = SimCore ? SimCore.MixedSignalBridge.getFamily(comp.model, spec) : { vIL: 0.8, vIH: 2.0, schmitt: false };
                     const vVcc = doc.autoPower ? 5.0 : preEdgeNodeV[netOf(vccKey)];
                     const vGnd = doc.autoPower ? 0.0 : preEdgeNodeV[netOf(gndKey)];
+                    const supV = Math.max(1.5, (vVcc || 5.0) - (vGnd || 0));
                     const getLogicPinByKey = pk => {
                         const np = netOf(pk);
                         if (!wireConnectedPins.has(pk)) return null;
@@ -2160,6 +2375,10 @@
                             return openSwitchLogicBias.has(np) ? openSwitchLogicBias.get(np) : null;
                         }
                         const vRel = preEdgeNodeV[np] - (vGnd || 0);
+                        if (SimCore) {
+                            const prevBit = comp._schmittIn ? comp._schmittIn[pk] : null;
+                            return SimCore.MixedSignalBridge.classifyVoltage(vRel, prevBit, family, supV, family.schmitt);
+                        }
                         if (vRel >= 2.0) return 1;
                         if (vRel <= 0.8) return 0;
                         return null;
@@ -2332,6 +2551,7 @@
             }
         }
         if (fuseJustBlew) {
+            buildStaticStamps();
             nodeV = runAnalogPass();
             drivenNets = computeDrivenNets();
         }
@@ -2355,7 +2575,7 @@
             netStrongVals.get(nid).add(bit);
         };
         for (const comp of (doc.components || [])) {
-            if (comp.kind === 'battery' || comp.kind === 'battery9v' || (comp.kind === 'psu' && comp.enabled !== false && (comp.voltage ?? 5) >= 1.5)) {
+            if (comp.kind === 'battery' || comp.kind === 'battery9v' || comp.kind === 'coin3v' || (comp.kind === 'psu' && comp.enabled !== false && (comp.voltage ?? 5) >= 1.5)) {
                 recordDriver(netOf(`${comp.id}:pos`), 1);
                 recordDriver(netOf(`${comp.id}:neg`), 0);
             } else if (comp.kind === 'gnd') {
@@ -2365,6 +2585,15 @@
             } else if (comp.kind === 'dip4') {
                 const bits = Array.isArray(comp.bits) ? comp.bits : [0, 0, 0, 0];
                 for (let b = 0; b < 4; b++) if (bits[b]) recordDriver(netOf(`${comp.id}:B${b}`), 1);
+            } else if (comp.kind === 'ic555') {
+                const st5 = ic555State.get(comp.id);
+                if (st5 && st5.powered) {
+                    recordDriver(netOf(`${comp.id}:3`), st5.q ? 1 : 0);
+                    if (st5.q === 0) recordDriver(netOf(`${comp.id}:7`), 0);
+                }
+            } else if (comp.kind === 'reg7805' || comp.kind === 'reg33') {
+                const stR = regOutState.get(comp.id);
+                if (stR && stR.active) recordDriver(netOf(`${comp.id}:out`), 1);
             }
         }
         for (const { comp, activeKey } of standaloneSwitches) {
@@ -2424,7 +2653,7 @@
                     : comp.kind === 'coin3v'
                     ? 3.0
                     : comp.kind === 'psu'
-                    ? (comp.enabled === false ? 0 : Math.max(0, Math.min(12, Number(comp.voltage ?? 5.0))))
+                    ? (comp.enabled === false ? 0 : Math.max(0, Math.min(24, Number(comp.voltage ?? 5.0))))
                     : (comp.voltage && !comp.cells ? Number(comp.voltage) : cells * 1.5);
                 const rInt = comp.kind === 'battery9v' ? 1.5
                     : comp.kind === 'coin3v' ? 15.0
@@ -2445,6 +2674,30 @@
                     });
                 }
                 sourceStates.set(comp.id, { nominalV, vTerm, currentMa: iMa, shorted, cells });
+            } else if (comp.kind === 'func_gen') {
+                const np = netOf(`${comp.id}:pos`);
+                const nn = netOf(`${comp.id}:neg`);
+                const enabled = comp.enabled !== false;
+                const vpp = Math.max(0.2, Math.min(24, Number(comp.vpp ?? 10)));
+                const freq = Math.max(0.5, Math.min(20000, Number(comp.frequency ?? 50)));
+                const offset = Math.max(-12, Math.min(12, Number(comp.offset ?? 0)));
+                const waveform = comp.waveform || 'sine';
+                const vInst = enabled ? (Number.isFinite(comp._vInst) ? comp._vInst : 0) : 0;
+                const vTerm = (drivenNets.has(np) && drivenNets.has(nn)) ? (nodeV[np] - nodeV[nn]) : 0;
+                const iMa = enabled ? ((vInst - vTerm) / 50) * 1000 : 0;
+                const vRms = enabled ? (waveform === 'square' ? vpp * 0.5 : (waveform === 'triangle' ? vpp / (2 * Math.sqrt(3)) : vpp / (2 * Math.SQRT2))) : 0;
+                const shorted = enabled && np === nn && vpp > 0.2;
+                funcGenStates.set(comp.id, { enabled, waveform, vpp, vRms, frequency: freq, offset, vInst, vTerm, currentMa: iMa, shorted });
+                sourceStates.set(comp.id, { nominalV: vInst, vTerm, currentMa: Math.abs(iMa), shorted, cells: 0 });
+            } else if (comp.kind === 'curr_src') {
+                const np = netOf(`${comp.id}:pos`);
+                const nn = netOf(`${comp.id}:neg`);
+                const enabled = comp.enabled !== false;
+                const targetMa = Math.max(0.5, Math.min(500, Number(comp.currentMa ?? 10)));
+                const vTerm = (drivenNets.has(np) && drivenNets.has(nn)) ? (nodeV[np] - nodeV[nn]) : 0;
+                const iOutMa = enabled ? Math.max(0, targetMa - (vTerm * 1e-6) * 1000) : 0;
+                currSrcStates.set(comp.id, { enabled, targetMa, currentMa: iOutMa, vTerm, powerMw: Math.abs(vTerm * iOutMa) });
+                sourceStates.set(comp.id, { nominalV: vTerm, vTerm, currentMa: iOutMa, shorted: false, cells: 0 });
             } else if (comp.kind === 'lamp') {
                 const aKey = `${comp.id}:anode`;
                 const cKey = `${comp.id}:cathode`;
@@ -2688,12 +2941,23 @@
                 const ne = netOf(`${comp.id}:e`);
                 const nb = netOf(`${comp.id}:b`);
                 const nc = netOf(`${comp.id}:c`);
-                const st = npnState.get(comp.id) || { beOn: false, gCe: 1e-8, vceFloor: 0.2 };
-                const vbe = (drivenNets.has(nb) && drivenNets.has(ne)) ? (nodeV[nb] - nodeV[ne]) : 0;
-                const vce = (drivenNets.has(nc) && drivenNets.has(ne)) ? (nodeV[nc] - nodeV[ne]) : 0;
-                const ibMa = st.beOn ? Math.max(0, ((vbe - 0.7) / 35) * 1000) : 0;
-                const icMa = st.gCe > 1e-6 ? Math.max(0, ((vce - 0.2) * st.gCe) * 1000) : 0;
-                const region = !st.beOn || ibMa < 0.01 ? 'CUTOFF' : (vce < 0.5 ? 'SATURATED' : 'ACTIVE');
+                const st = npnState.get(comp.id) || { beOn: false, gCe: 1e-8, nr: null };
+                const beDriven = drivenNets.has(nb) && drivenNets.has(ne);
+                const ceDriven = drivenNets.has(nc) && drivenNets.has(ne);
+                const vbe = beDriven ? (nodeV[nb] - nodeV[ne]) : 0;
+                const vce = ceDriven ? (nodeV[nc] - nodeV[ne]) : 0;
+                let ibMa = 0, icMa = 0;
+                if (beDriven && SimCore && SimCore.Nonlinear) {
+                    const cEval = SimCore.Nonlinear.bjtCompanion(nodeV[nb], ceDriven ? nodeV[nc] : nodeV[ne], nodeV[ne], {
+                        polarity: 1, betaF: 100, betaR: 2.0, vaf: 100, is: 1e-13, gmin: 1e-8
+                    });
+                    ibMa = Math.max(0, cEval.ib * 1000);
+                    icMa = Math.max(0, cEval.ic * 1000);
+                } else {
+                    ibMa = st.beOn ? Math.max(0, ((vbe - 0.7) / 35) * 1000) : 0;
+                    icMa = st.gCe > 1e-6 ? Math.max(0, (vce * st.gCe) * 1000) : 0;
+                }
+                const region = (!beDriven || ibMa < 0.005) ? 'CUTOFF' : (vce < 0.5 ? 'SATURATED' : 'ACTIVE');
                 const corrupted = ibMa > 50 || icMa > 600;
                 let npnFault = null;
                 if (ibMa > 50) {
@@ -2731,11 +2995,42 @@
                     const v = (bothWired && drivenNets.has(np) && drivenNets.has(nn)) ? (nodeV[np] - nodeV[nn]) : 0;
                     numeric = v;
                     display = `${v >= 0 ? '' : '−'}${Math.abs(v).toFixed(2)} V`;
+                } else if (mode === 'V_ac') {
+                    const v = (bothWired && drivenNets.has(np) && drivenNets.has(nn)) ? (nodeV[np] - nodeV[nn]) : 0;
+                    let rmsVal = Math.abs(v);
+                    if (SimCore?.WaveGenerator?.RollingRMS) {
+                        const key = `${comp.id}:V_ac`;
+                        let rms = _meterRmsCache.get(key);
+                        if (!rms) { rms = new SimCore.WaveGenerator.RollingRMS(256, 0.08); _meterRmsCache.set(key, rms); }
+                        if (simOpts?.recordWave !== false) {
+                            const sampleDt = (Number(simOpts?.waveDt) > 0) ? Number(simOpts.waveDt) : (dt > 0 ? dt : 0.001);
+                            rms.push(sampleDt, v);
+                        }
+                        if (rms.count > 0) rmsVal = rms.getRMS();
+                    }
+                    numeric = rmsVal;
+                    display = `${rmsVal.toFixed(2)} V~`;
                 } else if (mode === 'mA') {
                     const v = (bothWired && drivenNets.has(np) && drivenNets.has(nn)) ? (nodeV[np] - nodeV[nn]) : 0;
                     const ma = v * 10 * 1000; // 0.1 Ohm shunt -> I = V / 0.1 = 10*V A
                     numeric = ma;
                     display = Math.abs(ma) >= 1000 ? `${(ma / 1000).toFixed(2)} A` : `${ma.toFixed(1)} mA`;
+                } else if (mode === 'mA_ac') {
+                    const v = (bothWired && drivenNets.has(np) && drivenNets.has(nn)) ? (nodeV[np] - nodeV[nn]) : 0;
+                    const ma = v * 10 * 1000;
+                    let rmsMa = Math.abs(ma);
+                    if (SimCore?.WaveGenerator?.RollingRMS) {
+                        const key = `${comp.id}:mA_ac`;
+                        let rms = _meterRmsCache.get(key);
+                        if (!rms) { rms = new SimCore.WaveGenerator.RollingRMS(256, 0.08); _meterRmsCache.set(key, rms); }
+                        if (simOpts?.recordWave !== false) {
+                            const sampleDt = (Number(simOpts?.waveDt) > 0) ? Number(simOpts.waveDt) : (dt > 0 ? dt : 0.001);
+                            rms.push(sampleDt, ma);
+                        }
+                        if (rms.count > 0) rmsMa = rms.getRMS();
+                    }
+                    numeric = rmsMa;
+                    display = rmsMa >= 1000 ? `${(rmsMa / 1000).toFixed(2)} A~` : `${rmsMa.toFixed(1)} mA~`;
                 } else if (mode === 'ohm') {
                     const v = bothWired ? (nodeV[np] - nodeV[nn]) : 1.0;
                     if (!bothWired || v >= 0.998) {
@@ -2816,11 +3111,15 @@
                 const isSch = comp.kind === 'schottky';
                 const na = netOf(`${comp.id}:anode`);
                 const nc = netOf(`${comp.id}:cathode`);
-                const conducting = Boolean(diodeOn.get(comp.id));
                 const vf = isSch ? 0.3 : 0.7;
                 const ron = isSch ? 1.2 : 2.0;
-                const vd = (drivenNets.has(na) && drivenNets.has(nc)) ? (nodeV[na] - nodeV[nc]) : 0;
-                const iMa = conducting ? Math.max(0, ((vd - vf) / ron) * 1000) : 0;
+                const bothDriven = drivenNets.has(na) && drivenNets.has(nc);
+                const vd = bothDriven ? (nodeV[na] - nodeV[nc]) : 0;
+                const nr = diodeNr.get(comp.id);
+                const iMa = (bothDriven && nr && nr.comp)
+                    ? Math.max(0, (nr.comp.geq * vd + nr.comp.ieq) * 1000)
+                    : (diodeOn.get(comp.id) ? Math.max(0, ((vd - vf) / ron) * 1000) : 0);
+                const conducting = iMa > 0.01;
                 const overloaded = iMa > 1000;
                 let faultText = null;
                 if (overloaded) {
@@ -2832,11 +3131,18 @@
                 const na = netOf(`${comp.id}:anode`);
                 const nc = netOf(`${comp.id}:cathode`);
                 const vz = Math.max(2.0, Number(comp.vz) || 5.1);
-                const mode = zenerMode.get(comp.id) || 'OFF';
-                const vd = (drivenNets.has(na) && drivenNets.has(nc)) ? (nodeV[na] - nodeV[nc]) : 0;
+                const bothDriven = drivenNets.has(na) && drivenNets.has(nc);
+                const vd = bothDriven ? (nodeV[na] - nodeV[nc]) : 0;
+                const nr = zenerNr.get(comp.id);
                 let iMa = 0;
-                if (mode === 'FWD') iMa = Math.max(0, ((vd - 0.7) / 2.0) * 1000);
-                else if (mode === 'ZENER') iMa = -Math.max(0, ((-vd - vz) / 8.0) * 1000); // negative = cathode -> anode (reverse regulation)
+                if (bothDriven && nr && nr.comp) {
+                    iMa = (nr.comp.geq * vd + nr.comp.ieq) * 1000;
+                } else {
+                    const m0 = zenerMode.get(comp.id) || 'OFF';
+                    if (m0 === 'FWD') iMa = Math.max(0, ((vd - 0.7) / 2.0) * 1000);
+                    else if (m0 === 'ZENER') iMa = -Math.max(0, ((-vd - vz) / 8.0) * 1000);
+                }
+                const mode = iMa > 0.01 ? 'FWD' : (iMa < -0.01 ? 'ZENER' : 'OFF');
                 const powerW = Math.abs((iMa / 1000) * vd);
                 const overloaded = powerW > 0.55;
                 let faultText = null;
@@ -2867,11 +3173,33 @@
                 const vPrev = Number.isFinite(comp._vc) ? comp._vc : 0;
                 const bothConn = wireConnectedPins.has(isElec ? `${comp.id}:pos` : `${comp.id}:a`) && wireConnectedPins.has(isElec ? `${comp.id}:neg` : `${comp.id}:b`);
                 const vNow = (bothConn && drivenNets.has(n1) && drivenNets.has(n2)) ? (nodeV[n1] - nodeV[n2]) : vPrev;
-                const iMa = (dt > 0 && bothConn && drivenNets.has(n1) && drivenNets.has(n2))
-                    ? ((vNow - vPrev) / (dt / capF + 0.5)) * 1000
-                    : 0;
+                let iMa = 0;
+                let vStored = vNow;
                 if (dt > 0 && bothConn && drivenNets.has(n1) && drivenNets.has(n2)) {
-                    comp._vc = vNow;
+                    const usedTrap = Boolean(comp._trapReady && SimCore && Number.isFinite(comp._iCap));
+                    if (usedTrap) {
+                        const upd = SimCore.ReactiveCompanion.updateCapVoltageTrap(vPrev, comp._iCap, vNow, capF, dt, 0.5);
+                        vStored = upd.vCap;
+                        comp._iCap = upd.iBranch;
+                        iMa = upd.iBranch * 1000;
+                    } else if (SimCore) {
+                        const upd = SimCore.ReactiveCompanion.updateCapVoltage(vPrev, vNow, capF, dt, 0.5);
+                        vStored = upd.vCap;
+                        comp._iCap = upd.iBranch;
+                        iMa = upd.iBranch * 1000;
+                    } else {
+                        const iBranch = (vNow - vPrev) / (dt / capF + 0.5);
+                        vStored = vPrev + (iBranch * dt) / capF;
+                        comp._iCap = iBranch;
+                        iMa = iBranch * 1000;
+                    }
+                    comp._vc = Number.isFinite(vStored) ? Math.max(-500, Math.min(500, vStored)) : 0;
+                    comp._lastDt = dt;
+                    comp._trapReady = true;
+                } else if (dt > 0) {
+                    comp._iCap = 0;
+                    comp._lastDt = dt;
+                    comp._trapReady = false;
                 }
                 const energyMj = 0.5 * capF * vNow * vNow * 1000;
                 const chargePct = Math.min(1, Math.abs(vNow) / Math.max(1, Math.min(12, ratedV)));
@@ -2898,15 +3226,30 @@
                 let iA = 0;
                 if (bothConn && drivenNets.has(na) && drivenNets.has(nb)) {
                     if (dt > 0) {
-                        const lOverDt = indH / dt;
-                        const rEff = rW + lOverDt;
-                        iA = (vL + lOverDt * iPrev) / rEff;
-                        comp._il = iA;
+                        const usedTrap = Boolean(comp._trapReady && SimCore && Number.isFinite(comp._vInd));
+                        if (usedTrap) {
+                            const upd = SimCore.ReactiveCompanion.updateIndCurrentTrap(iPrev, comp._vInd, vL, indH, dt, rW);
+                            iA = upd.iInd;
+                            comp._vInd = vL;
+                        } else {
+                            const lOverDt = indH / dt;
+                            const rEff = rW + lOverDt;
+                            iA = (vL + lOverDt * iPrev) / rEff;
+                            comp._vInd = vL;
+                        }
+                        comp._il = Number.isFinite(iA) ? Math.max(-50, Math.min(50, iA)) : 0;
+                        comp._lastDt = dt;
+                        comp._trapReady = true;
                     } else {
                         iA = vL / rW;
+                        comp._lastDt = 0;
+                        comp._trapReady = false;
                     }
                 } else if (dt > 0) {
-                    comp._il = iPrev * 0.5; // rapid decay when disconnected
+                    comp._il = Number.isFinite(iPrev) ? iPrev * Math.exp(-dt * 40) : 0; // smooth dt-scaled decay when disconnected
+                    comp._vInd = 0;
+                    comp._lastDt = dt;
+                    comp._trapReady = false;
                 }
                 const iMa = iA * 1000;
                 const energyMj = 0.5 * indH * iA * iA * 1000;
@@ -2921,12 +3264,23 @@
                 const ne = netOf(`${comp.id}:e`);
                 const nb = netOf(`${comp.id}:b`);
                 const nc = netOf(`${comp.id}:c`);
-                const st = pnpState.get(comp.id) || { ebOn: false, gEc: 1e-8 };
-                const veb = (drivenNets.has(ne) && drivenNets.has(nb)) ? (nodeV[ne] - nodeV[nb]) : 0;
-                const vec = (drivenNets.has(ne) && drivenNets.has(nc)) ? (nodeV[ne] - nodeV[nc]) : 0;
-                const ibMa = st.ebOn ? Math.max(0, ((veb - 0.7) / 35) * 1000) : 0;
-                const icMa = st.gEc > 1e-6 ? Math.max(0, ((vec - 0.2) * st.gEc) * 1000) : 0;
-                const region = !st.ebOn || ibMa < 0.01 ? 'CUTOFF' : (vec < 0.5 ? 'SATURATED' : 'ACTIVE');
+                const st = pnpState.get(comp.id) || { ebOn: false, gEc: 1e-8, nr: null };
+                const ebDriven = drivenNets.has(ne) && drivenNets.has(nb);
+                const ecDriven = drivenNets.has(ne) && drivenNets.has(nc);
+                const veb = ebDriven ? (nodeV[ne] - nodeV[nb]) : 0;
+                const vec = ecDriven ? (nodeV[ne] - nodeV[nc]) : 0;
+                let ibMa = 0, icMa = 0;
+                if (ebDriven && SimCore && SimCore.Nonlinear) {
+                    const cEval = SimCore.Nonlinear.bjtCompanion(nodeV[nb], ecDriven ? nodeV[nc] : nodeV[ne], nodeV[ne], {
+                        polarity: -1, betaF: 100, betaR: 2.0, vaf: 100, is: 1e-13, gmin: 1e-8
+                    });
+                    ibMa = Math.max(0, (-cEval.ib) * 1000);
+                    icMa = Math.max(0, (-cEval.ic) * 1000);
+                } else {
+                    ibMa = st.ebOn ? Math.max(0, ((veb - 0.7) / 35) * 1000) : 0;
+                    icMa = st.gEc > 1e-6 ? Math.max(0, (vec * st.gEc) * 1000) : 0;
+                }
+                const region = (!ebDriven || ibMa < 0.005) ? 'CUTOFF' : (vec < 0.5 ? 'SATURATED' : 'ACTIVE');
                 const corrupted = ibMa > 50 || icMa > 600;
                 let pnpFault = null;
                 if (ibMa > 50) {
@@ -2942,18 +3296,31 @@
                 const nd = netOf(`${comp.id}:d`);
                 const ns = netOf(`${comp.id}:s`);
                 const vth = Math.max(0.8, Math.min(5.0, Number(comp.vth) || 2.0));
-                const st = nmosState.get(comp.id) || { gDs: 1e-8, on: false };
-                const vgs = (drivenNets.has(ng) && drivenNets.has(ns)) ? (nodeV[ng] - nodeV[ns]) : 0;
-                const vds = (drivenNets.has(nd) && drivenNets.has(ns)) ? (nodeV[nd] - nodeV[ns]) : 0;
-                const idMa = st.on ? (vds * st.gDs) * 1000 : 0;
-                const mode = !st.on ? 'CUTOFF' : (Math.abs(vds) < Math.max(0.5, vgs - vth) ? 'TRIODE (ON)' : 'SATURATION');
+                const st = nmosState.get(comp.id) || { gDs: 1e-8, on: false, nr: null };
+                const gsDriven = drivenNets.has(ng) && drivenNets.has(ns);
+                const dsDriven = drivenNets.has(nd) && drivenNets.has(ns);
+                const vgs = gsDriven ? (nodeV[ng] - nodeV[ns]) : 0;
+                const vds = dsDriven ? (nodeV[nd] - nodeV[ns]) : 0;
+                let idMa = 0;
+                let mode = 'CUTOFF';
+                if (gsDriven && dsDriven && SimCore && SimCore.Nonlinear) {
+                    const cEval = SimCore.Nonlinear.mosfetCompanion(nodeV[ng], nodeV[nd], nodeV[ns], {
+                        polarity: 1, vth, beta: 0.5, lambda: 0.02, gmin: 1e-8
+                    });
+                    idMa = cEval.id * 1000;
+                    mode = cEval.region === 'CUTOFF' ? 'CUTOFF' : (cEval.region === 'TRIODE' ? 'TRIODE (ON)' : 'SATURATION');
+                } else {
+                    idMa = st.on ? (vds * st.gDs) * 1000 : 0;
+                    mode = !st.on ? 'CUTOFF' : (Math.abs(vds) < Math.max(0.5, vgs - vth) ? 'TRIODE (ON)' : 'SATURATION');
+                }
+                const isOn = mode !== 'CUTOFF';
                 const overloaded = Math.abs(idMa) > 5000;
                 let faultText = null;
                 if (overloaded) {
                     faultText = `MOSFET Drain current ${formatCurrentMa(idMa)} > 5 A max!`;
                     faults.push({ compId: comp.id, label: comp.label || 'IRF540N', kind: 'MOSFET_OVERCURRENT', severity: 'error', title: 'MOSFET Overcurrent!', detail: faultText, message: faultText });
                 }
-                nmosStates.set(comp.id, { vth, vgs, vds, idMa: Math.abs(idMa), signedIdMa: idMa, on: st.on, mode: overloaded ? 'OVERLOAD' : mode, overloaded, corrupted: overloaded, faultText });
+                nmosStates.set(comp.id, { vth, vgs, vds, idMa: Math.abs(idMa), signedIdMa: idMa, on: isOn, mode: overloaded ? 'OVERLOAD' : mode, overloaded, corrupted: overloaded, faultText });
             } else if (comp.kind === 'reg7805' || comp.kind === 'reg33') {
                 const is33 = comp.kind === 'reg33';
                 const nIn = netOf(`${comp.id}:in`);
@@ -3028,13 +3395,16 @@
             } else if (comp.kind === 'bulb') {
                 const na = netOf(`${comp.id}:a`);
                 const nb = netOf(`${comp.id}:b`);
-                const rFil = Math.max(4, Number(comp.ohms) || 24);
+                const rHot = Math.max(4, Number(comp.ohms) || 24);
                 const bothConn = wireConnectedPins.has(`${comp.id}:a`) && wireConnectedPins.has(`${comp.id}:b`);
                 const v = (bothConn && drivenNets.has(na) && drivenNets.has(nb)) ? (nodeV[na] - nodeV[nb]) : 0;
                 const absV = Math.abs(v);
                 const overloaded = absV > 12.5;
-                const iMa = (absV / rFil) * 1000;
-                const powerW = (absV * absV) / rFil;
+                const ptcComp = comp.ptc ? bulbPtcNr.get(comp.id)?.comp : null;
+                const rEff = ptcComp ? ptcComp.rEff : rHot;
+                const tempK = ptcComp ? ptcComp.tempK : 300;
+                const iMa = (absV / rEff) * 1000;
+                const powerW = (absV * absV) / rEff;
                 const brightness = overloaded ? 0 : Math.min(1, Math.pow(Math.max(0, (absV - 0.8) / 8.2), 0.85));
                 const lit = !overloaded && brightness > 0.04;
                 let faultText = null;
@@ -3046,7 +3416,7 @@
                     totalCurrentMa += iMa;
                     totalPowerMw += powerW * 1000;
                 }
-                bulbStates.set(comp.id, { voltage: v, currentMa: iMa, powerW, brightness, lit, overloaded, corrupted: overloaded, faultText });
+                bulbStates.set(comp.id, { voltage: v, currentMa: iMa, powerW, brightness, lit, rEff, tempK, ptc: Boolean(comp.ptc), overloaded, corrupted: overloaded, faultText });
             } else if (comp.kind === 'ic555') {
                 const st = ic555State.get(comp.id) || { powered: false, q: 0, vVcc: 5, vGnd: 0 };
                 const nVcc = netOf(`${comp.id}:8`);
@@ -3061,24 +3431,50 @@
                 const vThres = (drivenNets.has(nThres) && drivenNets.has(nGnd)) ? (nodeV[nThres] - nodeV[nGnd]) : 0;
                 const vTrig = (drivenNets.has(nTrig) && drivenNets.has(nGnd)) ? (nodeV[nTrig] - nodeV[nGnd]) : 0;
                 // End-of-substep comparator transition for transient mode (dt > 0):
-                // cleanly latches next Q after comp._vc has advanced without intra-step thrashing!
+                // uses SimCore.NE555Core.evaluateLatch (with Reset+Trigger triggerSuppressed precedence!)
                 let nextQ = st.q;
+                let nextTrigSupp = Boolean(st.triggerSuppressed);
                 if (dt > 0 && st.powered) {
+                    const liveGnd = drivenNets.has(nGnd) ? nodeV[nGnd] : st.vGnd;
+                    const liveVcc = drivenNets.has(nVcc) ? nodeV[nVcc] : st.vVcc;
                     const ctrlShortGnd = wireConnectedPins.has(`${comp.id}:5`) && nCtrl === nGnd;
-                    const vCtrl = drivenNets.has(nCtrl) ? (nodeV[nCtrl] - st.vGnd) : (sup * 2 / 3);
-                    const vHi = Math.max(0.4, vCtrl);
-                    const vLo = vHi * 0.5;
-                    const rstWired = wireConnectedPins.has(`${comp.id}:4`) && drivenNets.has(nRst);
-                    const rstLow = rstWired && ((nodeV[nRst] - st.vGnd) < 0.7);
+                    const rstWired = wireConnectedPins.has(`${comp.id}:4`);
+                    const rstLowBias = rstWired && !drivenNets.has(nRst) && openSwitchLogicBias.get(nRst) === 0;
                     const trigWired = wireConnectedPins.has(`${comp.id}:2`) && drivenNets.has(nTrig);
                     const thresWired = wireConnectedPins.has(`${comp.id}:6`) && drivenNets.has(nThres);
-                    if (rstLow || ctrlShortGnd) nextQ = 0;
-                    else if (trigWired && vTrig < vLo) nextQ = 1;
-                    else if (thresWired && vThres > vHi) nextQ = 0;
+                    if (ctrlShortGnd || rstLowBias) {
+                        nextQ = 0;
+                        nextTrigSupp = false;
+                    } else if (SimCore && SimCore.NE555Core) {
+                        const ev5 = SimCore.NE555Core.evaluateLatch(st.q, {
+                            vVcc: liveVcc,
+                            vGnd: liveGnd,
+                            vCtrl: drivenNets.has(nCtrl) ? nodeV[nCtrl] : (liveGnd + sup * 2 / 3),
+                            vThrs: thresWired ? nodeV[nThres] : liveGnd,
+                            vTrig: trigWired ? nodeV[nTrig] : liveVcc,
+                            vRst: (rstWired && drivenNets.has(nRst)) ? nodeV[nRst] : liveVcc,
+                            rstConnected: rstWired && drivenNets.has(nRst),
+                            prevTriggerSuppressed: nextTrigSupp
+                        });
+                        nextQ = ev5.q;
+                        nextTrigSupp = Boolean(ev5.triggerSuppressed);
+                    } else {
+                        const vCtrl = drivenNets.has(nCtrl) ? (nodeV[nCtrl] - liveGnd) : (sup * 2 / 3);
+                        const vHi = Math.max(0.4, vCtrl);
+                        const vLo = vHi * 0.5;
+                        const rstLow = rstWired && drivenNets.has(nRst) && ((nodeV[nRst] - liveGnd) < 0.7);
+                        if (rstLow) nextQ = 0;
+                        else if (trigWired && vTrig < vLo) nextQ = 1;
+                        else if (thresWired && vThres > vHi) nextQ = 0;
+                    }
 
                     // Track live oscillation frequency & duty cycle across transitions
                     comp._555PhaseSec = (comp._555PhaseSec || 0) + dt;
                     if (nextQ !== st.q) {
+                        // Trigger 1-step BE damping on timing capacitors so Pin 7 switch edge never rings!
+                        for (const rc of (doc.components || [])) {
+                            if (rc.kind === 'capacitor' || rc.kind === 'capacitor_elec') rc._trapReady = false;
+                        }
                         if (st.q === 1) comp._555HighSec = comp._555PhaseSec;
                         else comp._555LowSec = comp._555PhaseSec;
                         comp._555PhaseSec = 0;
@@ -3092,6 +3488,7 @@
                     }
                 }
                 comp._q555 = nextQ;
+                comp._trigSupp555 = nextTrigSupp;
                 const reversePower = sup < -0.3;
                 const overVolt = sup > 16.0;
                 const overloaded = reversePower || overVolt;
@@ -3141,19 +3538,32 @@
                 const nd = netOf(`${comp.id}:d`);
                 const ns = netOf(`${comp.id}:s`);
                 const vth = Math.max(0.8, Math.min(5.0, Number(comp.vth) || 2.0));
-                const st = pmosState.get(comp.id) || { gSd: 1e-8, on: false };
-                const vgs = (drivenNets.has(ng) && drivenNets.has(ns)) ? (nodeV[ng] - nodeV[ns]) : 0;
+                const st = pmosState.get(comp.id) || { gSd: 1e-8, on: false, nr: null };
+                const gsDriven = drivenNets.has(ng) && drivenNets.has(ns);
+                const dsDriven = drivenNets.has(nd) && drivenNets.has(ns);
+                const vgs = gsDriven ? (nodeV[ng] - nodeV[ns]) : 0;
                 const vsg = -vgs;
-                const vsd = (drivenNets.has(ns) && drivenNets.has(nd)) ? (nodeV[ns] - nodeV[nd]) : 0;
-                const idMa = st.on ? (vsd * st.gSd) * 1000 : 0; // positive = S -> D
-                const mode = !st.on ? 'CUTOFF' : (Math.abs(vsd) < Math.max(0.5, vsg - vth) ? 'TRIODE (ON)' : 'SATURATION');
+                const vsd = dsDriven ? (nodeV[ns] - nodeV[nd]) : 0;
+                let idMa = 0;
+                let mode = 'CUTOFF';
+                if (gsDriven && dsDriven && SimCore && SimCore.Nonlinear) {
+                    const cEval = SimCore.Nonlinear.mosfetCompanion(nodeV[ng], nodeV[nd], nodeV[ns], {
+                        polarity: -1, vth, beta: 0.5, lambda: 0.02, gmin: 1e-8
+                    });
+                    idMa = (-cEval.id) * 1000; // positive = S -> D
+                    mode = cEval.region === 'CUTOFF' ? 'CUTOFF' : (cEval.region === 'TRIODE' ? 'TRIODE (ON)' : 'SATURATION');
+                } else {
+                    idMa = st.on ? (vsd * st.gSd) * 1000 : 0;
+                    mode = !st.on ? 'CUTOFF' : (Math.abs(vsd) < Math.max(0.5, vsg - vth) ? 'TRIODE (ON)' : 'SATURATION');
+                }
+                const isOn = mode !== 'CUTOFF';
                 const overloaded = Math.abs(idMa) > 5000;
                 let faultText = null;
                 if (overloaded) {
                     faultText = `P-MOSFET current ${formatCurrentMa(idMa)} > 5 A max!`;
                     faults.push({ compId: comp.id, label: comp.label || 'IRF9540N', kind: 'PMOS_OVERCURRENT', severity: 'error', title: 'P-MOSFET Overcurrent!', detail: faultText, message: faultText });
                 }
-                pmosStates.set(comp.id, { vth, vgs, vsg, vsd, idMa: Math.abs(idMa), signedIdMa: idMa, on: st.on, conducting: st.on, mode: overloaded ? 'OVERLOAD' : mode, overloaded, corrupted: overloaded, faultText });
+                pmosStates.set(comp.id, { vth, vgs, vsg, vsd, idMa: Math.abs(idMa), signedIdMa: idMa, on: isOn, conducting: isOn, mode: overloaded ? 'OVERLOAD' : mode, overloaded, corrupted: overloaded, faultText });
             } else if (comp.kind === 'optocoupler') {
                 const na = netOf(`${comp.id}:anode`);
                 const nk = netOf(`${comp.id}:cathode`);
@@ -3334,25 +3744,52 @@
                 const nn = netOf(`${comp.id}:neg`);
                 const connected = wireConnectedPins.has(`${comp.id}:pos`) && wireConnectedPins.has(`${comp.id}:neg`);
                 const v = (connected && drivenNets.has(np) && drivenNets.has(nn)) ? (nodeV[np] - nodeV[nn]) : 0;
-                if (!Array.isArray(comp._wave)) comp._wave = [];
-                if (simOpts?.recordWave !== false) {
-                    comp._wave.push(v);
-                    if (comp._wave.length > 120) comp._wave.shift();
+                if (SimCore && typeof SimCore.ScopeRingBuffer === 'function') {
+                    let ring = _scopeBufferCache.get(comp.id);
+                    if (!ring) {
+                        if (_scopeBufferCache.size > 64) {
+                            const activeIds = new Set((doc.components || []).map(c => c.id));
+                            for (const k of _scopeBufferCache.keys()) if (!activeIds.has(k)) _scopeBufferCache.delete(k);
+                        }
+                        ring = new SimCore.ScopeRingBuffer(360);
+                        _scopeBufferCache.set(comp.id, ring);
+                    }
+                    if (simOpts?.recordWave !== false) {
+                        const sampleDt = (Number(simOpts?.waveDt) > 0) ? Number(simOpts.waveDt) : (dt > 0 ? dt : 0.016);
+                        ring.push(sampleDt, v);
+                    }
+                    const tr = ring.getTriggeredTrace(120);
+                    scopeStates.set(comp.id, {
+                        connected,
+                        voltage: v,
+                        vMin: tr.samples.length ? tr.vMin : v,
+                        vMax: tr.samples.length ? tr.vMax : v,
+                        vpp: tr.samples.length ? tr.vpp : 0,
+                        freqHz: tr.freqHz || 0,
+                        vDiv: Number(comp.vDiv) || 2.0,
+                        samples: tr.samples
+                    });
+                } else {
+                    if (!Array.isArray(comp._wave)) comp._wave = [];
+                    if (simOpts?.recordWave !== false) {
+                        comp._wave.push(v);
+                        if (comp._wave.length > 120) comp._wave.shift();
+                    }
+                    let vMin = v, vMax = v;
+                    for (const s of comp._wave) {
+                        if (s < vMin) vMin = s;
+                        if (s > vMax) vMax = s;
+                    }
+                    scopeStates.set(comp.id, {
+                        connected,
+                        voltage: v,
+                        vMin,
+                        vMax,
+                        vpp: Math.max(0, vMax - vMin),
+                        vDiv: Number(comp.vDiv) || 2.0,
+                        samples: comp._wave
+                    });
                 }
-                let vMin = v, vMax = v;
-                for (const s of comp._wave) {
-                    if (s < vMin) vMin = s;
-                    if (s > vMax) vMax = s;
-                }
-                scopeStates.set(comp.id, {
-                    connected,
-                    voltage: v,
-                    vMin,
-                    vMax,
-                    vpp: Math.max(0, vMax - vMin),
-                    vDiv: Number(comp.vDiv) || 2.0,
-                    samples: comp._wave
-                });
             }
         }
 
@@ -3376,7 +3813,7 @@
         };
 
         for (const comp of (doc.components || [])) {
-            if (comp.kind === 'battery' || comp.kind === 'battery9v' || comp.kind === 'coin3v' || (comp.kind === 'psu' && comp.enabled !== false)) {
+            if (comp.kind === 'battery' || comp.kind === 'battery9v' || comp.kind === 'coin3v' || ((comp.kind === 'psu' || comp.kind === 'func_gen' || comp.kind === 'curr_src') && comp.enabled !== false)) {
                 markNetSourcePin(`${comp.id}:pos`);
                 markNetSourcePin(`${comp.id}:neg`);
             } else if (comp.kind === 'gnd') {
@@ -3442,7 +3879,7 @@
                         addPinI(`${comp.id}:e`, +st.icMa);
                     }
                 }
-            } else if (comp.kind === 'multimeter' && comp.mode === 'mA') {
+            } else if (comp.kind === 'multimeter' && (comp.mode === 'mA' || comp.mode === 'mA_ac')) {
                 const st = meterStates.get(comp.id);
                 if (st && Math.abs(st.numeric) > 0) {
                     addPinI(`${comp.id}:pos`, -st.numeric);
@@ -3551,6 +3988,7 @@
             } else if (comp.kind === 'ic555') {
                 const st = ic555States.get(comp.id);
                 if (st && st.powered) {
+                    markNetSourcePin(`${comp.id}:8`);
                     markNetSourcePin(`${comp.id}:3`);
                     markNetSourcePin(`${comp.id}:1`);
                     if (st.q === 0) markNetSourcePin(`${comp.id}:7`);
@@ -3850,6 +4288,8 @@
             servoStates,
             l293dStates,
             scopeStates,
+            funcGenStates,
+            currSrcStates,
             anyShort,
             anyReverse,
             isOscillating,

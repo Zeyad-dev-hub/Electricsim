@@ -7,7 +7,13 @@
         if(nodes.has('0'))doc.referenceEndpoints=[nodes.get('0').id];return doc;
     }
     function place(doc,id,type,x,y,rotation,value,extra={}){
-        const c=D.component(type,x,y,id);c.id=id;c.terminals=type==='transformer'?['p1','p2','s1','s2'].map(s=>`${id}:${s}`):[`${id}:a`,`${id}:b`];
+        const c=D.component(type,x,y,id);c.id=id;
+        if(type==='transformer')c.terminals=['p1','p2','s1','s2'].map(s=>`${id}:${s}`);
+        else if(type==='potentiometer')c.terminals=['a','b','w'].map(s=>`${id}:${s}`);
+        else if(type==='npn'||type==='pnp')c.terminals=['b','c','e'].map(s=>`${id}:${s}`);
+        else if(type==='nmos'||type==='pmos')c.terminals=['g','d','s'].map(s=>`${id}:${s}`);
+        else if(type==='seg7_led')c.terminals=['a','b','c','d','e','f','g','com'].map(s=>`${id}:${s}`);
+        else c.terminals=[`${id}:a`,`${id}:b`];
         c.value=value;c.rotation=rotation;Object.assign(c,extra);doc.components.push(c);return c;
     }
     function junc(doc,id,x,y){const j={id,position:{x,y}};doc.junctions.push(j);return j;}
@@ -359,8 +365,133 @@
         doc.referenceEndpoints=[n0.id];
         return doc;
     }
+    function makeNpnSwitch(){
+        const doc=D.blank();
+        const nTop=junc(doc,'node-vcc',96,96);
+        const nTopR=junc(doc,'node-vcc-r',456,96);
+        const nLed=junc(doc,'node-led',456,216);
+        const n0=junc(doc,'node-0',456,432);
+        const v1=place(doc,'V1','voltage',96,264,90,9);
+        const s1=place(doc,'S1','switch',204,288,0,0,{closed:true});
+        const rB=place(doc,'RB','resistor',324,288,0,10000);
+        const rC=place(doc,'RC','resistor',456,156,90,330);
+        const led1=place(doc,'LED1','led',456,264,90,2.0);
+        const q1=place(doc,'Q1','npn',420,348,0,100);
+        D.wire(doc,v1.terminals[0],nTop.id);
+        D.wire(doc,nTop.id,nTopR.id);
+        D.wire(doc,nTop.id,s1.terminals[0],[{x:96,y:288}]);
+        D.wire(doc,s1.terminals[1],rB.terminals[0]);
+        D.wire(doc,rB.terminals[1],q1.terminals[0],[{x:372,y:288}]);
+        D.wire(doc,nTopR.id,rC.terminals[0]);
+        D.wire(doc,rC.terminals[1],nLed.id);
+        D.wire(doc,nLed.id,led1.terminals[0]);
+        D.wire(doc,led1.terminals[1],q1.terminals[1]);
+        D.wire(doc,q1.terminals[2],n0.id);
+        D.wire(doc,v1.terminals[1],n0.id,[{x:96,y:432}]);
+        doc.referenceEndpoints=[n0.id];
+        return doc;
+    }
+    function makeNpnAmplifier(){
+        const doc=D.blank();
+        const nVcc=junc(doc,'node-vcc',288,72);
+        const nBase=junc(doc,'node-base',288,264);
+        const nCol=junc(doc,'node-col',480,216);
+        const n0=junc(doc,'node-0',480,456);
+        const vcc=place(doc,'VCC','voltage',600,264,90,12);
+        const ac=place(doc,'VIN','ac',72,360,90,0.05,{frequency:1});
+        const cin=place(doc,'C1','capacitor',180,264,0,100e-6);
+        const r1=place(doc,'R1','resistor',288,168,90,47000);
+        const r2=place(doc,'R2','resistor',288,360,90,10000);
+        const rc=place(doc,'RC','resistor',480,144,90,2200);
+        const re=place(doc,'RE','resistor',480,384,90,470);
+        const q1=place(doc,'Q1','npn',444,264,0,100);
+        D.wire(doc,vcc.terminals[0],nVcc.id,[{x:600,y:72}]);
+        D.wire(doc,vcc.terminals[1],n0.id,[{x:600,y:456}]);
+        D.wire(doc,ac.terminals[0],cin.terminals[0],[{x:72,y:264}]);
+        D.wire(doc,ac.terminals[1],n0.id,[{x:72,y:456}]);
+        D.wire(doc,cin.terminals[1],nBase.id);
+        D.wire(doc,nVcc.id,r1.terminals[0]);
+        D.wire(doc,r1.terminals[1],nBase.id);
+        D.wire(doc,nBase.id,r2.terminals[0]);
+        D.wire(doc,r2.terminals[1],n0.id,[{x:288,y:456}]);
+        D.wire(doc,nBase.id,q1.terminals[0]);
+        D.wire(doc,nVcc.id,rc.terminals[0],[{x:480,y:72}]);
+        D.wire(doc,rc.terminals[1],nCol.id);
+        D.wire(doc,nCol.id,q1.terminals[1]);
+        D.wire(doc,q1.terminals[2],re.terminals[0]);
+        D.wire(doc,re.terminals[1],n0.id);
+        doc.referenceEndpoints=[n0.id];
+        return doc;
+    }
+    function makeMosfetDimmer(){
+        const doc=D.blank();
+        const nVcc=junc(doc,'node-vcc',96,96);
+        const nTopR=junc(doc,'node-vcc-r',456,96);
+        const n0=junc(doc,'node-0',456,432);
+        const v1=place(doc,'V1','voltage',96,264,90,12);
+        const pot=place(doc,'POT1','potentiometer',252,360,0,10000,{wiper:0.35}); // A(192,360)=0V, B(312,360)=+12V, W(252,312)->G
+        const l1=place(doc,'L1','lamp',456,180,90,48);
+        const m1=place(doc,'M1','nmos',420,312,0,2.0);
+        D.wire(doc,v1.terminals[0],nVcc.id);
+        D.wire(doc,nVcc.id,nTopR.id);
+        D.wire(doc,pot.terminals[0],n0.id,[{x:192,y:432}]);
+        D.wire(doc,nVcc.id,pot.terminals[1],[{x:312,y:96}]);
+        D.wire(doc,pot.terminals[2],m1.terminals[0]);
+        D.wire(doc,nTopR.id,l1.terminals[0]);
+        D.wire(doc,l1.terminals[1],m1.terminals[1]);
+        D.wire(doc,m1.terminals[2],n0.id);
+        D.wire(doc,v1.terminals[1],n0.id,[{x:96,y:432}]);
+        doc.referenceEndpoints=[n0.id];
+        return doc;
+    }
+    function makeOhmmeterBench(){
+        const doc=D.blank();
+        const na=junc(doc,'node-a',240,120);
+        const nb=junc(doc,'node-b',480,120);
+        const n0=junc(doc,'node-0',480,384);
+        const ohm=place(doc,'OHM1','ohmmeter',120,252,90,1000);
+        const r1=place(doc,'R1','resistor',360,120,0,100);
+        const r2=place(doc,'R2','resistor',480,252,90,200);
+        const r3=place(doc,'R3','resistor',648,252,90,200);
+        D.wire(doc,ohm.terminals[0],na.id);
+        D.wire(doc,ohm.terminals[1],n0.id);
+        D.wire(doc,r1.terminals[0],na.id);
+        D.wire(doc,r1.terminals[1],nb.id);
+        D.wire(doc,r2.terminals[0],nb.id);
+        D.wire(doc,r2.terminals[1],n0.id);
+        D.wire(doc,r3.terminals[0],nb.id);
+        D.wire(doc,r3.terminals[1],n0.id);
+        doc.referenceEndpoints=[n0.id];
+        return doc;
+    }
+    function makePtcLampBench(){
+        const doc=D.blank();
+        const na=junc(doc,'node-a',144,120);
+        const nb=junc(doc,'node-b',456,120);
+        const nc=junc(doc,'node-c',672,120);
+        const n0=junc(doc,'node-0',672,384);
+        const v1=place(doc,'V1','voltage',144,252,90,9);
+        const rh=place(doc,'RH1','rheostat',300,120,0,200,{wiper:0.25});
+        const am=place(doc,'A1','ammeter',564,120,0,0.001);
+        const l1=place(doc,'L1','lamp',672,252,90,100,{nonlinear:true});
+        const vm=place(doc,'VM1','voltmeter',816,252,90,1e7);
+        D.wire(doc,v1.terminals[0],na.id);
+        D.wire(doc,v1.terminals[1],n0.id);
+        D.wire(doc,rh.terminals[0],na.id);
+        D.wire(doc,rh.terminals[1],nb.id);
+        D.wire(doc,am.terminals[0],nb.id);
+        D.wire(doc,am.terminals[1],nc.id);
+        D.wire(doc,l1.terminals[0],nc.id);
+        D.wire(doc,l1.terminals[1],n0.id);
+        D.wire(doc,vm.terminals[0],nc.id);
+        D.wire(doc,vm.terminals[1],n0.id);
+        doc.referenceEndpoints=[n0.id];
+        return doc;
+    }
     const presets={
         ohm:{name:'Ohm’s law & switch',question:'Toggle S1 or double R1 to see how resistance controls current around the loop.',make:makeOhm,customLayout:true},
+        ohmmeterBench:{name:'Ohmmeter · equivalent resistance Req',question:'OHM1 injects a safe 1 V / 1 kΩ test bridge into the passive network: R1 + (R2 ∥ R3) = 100 + 100 = 200 Ω.',make:makeOhmmeterBench,customLayout:true},
+        ptcLampBench:{name:'Tungsten PTC lamp · rheostat, ammeter & voltmeter',question:'Select RH1 and slide its wiper live to trace L1’s nonlinear tungsten filament V–I curve while reading A1 and VM1!',make:makePtcLampBench,customLayout:true},
         series:{name:'Series · voltage divider',question:'Both resistors carry the same 40 mA current. Notice how the 12 V divides in proportion to resistance.',make:makeSeries,customLayout:true},
         parallel:{name:'Parallel · current split',question:'Equal 12 V across each branch, unequal branch currents. Check KCL at the top junction.',make:makeParallel,customLayout:true},
         currentDivider:{name:'Current source · parallel divider',question:'I1 injects 30 mA into the top node: 20 mA flows through 100 Ω and 10 mA through 200 Ω (inverse to resistance).',make:makeCurrentDivider,customLayout:true},
@@ -372,6 +503,9 @@
         rlTransient:{name:'RL · inductor ramp & flyback diode',question:'Press Run: L1 opposes sudden current changes (I ramps up with τ = L/R). Open S1 to see inductive kickback clamp safely through flyback diode D1 & R2!',make:makeRLTransient,customLayout:true},
         rlcResonance:{name:'RLC · underdamped resonant ringing',question:'Press Run: energy sloshes back and forth between inductor magnetic field (½LI²) and capacitor electric field (½CV²), producing damped sinusoidal ringing.',make:makeRLCResonance,customLayout:true},
         zenerRegulator:{name:'Zener 5.1V regulator & LED load',question:'Z1 operates in reverse Zener breakdown to clamp the load bus at 5.1 V, driving ~20.7 mA through R2 and illuminating LED1.',make:makeZenerRegulator,customLayout:true},
+        npnSwitch:{name:'NPN transistor · switch & LED',question:'Toggle S1 to switch Q1 between Cutoff and Saturation (~21 mA through LED1). Select Q1 to inspect VBE, VCE, IB, IC and region.',make:makeNpnSwitch,customLayout:true},
+        npnAmplifier:{name:'NPN transistor · common-emitter AC amplifier',question:'Press Run and probe RC on the oscilloscope: voltage-divider biasing holds Q1 in the Active region to amplify the 50 mV AC input.',make:makeNpnAmplifier,customLayout:true},
+        mosfetDimmer:{name:'N-MOSFET & potentiometer · variable lamp dimmer',question:'Select POT1 and slide its wiper from 0% to 100% to sweep M1 through Cutoff, Saturation, and Triode while dimming lamp L1 live.',make:makeMosfetDimmer,customLayout:true},
         halfWave:{name:'Half-wave rectifier',question:'Press Run: D1 conducts on positive AC half-cycles (dropping 0.7 V) and blocks negative half-cycles. Connect a 1 mF capacitor in parallel with R1 to observe sawtooth ripple!',make:makeHalfWave,customLayout:true},
         fullWaveBridge:{name:'Full-wave bridge rectifier',question:'Press Run: D1 & D4 conduct on positive half-cycles and D2 & D3 on negative half-cycles, so R1 always receives positive current.',make:makeFullWaveBridge,customLayout:true},
         fullWaveFiltered:{name:'Full-wave bridge + filter capacitor (ripple)',question:'C1 (1 mF) in parallel with R1 (5 kΩ) smooths the 0.5 Hz (1s forward / 1s backward) full-wave rectified pulses into DC with a clear sawtooth ripple on the oscilloscope.',make:makeFullWaveFiltered,customLayout:true},

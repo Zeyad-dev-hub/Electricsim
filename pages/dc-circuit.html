@@ -23,6 +23,8 @@
   <nav class="dc-tools" aria-label="Circuit tools">
     <button data-tool="select" aria-pressed="true">↖ Move / edit</button>
     <button data-tool="resistor" aria-pressed="false">▱ Resistor</button>
+    <button data-tool="potentiometer" aria-pressed="false">⇳ Potentiometer</button>
+    <button data-tool="rheostat" aria-pressed="false">⟿ Rheostat</button>
     <button data-tool="lamp" aria-pressed="false">⊗ Lamp</button>
     <button data-tool="capacitor" aria-pressed="false">⊣⊢ Capacitor</button>
     <button data-tool="inductor" aria-pressed="false">⌇ Inductor</button>
@@ -30,10 +32,21 @@
     <button data-tool="current" aria-pressed="false">⊙→ Current</button>
     <button data-tool="ac" aria-pressed="false">∿ AC Source</button>
     <button data-tool="diode" aria-pressed="false">▷| Diode</button>
+    <button data-tool="schottky" aria-pressed="false">▷⟆ Schottky</button>
     <button data-tool="led" aria-pressed="false">▷|↗ LED</button>
     <button data-tool="zener" aria-pressed="false">▷⋕ Zener</button>
+    <button data-tool="npn" aria-pressed="false">⊣↗ NPN BJT</button>
+    <button data-tool="pnp" aria-pressed="false">⊣↙ PNP BJT</button>
+    <button data-tool="nmos" aria-pressed="false">⫢← N-MOSFET</button>
+    <button data-tool="pmos" aria-pressed="false">⫢→ P-MOSFET</button>
     <button data-tool="transformer" aria-pressed="false">‖ Transformer</button>
+    <button data-tool="fuse" aria-pressed="false">⟛ Fuse</button>
     <button data-tool="switch" aria-pressed="false">╱ Switch</button>
+    <button data-tool="pushbutton" aria-pressed="false">⫯ Push Button</button>
+    <button data-tool="ammeter" aria-pressed="false">Ⓐ Ammeter</button>
+    <button data-tool="voltmeter" aria-pressed="false">Ⓥ Voltmeter</button>
+    <button data-tool="ohmmeter" aria-pressed="false">Ω Ohmmeter</button>
+    <button data-tool="seg7_led" aria-pressed="false">日 7-Seg LED</button>
     <button data-tool="wire" aria-pressed="false">└─ Wire</button>
     <button data-tool="ground" aria-pressed="false">⏚ Ground</button>
     <button data-tool="pan" aria-pressed="false">✥ Pan</button>
@@ -55,7 +68,10 @@
     <aside id="inspector" hidden aria-label="Selected object">
       <form id="componentEditor" hidden>
         <strong id="selectedTitle"></strong>
-        <div class="dc-value" id="valueRow"><label id="valueLabel" for="valueInput">Value</label><input id="valueInput" type="number" step="any" required><select id="unitSelect" aria-label="Unit"></select><div id="acExtra" class="dc-ac-extra" hidden><label for="frequencyInput">Frequency (Hz)</label><input id="frequencyInput" type="number" step="any" min="0.01" max="1000" value="1"><label for="phaseInput">Phase (°)</label><input id="phaseInput" type="number" step="any" value="0"></div><button type="submit">Apply</button></div>
+        <div class="dc-value" id="valueRow"><label id="valueLabel" for="valueInput">Value</label><input id="valueInput" type="number" step="any" required><select id="unitSelect" aria-label="Unit"></select><div id="acExtra" class="dc-ac-extra" hidden><label for="frequencyInput">Frequency (Hz)</label><input id="frequencyInput" type="number" step="any" min="0.01" max="20000" value="1"><label for="phaseInput">Phase (°)</label><input id="phaseInput" type="number" step="any" value="0"></div><button type="submit">Apply</button></div>
+        <div id="lampPtcRow" class="dc-value" hidden>
+          <label><input id="lampPtcToggle" type="checkbox"> Tungsten PTC Filament (Nonlinear V–I)</label>
+        </div>
         <div id="transformerRow" class="dc-transformer-editor" hidden>
           <label for="turnsPrimaryInput">Turns ratio (Np : Ns)</label>
           <div class="dc-ratio">
@@ -65,14 +81,33 @@
           </div>
           <button type="submit" id="applyTurnsBtn">Apply turns ratio</button>
         </div>
+        <div id="potWiperRow" class="dc-value" hidden>
+          <label for="potWiperInput">Wiper <output id="potWiperReadout">50%</output></label>
+          <input id="potWiperInput" type="range" min="0" max="100" step="1" value="50" style="flex:1;accent-color:#f6b944">
+        </div>
         <button id="toggleSwitchBtn" type="button" aria-pressed="false" hidden>Close switch</button>
+        <button id="holdPushBtn" type="button" aria-pressed="false" hidden>Hold to press button</button>
+        <button id="toggleFuseBtn" type="button" hidden>Reset fuse</button>
         <p id="capacitorNote" hidden>Value edits retain voltage. Plate marks show scaled charge: one mark ≈ 2 mC, up to five.</p>
         <p id="inductorNote" hidden>Magnetic coil inductor (V = L·dI/dt): opposes rapid current changes and stores magnetic energy ½LI². Pair with a flyback diode when switching!</p>
-        <p id="lampNote" hidden>Fixed-resistance lamp. Glow follows power, reaching full brightness at 1 W.</p>
+        <p id="lampNote" hidden>Incandescent lamp (full glow at 1 W). Enable Tungsten PTC Filament to model realistic nonlinear heating R(T) ∝ T^1.215.</p>
+        <p id="potNote" hidden>3-terminal variable resistor: total resistance R splits into R(A–W) = w·R and R(W–B) = (1−w)·R. Drag the Wiper slider live!</p>
+        <p id="rheostatNote" hidden>2-terminal variable resistor (rheostat): wiper is jumpered to terminal B so effective resistance scales smoothly as R_eff = w·R.</p>
+        <p id="fuseNote" hidden>Protective glass-tube fuse (50 mΩ when intact). Automatically opens the circuit whenever current exceeds its rating.</p>
+        <p id="npnNote" hidden>Discrete NPN Bipolar Junction Transistor (Ebers-Moll model): small base current IB controls collector current IC ≈ β·IB in Active mode, and saturates near VCE ≈ 0.1 V.</p>
+        <p id="pnpNote" hidden>Discrete PNP Bipolar Junction Transistor (Ebers-Moll model): conducts when Emitter is ~0.7 V above Base, sourcing collector current out of C.</p>
+        <p id="nmosNote" hidden>Discrete N-Channel Enhancement MOSFET (Shichman-Hodges model): voltage-controlled insulated gate turns on when VGS &gt; Vth (Triode for low VDS, Saturation for VDS ≥ VGS − Vth).</p>
+        <p id="pmosNote" hidden>Discrete P-Channel Enhancement MOSFET (Shichman-Hodges model): conducts high-side from Source to Drain when VSG &gt; Vth.</p>
         <p id="switchNote" hidden>Tap the button to open or close the circuit, including while running.</p>
+        <p id="pushbuttonNote" hidden>Momentary push button: press and hold on the canvas or here to close the circuit; release to open immediately.</p>
         <p id="diodeNote" hidden>Practical diode model: 0.7 V forward drop when conducting (A → B), open circuit when reverse-biased.</p>
+        <p id="schottkyNote" hidden>Low-drop Schottky barrier diode: ~0.3 V forward drop when conducting (A → B), ideal for high-efficiency rectifiers and fast clamping.</p>
         <p id="ledNote" hidden>Light-Emitting Diode (LED): conducts with ~2.0 V forward drop, emitting photons proportional to current (full brightness at 20 mA; thermal overload warning above 50 mA).</p>
         <p id="zenerNote" hidden>Zener Voltage Regulator Diode: conducts at 0.7 V in forward bias and enters precision reverse Zener breakdown at Vz (default 5.1 V) when reverse-biased.</p>
+        <p id="ammeterNote" hidden>Low-burden series Ammeter (1 mΩ shunt): wire in series with any branch to read live branch current.</p>
+        <p id="voltmeterNote" hidden>High-impedance parallel Voltmeter (10 MΩ): wire across any two nodes to read potential difference V(A − B) without loading the circuit.</p>
+        <p id="ohmmeterNote" hidden>Equivalent-Resistance Ohmmeter (1 V / 1 kΩ test bridge): connect across a passive de-energized network (turn off/disconnect sources) to measure Req, Rth, or RN.</p>
+        <p id="seg7Note" hidden>Discrete Common-Cathode 7-Segment LED display (no decoder IC): wire segments a–g through current-limiting resistors and tie COM to ground.</p>
         <p id="currentNote" hidden>Ideal DC current source: pushes a fixed current in the arrow direction (A → B inside the source), so terminal B is its + output. Its voltage is set by the load.</p>
         <p id="acNote" hidden>Sinusoidal AC voltage source v(t) = Vp·sin(2πft + φ). Press Run to watch current grade, pause at zero, and reverse.</p>
         <p id="transformerNote" hidden>Enter positive whole numbers for primary (P1–P2) and secondary (S1–S2) turns.</p>
@@ -117,6 +152,10 @@
           <span class="dc-scope-badge">Time/div</span>
           <select id="scopeTimebaseSelect" aria-label="Oscilloscope horizontal timebase">
             <option value="auto" selected>Auto</option>
+            <option value="0.00005">50 µs/div</option>
+            <option value="0.0001">100 µs/div</option>
+            <option value="0.00025">250 µs/div</option>
+            <option value="0.0005">500 µs/div</option>
             <option value="0.001">1 ms/div</option>
             <option value="0.002">2 ms/div</option>
             <option value="0.005">5 ms/div</option>
@@ -142,6 +181,10 @@
         <span id="scopeRipple" class="dc-scope-stat" style="color:#c084fc">Vpp: —</span>
         <span id="scopeFreq" class="dc-scope-stat" style="color:#a5b4fc">Freq: —</span>
         <span id="scopeIpeak" class="dc-scope-stat" style="color:#f6b944">CH2 I(t): —</span>
+        <span id="scopeIrms" class="dc-scope-stat" style="color:#fcd34d">Irms: —</span>
+        <span id="scopeImpedance" class="dc-scope-stat" style="color:#f472b6">|Z|: —</span>
+        <span id="scopePhase" class="dc-scope-stat" style="color:#fb923c">φ: —</span>
+        <span id="scopePF" class="dc-scope-stat" style="color:#4ade80">pf: —</span>
         <span id="scopeEnergy" class="dc-scope-stat" style="color:#34d399">Energy: 0 J</span>
       </div>
     </div>
@@ -153,5 +196,5 @@
     <div class="dc-table-scroll"><table><caption>Accepted circuit measurements</caption><thead><tr><th scope="col">Component</th><th scope="col">Voltage</th><th scope="col">Current</th><th scope="col">Power</th></tr></thead><tbody id="measurementRows"></tbody></table></div>
   </details>
 </main>
-<script src="../js/dc-circuit-model.js?v=circuits-12"></script><script src="../js/dc-circuit-topology.js?v=circuits-12"></script><script src="../js/dc-circuit-solver.js?v=circuits-12"></script><script src="../js/dc-circuit-editor.js?v=circuits-12"></script><script src="../js/dc-circuit-presets.js?v=circuits-12"></script><script src="../js/dc-circuit-simulation.js?v=circuits-12"></script><script src="../js/dc-circuit-renderer.js?v=circuits-16"></script><script src="../js/schematic-io.js?v=3"></script><script src="../js/dc-circuit.js?v=circuits-18"></script><script src="../js/shared-bg.js"></script>
+<script src="../js/sim-core.js?v=3"></script><script src="../js/dc-circuit-model.js?v=circuits-14"></script><script src="../js/dc-circuit-topology.js?v=circuits-14"></script><script src="../js/dc-circuit-solver.js?v=circuits-16"></script><script src="../js/dc-circuit-editor.js?v=circuits-14"></script><script src="../js/dc-circuit-presets.js?v=circuits-14"></script><script src="../js/dc-circuit-simulation.js?v=circuits-15"></script><script src="../js/dc-circuit-renderer.js?v=circuits-18"></script><script src="../js/schematic-io.js?v=3"></script><script src="../js/dc-circuit.js?v=circuits-21"></script><script src="../js/shared-bg.js"></script>
 </body></html>

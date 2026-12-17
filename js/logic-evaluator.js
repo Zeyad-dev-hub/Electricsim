@@ -1765,6 +1765,24 @@
                 }
                 break;
             }
+            case 'MUX2':
+            case 'MUX4':
+            case 'MUX8': {
+                const nData = type === 'MUX2' ? 2 : type === 'MUX4' ? 4 : 8;
+                const nSel = type === 'MUX2' ? 1 : type === 'MUX4' ? 2 : 3;
+                let selIdx = 0;
+                let selErr = false, selUnk = false;
+                for (let si = 0; si < nSel; si++) {
+                    const sv = inVals[nData + si] || LogicValue.UNKNOWN;
+                    if (sv.isErrorValue()) { selErr = true; break; }
+                    if (!sv.isFullyDefined()) { selUnk = true; break; }
+                    selIdx = (selIdx << 1) | (sv.toInt() & 1);
+                }
+                if (selErr) outMap.out = LogicValue.ERROR;
+                else if (selUnk) outMap.out = LogicValue.UNKNOWN;
+                else outMap.out = inVals[selIdx] || LogicValue.UNKNOWN;
+                break;
+            }
             default: {
                 // Legacy BLOCK_SPECS evaluated inside extended mode
                 const inLives = inVals.map(v => (v.isFullyDefined() ? (v.toInt() & 1) : 0));
@@ -2021,20 +2039,22 @@
             } else {
                 const maxIter = Math.min(simLimit, Math.max(32, (doc.gates || []).length * 4 + 16));
                 let converged = false;
+                let lastChangedGates = new Set();
                 for (let iter = 0; iter < maxIter; iter++) {
-                    let anyChanged = false;
+                    const iterChanged = new Set();
                     for (const g of (doc.gates || [])) {
-                        if (evalGateToDriven(g, netRes.pinValues, false)) anyChanged = true;
+                        if (evalGateToDriven(g, netRes.pinValues, false)) iterChanged.add(g.id);
                     }
                     netRes = resolver.resolveNets(drivenValues);
-                    if (!anyChanged) {
+                    if (iterChanged.size === 0) {
                         converged = true;
                         break;
                     }
+                    lastChangedGates = iterChanged;
                 }
                 if (!converged) {
                     isOscillating = true;
-                    for (const g of (doc.gates || [])) oscPoints.add(`root:${g.id}:out`);
+                    for (const gid of lastChangedGates) oscPoints.add(`root:${gid}:out`);
                 }
             }
         };
@@ -2085,6 +2105,40 @@
             }
         }
 
+        // Scope oscillation taint strictly to oscillating gates and their downstream dependents
+        const loopNodeIds = new Set();
+        if (isOscillating) {
+            const oscSeeds = [];
+            for (const pt of oscPoints) {
+                const parts = String(pt).split(':');
+                const nid = parts.length >= 2 ? parts[1] : parts[0];
+                if (nid && !loopNodeIds.has(nid)) {
+                    loopNodeIds.add(nid);
+                    oscSeeds.push(nid);
+                }
+            }
+            if (oscSeeds.length === 0) {
+                for (const id of allIds) loopNodeIds.add(id);
+            } else {
+                const downAdj = new Map();
+                for (const w of (doc.wires || [])) {
+                    const fn = w.from?.nodeId, tn = w.to?.nodeId;
+                    if (!fn || !tn) continue;
+                    if (!downAdj.has(fn)) downAdj.set(fn, []);
+                    downAdj.get(fn).push(tn);
+                }
+                for (let qi = 0; qi < oscSeeds.length; qi++) {
+                    const nexts = downAdj.get(oscSeeds[qi]) || [];
+                    for (const tn of nexts) {
+                        if (!loopNodeIds.has(tn)) {
+                            loopNodeIds.add(tn);
+                            oscSeeds.push(tn);
+                        }
+                    }
+                }
+            }
+        }
+
         // Build return nodes & wires maps matching evaluateCircuit contract
         const nodes = new Map();
         const wires = new Map();
@@ -2123,15 +2177,16 @@
                 pinMasks[o.pin] = lv.isFullyDefined() && lv.toInt() ? FULL_MASK : 0;
             }
             const mainLv = pinLogicValues.out || netRes.pinValues.get(L.pinKey(g.id, 'io')) || LogicValue.UNKNOWN;
-            const isValid = !isOscillating && !mainLv.isUnknown() && !mainLv.isErrorValue();
+            const nodeInLoop = loopNodeIds.has(g.id);
+            const isValid = !nodeInLoop && !mainLv.isUnknown() && !mainLv.isErrorValue();
             nodes.set(g.id, {
                 id: g.id,
                 kind: 'gate',
                 valid: isValid,
-                floating: mainLv.isUnknown(),
-                loop: isOscillating,
+                floating: !nodeInLoop && mainLv.isUnknown(),
+                loop: nodeInLoop,
                 mask: pinMasks.out ?? 0,
-                live: mainLv.isFullyDefined() ? mainLv.toInt() : null,
+                live: isValid && mainLv.isFullyDefined() ? mainLv.toInt() : null,
                 logicValue: mainLv,
                 pinMasks,
                 pinLives,
@@ -2144,14 +2199,15 @@
             const pk = L.pinKey(out.id, 'in0');
             const lv = netRes.pinValues.get(pk) || LogicValue.createUnknown(out.width || 1);
             const hasIncoming = (doc.wires || []).some(w => w.to?.nodeId === out.id && w.to?.pin === 'in0');
-            const isValid = hasIncoming && !isOscillating && lv.isFullyDefined();
+            const outInLoop = loopNodeIds.has(out.id);
+            const isValid = hasIncoming && !outInLoop && lv.isFullyDefined();
             const live = isValid ? lv.toInt() : null;
             nodes.set(out.id, {
                 id: out.id,
                 kind: 'output',
                 valid: isValid,
-                floating: !hasIncoming || lv.isUnknown(),
-                loop: isOscillating,
+                floating: !outInLoop && (!hasIncoming || lv.isUnknown()),
+                loop: outInLoop,
                 mask: live ? FULL_MASK : 0,
                 live,
                 logicValue: lv,
@@ -2161,12 +2217,13 @@
         for (const w of (doc.wires || [])) {
             const fk = L.pinKey(w.from?.nodeId, w.from?.pin);
             const lv = netRes.pinValues.get(fk) || LogicValue.UNKNOWN;
-            const isValid = !isOscillating && lv.isFullyDefined();
+            const wireInLoop = loopNodeIds.has(w.from?.nodeId);
+            const isValid = !wireInLoop && lv.isFullyDefined();
             wires.set(w.id, {
                 id: w.id,
                 valid: isValid,
-                loop: isOscillating,
-                floating: !isOscillating && lv.isUnknown(),
+                loop: wireInLoop,
+                floating: !wireInLoop && lv.isUnknown(),
                 live: isValid ? lv.toInt() : null,
                 logicValue: lv,
                 mask: isValid && lv.toInt() ? FULL_MASK : 0
@@ -2186,7 +2243,7 @@
             hasSequential,
             isOscillating,
             oscPoints,
-            loopNodeIds: isOscillating ? new Set(allIds) : new Set(),
+            loopNodeIds,
             order: allIds,
             row16: activeRow16(doc),
             nodes,
@@ -2344,6 +2401,8 @@
                 const negMask = obj.negatedMask || 0;
                 const inMasks = [];
                 const inLives = [];
+                const pinMaskAt = new Array(fanIn).fill(null);
+                const pinLiveAt = new Array(fanIn).fill(null);
                 let floating = false;
                 let loopTainted = false;
                 let maxParentDepth = 0;
@@ -2354,8 +2413,11 @@
                     if (!w) {
                         if (inpSpec && inpSpec.optional) {
                             const dv = inpSpec.defaultVal ? 1 : 0;
-                            inMasks.push(dv ? FULL_MASK : 0);
+                            const dm = dv ? FULL_MASK : 0;
+                            inMasks.push(dm);
                             inLives.push(dv);
+                            pinMaskAt[idx] = dm;
+                            pinLiveAt[idx] = dv;
                             continue;
                         }
                         floating = true;
@@ -2375,6 +2437,8 @@
                         }
                         inMasks.push(m);
                         inLives.push(v);
+                        pinMaskAt[idx] = m;
+                        pinLiveAt[idx] = v;
                         if (src.depth > maxParentDepth) maxParentDepth = src.depth;
                     }
                 }
@@ -2390,6 +2454,28 @@
                         live: null,
                         depth: maxParentDepth + 1
                     };
+                }
+
+                // Selected-channel pass-through for MUX2/MUX4/MUX8 when unselected data pins float (Z)
+                if ((floating || inMasks.length < fanIn) && (obj.type === 'MUX2' || obj.type === 'MUX4' || obj.type === 'MUX8')) {
+                    const nData = obj.type === 'MUX2' ? 2 : obj.type === 'MUX4' ? 4 : 8;
+                    const nSel = obj.type === 'MUX2' ? 1 : obj.type === 'MUX4' ? 2 : 3;
+                    let allSelValid = true;
+                    let selIdx = 0;
+                    for (let si = 0; si < nSel; si++) {
+                        if (pinLiveAt[nData + si] === null) { allSelValid = false; break; }
+                        selIdx = (selIdx << 1) | (pinLiveAt[nData + si] ? 1 : 0);
+                    }
+                    if (allSelValid && pinLiveAt[selIdx] !== null) {
+                        const bit = pinLiveAt[selIdx] ? 1 : 0;
+                        const mask = pinMaskAt[selIdx] ?? (bit ? FULL_MASK : 0);
+                        if (updateStateful) obj._lastLive = bit;
+                        return {
+                            id, kind, valid: true, floating: false, loop: false,
+                            mask, live: bit, pinMasks: { out: mask }, pinLives: { out: bit },
+                            depth: maxParentDepth + 1
+                        };
+                    }
                 }
 
                 // Dominant-input check for basic gates when another input floats (Z)

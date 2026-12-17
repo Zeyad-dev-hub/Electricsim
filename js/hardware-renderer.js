@@ -1854,7 +1854,7 @@
         ctx.textAlign = 'center';
         ctx.fillStyle = '#38bdf8';
         ctx.font = '800 14.5px "JetBrains Mono", monospace';
-        ctx.fillText('0–12.0V · 5.0A MAX', hw - 158, top + 58);
+        ctx.fillText('0–24.0V · 5.0A MAX', hw - 158, top + 58);
 
         // Subtle horizontal hairline separator under header
         ctx.beginPath();
@@ -2097,16 +2097,16 @@
             ctx.fillText(maxUnit, kx, ky + rad + 32);
         };
 
-        drawProKnob(196, top + 161, 41, vSet / 12, 'VOLTAGE', 'COARSE · FINE', '#34d399', ['0V', '6V', '12V']);
+        drawProKnob(196, top + 161, 41, Math.min(1, Math.max(0, vSet / 24)), 'VOLTAGE', 'COARSE · FINE', '#34d399', ['0V', '12V', '24V']);
         drawProKnob(318, top + 161, 31, 0.80, 'CURRENT', 'LIMIT 5A', '#fbbf24', ['0A', '2.5A', '5A']);
 
-        // Interactive Silicone Preset Memory Keys: M1 (3.3V), M2 (5.0V), M3 (9.0V), M4 (12V)
+        // Interactive Silicone Preset Memory Keys: M1 (5.0V), M2 (12V), M3 (15V), M4 (24V)
         // Centered along y = top + 257 (-33) inside the right control bay!
         const memPresets = [
-            { tag: 'M1', v: 3.3,  x: 151 },
-            { tag: 'M2', v: 5.0,  x: 217 },
-            { tag: 'M3', v: 9.0,  x: 283 },
-            { tag: 'M4', v: 12.0, x: 349 }
+            { tag: 'M1', v: 5.0,  x: 151 },
+            { tag: 'M2', v: 12.0, x: 217 },
+            { tag: 'M3', v: 15.0, x: 283 },
+            { tag: 'M4', v: 24.0, x: 349 }
         ];
         for (const mp of memPresets) {
             const isAct = enabled && Math.abs(vSet - mp.v) < 0.08;
@@ -2258,12 +2258,191 @@
 
         drawProBindingPost(-180, termY + 72, '#94a3b8', '#151c28', '−', 'NEG 0V', 'RETURN');
         drawProBindingPost(0,    termY + 72, '#22c55e', '#14532d', '⏚', 'GND',    'CHASSIS');
-        drawProBindingPost(180,  termY + 72, '#fca5a5', '#b91c1c', '+', 'POS +V', '0–12V');
+        drawProBindingPost(180,  termY + 72, '#fca5a5', '#b91c1c', '+', 'POS +V', '0–24V');
 
         if (shorted) {
             drawPillBadge(ctx, 0, top - 28, '⚡ PSU SHORT CIRCUIT · OVERCURRENT TRIP!', 'error');
         }
         if (isSelected) drawSelectionFrame(ctx, -hw - 12, top - 12, w + 24, h + 82);
+        return true;
+    }
+
+    // =========================================================================
+    // 10B-2. BENCH AC FUNCTION GENERATOR (kind: 'func_gen', pins -72/+72, +108)
+    // =========================================================================
+    function drawFunctionGenerator(ctx, comp, evalData, isSelected) {
+        const st = evalData?.funcGenStates?.get(comp.id);
+        const enabled = comp.enabled !== false;
+        const waveform = (comp.waveform || 'sine').toLowerCase();
+        const vpp = Number(comp.vpp ?? 10);
+        const freq = Number(comp.frequency ?? 50);
+        const vInst = st?.vInst ?? 0;
+        const w = 310, h = 186, hw = w / 2, top = -104;
+
+        drawMetallicLead(ctx, [{ x: -72, y: 74 }, { x: -72, y: 108 }], 4.8);
+        drawMetallicLead(ctx, [{ x: 72, y: 74 }, { x: 72, y: 108 }], 4.8);
+
+        withPhysicalShadow(ctx, () => {
+            rRect(ctx, -hw, top, w, h, 14);
+            ctx.fillStyle = '#090e18';
+            ctx.fill();
+        }, 18, 8, 4, 2);
+
+        rRect(ctx, -hw, top, w, h, 14);
+        const cg = ctx.createLinearGradient(0, top, 0, top + h);
+        cg.addColorStop(0, '#1e293b');
+        cg.addColorStop(1, '#0f172a');
+        ctx.fillStyle = cg;
+        ctx.fill();
+        ctx.strokeStyle = isSelected ? '#38bdf8' : '#334155';
+        ctx.lineWidth = isSelected ? 2.6 : 1.8;
+        ctx.stroke();
+
+        // Top instrument header
+        ctx.textAlign = 'left';
+        ctx.textBaseline = 'middle';
+        ctx.fillStyle = '#e2e8f0';
+        ctx.font = '800 11px "Inter", sans-serif';
+        ctx.fillText('DDS FUNCTION GENERATOR', -hw + 16, top + 18);
+        ctx.textAlign = 'right';
+        ctx.fillStyle = enabled ? '#34d399' : '#64748b';
+        ctx.font = '800 10px "JetBrains Mono", monospace';
+        ctx.fillText(enabled ? 'OUT ON · 50Ω' : 'STANDBY', hw - 16, top + 18);
+
+        // Smoked OLED screen showing live waveform & specs
+        const sx = -hw + 14, sy = top + 32, sw = w - 28, sh = 82;
+        rRect(ctx, sx, sy, sw, sh, 8);
+        ctx.fillStyle = '#050912';
+        ctx.fill();
+        ctx.strokeStyle = '#1e3a5f';
+        ctx.lineWidth = 1.4;
+        ctx.stroke();
+
+        // Mini waveform preview on left of screen
+        const wx = sx + 12, wy = sy + sh / 2, ww = 92, wh = 24;
+        ctx.strokeStyle = enabled ? '#38bdf8' : '#334155';
+        ctx.lineWidth = 2.2;
+        ctx.beginPath();
+        for (let i = 0; i <= 40; i++) {
+            const u = i / 40;
+            const px = wx + u * ww;
+            let val = 0;
+            if (waveform === 'square') val = Math.sin(u * Math.PI * 4) >= 0 ? 1 : -1;
+            else if (waveform === 'triangle') {
+                const ph = (u * 2) % 1;
+                val = ph < 0.25 ? 4 * ph : (ph < 0.75 ? 2 - 4 * ph : 4 * ph - 4);
+            } else val = Math.sin(u * Math.PI * 4);
+            const py = wy - val * wh;
+            if (i === 0) ctx.moveTo(px, py); else ctx.lineTo(px, py);
+        }
+        ctx.stroke();
+
+        // Frequency & Amplitude digital readout on right
+        const freqText = freq >= 1000 ? `${(freq / 1000).toFixed(freq >= 10000 ? 1 : 2)} kHz` : `${freq.toFixed(freq < 10 ? 1 : 0)} Hz`;
+        ctx.textAlign = 'right';
+        ctx.fillStyle = enabled ? '#38bdf8' : '#475569';
+        ctx.font = '800 20px "JetBrains Mono", monospace';
+        ctx.fillText(freqText, sx + sw - 12, sy + 24);
+        ctx.fillStyle = enabled ? '#fbbf24' : '#475569';
+        ctx.font = '700 13px "JetBrains Mono", monospace';
+        ctx.fillText(`${vpp.toFixed(1)} Vpp · ${waveform.toUpperCase()}`, sx + sw - 12, sy + 48);
+        ctx.fillStyle = '#94a3b8';
+        ctx.font = '600 10.5px "JetBrains Mono", monospace';
+        ctx.fillText(`v(t) = ${vInst >= 0 ? '+' : ''}${vInst.toFixed(2)} V`, sx + sw - 12, sy + 67);
+
+        // BNC Output & COM binding posts
+        for (const [bx, col, ring, sym, lbl] of [[-72, '#111827', '#94a3b8', '−', 'COM'], [72, '#b91c1c', '#fca5a5', '~', 'OUT']]) {
+            ctx.beginPath();
+            ctx.arc(bx, top + 148, 16, 0, Math.PI * 2);
+            ctx.fillStyle = col;
+            ctx.fill();
+            ctx.strokeStyle = ring;
+            ctx.lineWidth = 3;
+            ctx.stroke();
+            ctx.textAlign = 'center';
+            ctx.fillStyle = '#f8fafc';
+            ctx.font = '900 14px "JetBrains Mono", monospace';
+            ctx.fillText(sym, bx, top + 148);
+            ctx.fillStyle = '#94a3b8';
+            ctx.font = '700 9.5px "JetBrains Mono", monospace';
+            ctx.fillText(lbl, bx, top + 173);
+        }
+        if (isSelected) drawSelectionFrame(ctx, -hw - 10, top - 10, w + 20, h + 38);
+        return true;
+    }
+
+    // =========================================================================
+    // 10B-3. BENCH DC CONSTANT CURRENT SOURCE (kind: 'curr_src', pins -72/+72, +108)
+    // =========================================================================
+    function drawCurrentSource(ctx, comp, evalData, isSelected) {
+        const st = evalData?.currSrcStates?.get(comp.id);
+        const enabled = comp.enabled !== false;
+        const targetMa = Number(comp.currentMa ?? 10);
+        const vTerm = st?.vTerm ?? 0;
+        const w = 276, h = 172, hw = w / 2, top = -94;
+
+        drawMetallicLead(ctx, [{ x: -72, y: 70 }, { x: -72, y: 108 }], 4.8);
+        drawMetallicLead(ctx, [{ x: 72, y: 70 }, { x: 72, y: 108 }], 4.8);
+
+        withPhysicalShadow(ctx, () => {
+            rRect(ctx, -hw, top, w, h, 14);
+            ctx.fillStyle = '#090e18';
+            ctx.fill();
+        }, 16, 6, 4, 2);
+
+        rRect(ctx, -hw, top, w, h, 14);
+        const cg = ctx.createLinearGradient(0, top, 0, top + h);
+        cg.addColorStop(0, '#1e293b');
+        cg.addColorStop(1, '#0f172a');
+        ctx.fillStyle = cg;
+        ctx.fill();
+        ctx.strokeStyle = isSelected ? '#34d399' : '#334155';
+        ctx.lineWidth = isSelected ? 2.6 : 1.8;
+        ctx.stroke();
+
+        ctx.textAlign = 'left';
+        ctx.textBaseline = 'middle';
+        ctx.fillStyle = '#e2e8f0';
+        ctx.font = '800 10.5px "Inter", sans-serif';
+        ctx.fillText('DC CURRENT SOURCE', -hw + 14, top + 18);
+        ctx.textAlign = 'right';
+        ctx.fillStyle = enabled ? '#34d399' : '#64748b';
+        ctx.font = '800 10px "JetBrains Mono", monospace';
+        ctx.fillText(enabled ? 'CC ACTIVE' : 'OFF', hw - 14, top + 18);
+
+        // Digital current readout
+        rRect(ctx, -hw + 14, top + 32, w - 28, 70, 8);
+        ctx.fillStyle = '#050912';
+        ctx.fill();
+        ctx.strokeStyle = '#1e3a5f';
+        ctx.lineWidth = 1.4;
+        ctx.stroke();
+
+        ctx.textAlign = 'center';
+        ctx.fillStyle = enabled ? '#34d399' : '#475569';
+        ctx.font = '800 26px "JetBrains Mono", monospace';
+        ctx.fillText(`${enabled ? targetMa.toFixed(1) : '0.0'} mA`, 0, top + 58);
+        ctx.fillStyle = '#94a3b8';
+        ctx.font = '700 11px "JetBrains Mono", monospace';
+        ctx.fillText(`V_load = ${vTerm.toFixed(2)} V · I→ (+OUT)`, 0, top + 86);
+
+        for (const [bx, col, ring, sym, lbl] of [[-72, '#111827', '#94a3b8', '−', 'RET'], [72, '#047857', '#6ee7b7', 'I→', '+OUT']]) {
+            ctx.beginPath();
+            ctx.arc(bx, top + 136, 16, 0, Math.PI * 2);
+            ctx.fillStyle = col;
+            ctx.fill();
+            ctx.strokeStyle = ring;
+            ctx.lineWidth = 3;
+            ctx.stroke();
+            ctx.textAlign = 'center';
+            ctx.fillStyle = '#f8fafc';
+            ctx.font = '900 12px "JetBrains Mono", monospace';
+            ctx.fillText(sym, bx, top + 136);
+            ctx.fillStyle = '#94a3b8';
+            ctx.font = '700 9.5px "JetBrains Mono", monospace';
+            ctx.fillText(lbl, bx, top + 160);
+        }
+        if (isSelected) drawSelectionFrame(ctx, -hw - 10, top - 10, w + 20, h + 38);
         return true;
     }
 
@@ -2449,7 +2628,7 @@
 
         // Authentic Graduated Analog Bar-Graph Ruler along bottom of LCD
         const barX = lcdX + 15, barY = lcdY + lcdH - 22, barW = lcdW - 30;
-        const mag = Math.min(1, Math.abs(Number(st.numeric) || 0) / (mode === 'V' ? 12 : mode === 'mA' ? 100 : 10000));
+        const mag = Math.min(1, Math.abs(Number(st.numeric) || 0) / ((mode === 'V' || mode === 'V_ac') ? 24 : (mode === 'mA' || mode === 'mA_ac') ? 100 : 10000));
         const segCount = 26;
         const activeSegs = Math.round(mag * segCount);
         for (let i = 0; i < segCount; i++) {
@@ -2515,11 +2694,11 @@
         }
 
         const modePositions = [
-            { id: 'off',  ang: -Math.PI * 0.68, lbl: 'OFF',  col: '#94a3b8' },
-            { id: 'V',    ang: -Math.PI * 0.34, lbl: 'V⎓',   col: '#facc15' },
-            { id: 'mA',   ang: 0,               lbl: 'mA⎓',  col: '#38bdf8' },
-            { id: 'ohm',  ang:  Math.PI * 0.34, lbl: 'Ω',    col: '#34d399' },
-            { id: 'cont', ang:  Math.PI * 0.68, lbl: '•)))', col: '#94a3b8' }
+            { id: 'V',     ang: -Math.PI * 0.68, lbl: 'V⎓',  col: '#facc15' },
+            { id: 'V_ac',  ang: -Math.PI * 0.34, lbl: 'V~',  col: '#fb923c' },
+            { id: 'mA',    ang: 0,               lbl: 'mA⎓', col: '#38bdf8' },
+            { id: 'mA_ac', ang:  Math.PI * 0.34, lbl: 'mA~', col: '#c084fc' },
+            { id: 'ohm',   ang:  Math.PI * 0.68, lbl: 'Ω',   col: '#34d399' }
         ];
 
         for (const mp of modePositions) {
@@ -2547,7 +2726,7 @@
         ctx.fill();
 
         // Sculpted Tapered Ergonomic Selector Knob
-        const dialAngle = mode === 'V' ? -Math.PI * 0.34 : mode === 'mA' ? 0 : Math.PI * 0.34;
+        const dialAngle = mode === 'V' ? -Math.PI * 0.68 : mode === 'V_ac' ? -Math.PI * 0.34 : mode === 'mA' ? 0 : mode === 'mA_ac' ? Math.PI * 0.34 : Math.PI * 0.68;
         ctx.save();
         ctx.translate(0, dialY);
 
@@ -4941,6 +5120,8 @@
         battery:         'BT1',
         battery9v:       'BT9',
         psu:             'PSU',
+        func_gen:        'FG1',
+        curr_src:        'IS1',
         resistor:        'R1',
         potentiometer:   'RV1',
         pushbutton:      'SW1',
@@ -5125,6 +5306,28 @@
             line([[-19, 19], [19, -19]], W_MED, 1.4);
             line([[13, -19], [19, -19], [19, -13]], W_MED, 1.4);
             pad(-52, 0); pad(52, 0);
+        } else if (kind === 'func_gen') {
+            line([[-38, 0], [-16, 0]], W_MED, 1.5);
+            line([[16, 0], [38, 0]], W_MED, 1.5);
+            ctx.beginPath(); ctx.arc(0, 0, 16, 0, Math.PI * 2);
+            ctx.fillStyle = W_WASH; ctx.fill();
+            ctx.strokeStyle = W_PRIMARY; ctx.lineWidth = 1.9; ctx.stroke();
+            ctx.beginPath();
+            for (let i = -10; i <= 10; i++) {
+                const px = i, py = -Math.sin((i / 10) * Math.PI) * 7;
+                if (i === -10) ctx.moveTo(px, py); else ctx.lineTo(px, py);
+            }
+            ctx.stroke();
+            pad(-38, 0); pad(38, 0);
+        } else if (kind === 'curr_src') {
+            line([[-38, 0], [-16, 0]], W_MED, 1.5);
+            line([[16, 0], [38, 0]], W_MED, 1.5);
+            ctx.beginPath(); ctx.arc(0, 0, 16, 0, Math.PI * 2);
+            ctx.fillStyle = W_WASH; ctx.fill();
+            ctx.strokeStyle = W_PRIMARY; ctx.lineWidth = 1.9; ctx.stroke();
+            line([[-9, 0], [9, 0]], W_PRIMARY, 1.8);
+            line([[3, -5], [9, 0], [3, 5]], W_PRIMARY, 1.8);
+            pad(-38, 0); pad(38, 0);
         } else if (kind === 'resistor') {
             line([[-38, 0], [-23, 0]], W_MED, 1.5);
             line([[23, 0],  [38, 0]],  W_MED, 1.5);
@@ -5524,6 +5727,8 @@
         drawAAHolder,
         drawBattery9V,
         drawBenchPSU,
+        drawFunctionGenerator,
+        drawCurrentSource,
         drawMultimeter,
         drawMotor,
         drawNpn,

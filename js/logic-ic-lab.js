@@ -1145,7 +1145,7 @@
             };
         }
         if (kind === 'psu') {
-            const voltage = Math.max(0, Math.min(12, Number(extra.voltage !== undefined ? extra.voltage : 5.0)));
+            const voltage = Math.max(0, Math.min(24, Number(extra.voltage !== undefined ? extra.voltage : 5.0)));
             return {
                 id: extra.id || uid('psu'),
                 kind: 'psu',
@@ -1154,6 +1154,31 @@
                 voltage: Math.round(voltage * 10) / 10,
                 enabled: extra.enabled !== false,
                 label: extra.label || 'Bench PSU'
+            };
+        }
+        if (kind === 'func_gen') {
+            return {
+                id: extra.id || uid('fg'),
+                kind: 'func_gen',
+                position: pos,
+                rotation,
+                waveform: extra.waveform || 'sine',
+                vpp: Math.max(0.2, Math.min(24, Number(extra.vpp !== undefined ? extra.vpp : 10))),
+                frequency: Math.max(0.5, Math.min(20000, Number(extra.frequency !== undefined ? extra.frequency : 50))),
+                offset: Number(extra.offset || 0),
+                enabled: extra.enabled !== false,
+                label: extra.label || 'Func Gen'
+            };
+        }
+        if (kind === 'curr_src') {
+            return {
+                id: extra.id || uid('isrc'),
+                kind: 'curr_src',
+                position: pos,
+                rotation,
+                currentMa: Math.max(0.5, Math.min(500, Number(extra.currentMa !== undefined ? extra.currentMa : 10))),
+                enabled: extra.enabled !== false,
+                label: extra.label || 'Current Src'
             };
         }
         if (kind === 'breadboard' || kind === 'breadboard_mini') {
@@ -1624,6 +1649,18 @@
                 buildPin(comp, 'pos', 180, 324, 0, 1, 'vcc', `Bench PSU + (+${v}V ${comp.enabled === false ? 'OFF' : 'ON'})`)
             ];
         }
+        if (comp.kind === 'func_gen') {
+            return [
+                buildPin(comp, 'neg', -72, 108, 0, 1, 'gnd', 'Function Generator COM (− Return)'),
+                buildPin(comp, 'pos', 72, 108, 0, 1, 'vcc', `Function Generator OUT (~ ${comp.vpp ?? 10} Vpp @ ${comp.frequency ?? 50} Hz)`)
+            ];
+        }
+        if (comp.kind === 'curr_src') {
+            return [
+                buildPin(comp, 'neg', -72, 108, 0, 1, 'gnd', 'DC Current Source Return (−)'),
+                buildPin(comp, 'pos', 72, 108, 0, 1, 'vcc', `DC Current Source +OUT (${comp.currentMa ?? 10} mA)`)
+            ];
+        }
         if (comp.kind === 'breadboard') {
             const solverMod = getSolverMod();
             return solverMod ? solverMod.getBreadboardHoles(comp) : [];
@@ -2008,6 +2045,12 @@
         } else if (comp.kind === 'psu') {
             w = 900;
             h = 668;
+        } else if (comp.kind === 'func_gen') {
+            w = 310;
+            h = 216;
+        } else if (comp.kind === 'curr_src') {
+            w = 276;
+            h = 204;
         } else if (comp.kind === 'resistor' || comp.kind === 'diode' || comp.kind === 'zener' || comp.kind === 'schottky' || comp.kind === 'fuse' || comp.kind === 'inductor') {
             w = 148;
             h = 44;
@@ -2114,8 +2157,8 @@
             const c = doc?.components?.find(x => x.id === cid);
             if (!c) return null;
             if (c.kind === 'gnd') return 'black';
-            if ((c.kind === 'battery' || c.kind === 'battery9v' || c.kind === 'psu') && pin === 'pos') return 'red';
-            if ((c.kind === 'battery' || c.kind === 'battery9v' || c.kind === 'psu') && pin === 'neg') return 'black';
+            if ((c.kind === 'battery' || c.kind === 'battery9v' || c.kind === 'psu' || c.kind === 'func_gen' || c.kind === 'curr_src') && pin === 'pos') return 'red';
+            if ((c.kind === 'battery' || c.kind === 'battery9v' || c.kind === 'psu' || c.kind === 'func_gen' || c.kind === 'curr_src') && pin === 'neg') return 'black';
             if (c.kind === 'ic') {
                 const sp = IC_CATALOG[c.model];
                 if (sp && String(sp.vccPin) === pin) return 'red';
@@ -2719,16 +2762,18 @@
                     const key = `${comp.id}:${sn}`;
                     const vSeg = res.pinVoltages ? res.pinVoltages.get(key) : null;
                     const drop = (vSeg !== null && vSeg !== undefined && vCom !== null) ? (vSeg - vCom) : 0;
+                    const iMa = drop > 2.0 ? ((drop - 2.0) / 25) * 1000 : 0;
                     const segNet = res.pinToNet.get(key);
-                    const directHigh = segNet !== undefined && highSrcNets.has(segNet) && drop > 3.6;
-                    const lit = drop >= 1.75 && !directHigh;
+                    const directHigh = (segNet !== undefined && highSrcNets.has(segNet) && drop > 3.6) || iMa > 55;
+                    const lit = (drop >= 2.01 && iMa >= 0.4) && !directHigh;
                     if (lit) litCount++;
                     if (directHigh) anyOverloaded = true;
                     segs[sn] = {
                         lit,
                         overloaded: directHigh,
                         voltageDrop: drop,
-                        brightness: lit ? Math.max(0.45, Math.min(1, (drop - 1.5) / 2.2)) : 0
+                        currentMa: iMa,
+                        brightness: lit ? Math.max(0.35, Math.min(1, iMa / 15)) : 0
                     };
                 }
                 if (anyOverloaded && Array.isArray(res.faults)) {
@@ -4370,8 +4415,8 @@
 
                 // Left half: NE555 astable oscillator at x = -270 (Cols 7,8,9,10 = -324,-288,-252,-216)
                 const u555 = createICComponent('ic555', -270, 0, { id: 'u555', label: 'NE555' });
-                // rA: top at -396,-216 (Col 5 a5), bot at -396,-72 (Col 5 e5) -> wire to +4.5V & DISCH
-                const rA = createICComponent('resistor', -396, -144, { id: 'rA', ohms: 2200, rotation: 90, label: '2.2k' });
+                // rA: horizontal across Col 4 (b4 = -432,-180) to Col 8 (b8 = -288,-180 = Pin 7 DISCH wire-free!)
+                const rA = createICComponent('resistor', -360, -180, { id: 'rA', ohms: 2200, rotation: 0, label: '2.2k' });
                 // rB: left at -288,-144 (Col 8 c8 = DISCH!), right at -144,-144 (Col 12 c12)
                 const rB = createICComponent('resistor', -216, -144, { id: 'rB', ohms: 4700, rotation: 0, label: '4.7k' });
                 // cT: pos at -144,+180 (Col 12 i12), neg at -108,+180 (Col 13 i13)
@@ -4399,9 +4444,8 @@
                 connectICWire(doc, 'bb1:bn5', 'bb1:j7', [{ x: -360, y: 252 }, { x: -324, y: 252 }], { color: 'black' });
                 connectICWire(doc, 'bb1:tp8', 'bb1:j10', [{ x: -216, y: -270 }, { x: -180, y: -270 }, { x: -180, y: 234 }, { x: -216, y: 234 }], { color: 'red' });
 
-                // NE555 timing RC: +V -> rA (Col 5) -> DISCH (Pin 7 = Col 8 top) -> rB (Col 8..Col 12) -> THRES (Col 9 top) & TRIG (Col 8 bot) -> cT (Col 12..13) -> GND
-                connectICWire(doc, 'bb1:tp4', 'bb1:a5', [], { color: 'red' });
-                connectICWire(doc, 'bb1:d5', 'bb1:d8', [{ x: -396, y: -108 }, { x: -288, y: -108 }], { color: 'orange' });
+                // NE555 timing RC: +V -> rA (Col 4..Col 8 = Pin 7 DISCH) -> rB (Col 8..Col 12) -> THRES (Col 9 top) & TRIG (Col 8 bot) -> cT (Col 12..13) -> GND
+                connectICWire(doc, 'bb1:tp3', 'bb1:a4', [], { color: 'red' });
                 connectICWire(doc, 'bb1:b12', 'bb1:b9', [{ x: -144, y: -180 }, { x: -252, y: -180 }], { color: 'yellow' });
                 connectICWire(doc, 'bb1:a12', 'bb1:j12', [{ x: -144, y: -234 }, { x: -108, y: -234 }, { x: -108, y: 234 }, { x: -144, y: 234 }], { color: 'yellow' });
                 connectICWire(doc, 'bb1:g12', 'bb1:g8', [{ x: -144, y: 108 }, { x: -288, y: 108 }], { color: 'yellow' });
@@ -5237,6 +5281,10 @@
                     drawn = hw.drawAAHolder(ctx, comp, evalData, isSelected);
                 } else if (comp.kind === 'psu' && typeof hw.drawBenchPSU === 'function') {
                     drawn = hw.drawBenchPSU(ctx, comp, evalData, isSelected);
+                } else if (comp.kind === 'func_gen' && typeof hw.drawFunctionGenerator === 'function') {
+                    drawn = hw.drawFunctionGenerator(ctx, comp, evalData, isSelected);
+                } else if (comp.kind === 'curr_src' && typeof hw.drawCurrentSource === 'function') {
+                    drawn = hw.drawCurrentSource(ctx, comp, evalData, isSelected);
                 } else if (comp.kind === 'multimeter' && typeof hw.drawMultimeter === 'function') {
                     drawn = hw.drawMultimeter(ctx, comp, evalData, isSelected);
                 } else if (comp.kind === 'pushbutton') {
@@ -6282,23 +6330,77 @@
         let lastAnimTs = performance.now();
         let lastTransientHudTs = 0;
         const hasTransientParts = doc => Boolean(doc && Array.isArray(doc.components) && doc.components.some(
-            c => c.kind === 'capacitor' || c.kind === 'capacitor_elec' || c.kind === 'inductor' || c.kind === 'ic555' || c.kind === 'scope_mini'
+            c => c.kind === 'capacitor' || c.kind === 'capacitor_elec' || c.kind === 'inductor' || c.kind === 'ic555' || c.kind === 'scope_mini' || c.kind === 'func_gen'
                 || (c.kind === 'ic' && (c.model === '74121' || c.model === '74123') && (c.state?.pulseRemainingS || 0) > 0)
         ));
+        let stopwatchRunning = false;
+        let stopwatchElapsedS = 0;
+        const swReadout = $('icStopwatchReadout');
+        const swToggleBtn = $('icStopwatchToggleBtn');
+        const swResetBtn = $('icStopwatchResetBtn');
+        const renderStopwatch = () => {
+            if (swReadout) swReadout.textContent = `${stopwatchElapsedS.toFixed(1)} s`;
+            if (swToggleBtn) {
+                swToggleBtn.textContent = stopwatchRunning ? '⏸' : '▶';
+                swToggleBtn.setAttribute('aria-pressed', String(stopwatchRunning));
+            }
+        };
+        if (swToggleBtn) {
+            swToggleBtn.addEventListener('click', () => {
+                stopwatchRunning = !stopwatchRunning;
+                renderStopwatch();
+            });
+        }
+        if (swResetBtn) {
+            swResetBtn.addEventListener('click', () => {
+                stopwatchRunning = false;
+                stopwatchElapsedS = 0;
+                renderStopwatch();
+            });
+        }
         function animTick(ts) {
             const dt = Math.min(0.04, Math.max(0.001, (ts - lastAnimTs) / 1000));
             lastAnimTs = ts;
             let needsDraw = false;
             if (!icMain || !icMain.hidden) {
                 renderer.animTimeSec += dt;
-                if (hasTransientParts(currentDoc)) {
-                    // Use 5 odd substeps when an NE555 is on the bench (eliminates 2:1 Nyquist aliasing on fast RC & gives sharper timing);
-                    // otherwise 2 Backward-Euler substeps per frame for RC/RL/scope.
+                if (stopwatchRunning && !document.hidden) {
+                    stopwatchElapsedS += dt;
+                    if (swReadout) swReadout.textContent = `${stopwatchElapsedS.toFixed(1)} s`;
+                }
+                const isDraggingPart = Boolean(dragState && dragState.moved);
+                if (hasTransientParts(currentDoc) && !isDraggingPart && !document.hidden) {
+                    // Adaptive substepping: sharper threshold crossings for NE555/Schmitt RC circuits + AC function generator sampling
                     const has555 = currentDoc.components.some(c => c.kind === 'ic555');
-                    const nSteps = has555 ? 5 : 2;
-                    const subDt = dt / nSteps;
-                    for (let si = 0; si < nSteps; si++) {
-                        evalData = evaluateICBench(currentDoc, { dt: subDt, recordWave: si === nSteps - 1 });
+                    const maxFgFreq = currentDoc.components.reduce((m, c) => (c.kind === 'func_gen' && c.enabled !== false) ? Math.max(m, Number(c.frequency) || 50) : m, 0);
+                    let nSteps = maxFgFreq > 0 ? 16 : 2;
+                    if (has555) {
+                        let minCapF = Infinity, minResOhms = Infinity;
+                        for (const c of currentDoc.components) {
+                            if (c.kind === 'capacitor' || c.kind === 'capacitor_elec') {
+                                const cf = Number(c.farads) || (c.kind === 'capacitor_elec' ? 100e-6 : 100e-9);
+                                if (cf > 0 && cf < minCapF) minCapF = cf;
+                            } else if (c.kind === 'resistor') {
+                                const ro = Number(c.ohms) || 1000;
+                                if (ro >= 100 && ro < minResOhms) minResOhms = ro;
+                            }
+                        }
+                        if (window.SimCore && window.SimCore.NE555Core && Number.isFinite(minCapF) && Number.isFinite(minResOhms)) {
+                            nSteps = Math.max(nSteps, 8, window.SimCore.NE555Core.recommendedSubsteps(dt, minResOhms, minCapF, 24));
+                        } else {
+                            nSteps = Math.max(nSteps, 8);
+                        }
+                    }
+                    // For high-kHz AC function generators, step a representative cycle window so RMS meters & scope read smoothly without aliasing
+                    const effSpan = maxFgFreq > 200 ? Math.min(dt, 2 / maxFgFreq) : dt;
+                    const subDt = effSpan / nSteps;
+                    try {
+                        for (let si = 0; si < nSteps; si++) {
+                            const rec = maxFgFreq > 0 ? true : (si === nSteps - 1);
+                            evalData = evaluateICBench(currentDoc, { dt: subDt, recordWave: rec, waveDt: maxFgFreq > 0 ? subDt : dt });
+                        }
+                    } catch (err) {
+                        console.warn('Electronics bench transient step recovered:', err);
                     }
                     updateBuzzerAudio();
                     if (ts - lastTransientHudTs > 140) {
@@ -6307,7 +6409,7 @@
                         // Gently update live inspector text without rebuilding active sliders
                         if (selected && selected.kind === 'comp') {
                             const selComp = currentDoc.components.find(c => c.id === selected.id);
-                            if (selComp && (selComp.kind === 'capacitor' || selComp.kind === 'capacitor_elec' || selComp.kind === 'inductor' || selComp.kind === 'ic555' || selComp.kind === 'opamp' || selComp.kind === 'multimeter' || selComp.kind === 'scope_mini')) {
+                            if (selComp && (selComp.kind === 'capacitor' || selComp.kind === 'capacitor_elec' || selComp.kind === 'inductor' || selComp.kind === 'ic555' || selComp.kind === 'opamp' || selComp.kind === 'multimeter' || selComp.kind === 'scope_mini' || selComp.kind === 'func_gen')) {
                                 const liveMeta = $('icInspectorMeta');
                                 if (liveMeta && selComp.kind === 'ic555') {
                                     const st5 = evalData.ic555States?.get(selComp.id);
@@ -6323,10 +6425,13 @@
                                     if (stL) liveMeta.textContent = `Live Current: ${stL.currentMa.toFixed(2)} mA · Voltage: ${stL.voltage.toFixed(2)} V · Magnetic Energy: ${stL.energyMj.toFixed(3)} mJ.`;
                                 } else if (liveMeta && selComp.kind === 'multimeter') {
                                     const mst = evalData.meterStates?.get(selComp.id);
-                                    if (mst) liveMeta.textContent = `Live Reading: ${mst.display} · Click meter dial or button below to switch mode (V / mA / Ω).`;
+                                    if (mst) liveMeta.textContent = `Live Reading: ${mst.display} · Modes: V⎓ / V~ (RMS) / mA⎓ / mA~ (RMS) / Ω.`;
                                 } else if (liveMeta && selComp.kind === 'scope_mini') {
                                     const sst = evalData.scopeStates?.get(selComp.id);
                                     if (sst) liveMeta.textContent = `Live CH1: ${sst.voltage.toFixed(2)} V · Vpp: ${sst.vpp.toFixed(2)} V (${sst.vMin.toFixed(2)}V .. ${sst.vMax.toFixed(2)}V) · Scale: ${sst.vDiv.toFixed(1)} V/div.`;
+                                } else if (liveMeta && selComp.kind === 'func_gen') {
+                                    const fst = evalData.funcGenStates?.get(selComp.id);
+                                    if (fst) liveMeta.textContent = `${fst.waveform.toUpperCase()} · ${fst.vpp.toFixed(1)} Vpp (${fst.vRms.toFixed(2)} Vrms) @ ${fst.frequency >= 1000 ? (fst.frequency / 1000).toFixed(2) + ' kHz' : fst.frequency.toFixed(1) + ' Hz'} · v(t) = ${fst.vInst.toFixed(2)} V.`;
                                 }
                             }
                         }
@@ -6546,6 +6651,10 @@
                 setHint('Click on the bench to place an L293D Dual H-Bridge Motor Driver (DIP-16 straddling trough; drive & reverse DC motors!).');
             } else if (tool === 'scope_mini') {
                 setHint('Click on the bench to place a Mini Bench Oscilloscope (connect CH1 & GND to watch live scrolling waveforms!).');
+            } else if (tool === 'func_gen') {
+                setHint('Click on the bench to place a DDS AC Function Generator (Sine / Square / Triangle · 0.5 Hz–20 kHz · 0.5–24 Vpp).');
+            } else if (tool === 'curr_src') {
+                setHint('Click on the bench to place a Bench DC Constant Current Source (0.5–500 mA · ideal for Norton equivalent circuits).');
             } else if (tool === 'wire') {
                 setHint('Pick a jumper wire color above, then drag from any pin or breadboard hole to another to connect. Click Tidy Wires anytime!');
             } else {
@@ -7280,7 +7389,7 @@
                 const on = comp.enabled !== false;
                 const src = evalData.sourceStates?.get(comp.id);
                 $('icInspectorTitle').textContent = `Bench Power Supply (${on ? `${v.toFixed(1)}V ON` : 'STANDBY OFF'})`;
-                $('icInspectorMeta').textContent = `Regulated 0.0–12.0V laboratory supply · Output: ${(src?.currentMa || 0).toFixed(1)} mA (${((src?.currentMa || 0) * v).toFixed(0)} mW).`;
+                $('icInspectorMeta').textContent = `Regulated 0.0–24.0V laboratory supply · Output: ${(src?.currentMa || 0).toFixed(1)} mA (${((src?.currentMa || 0) * v).toFixed(0)} mW).`;
                 if (dynBox) {
                     const rowTop = document.createElement('div');
                     rowTop.className = 'ic-dyn-row';
@@ -7304,7 +7413,7 @@
                     const sl = document.createElement('input');
                     sl.type = 'range';
                     sl.min = '0';
-                    sl.max = '12';
+                    sl.max = '24';
                     sl.step = '0.05';
                     sl.value = String(v);
                     sl.className = 'ic-dyn-slider';
@@ -7321,7 +7430,7 @@
                         const liveSrc = evalData.sourceStates?.get(comp.id);
                         const isOn = comp.enabled !== false;
                         $('icInspectorTitle').textContent = `Bench Power Supply (${isOn ? `${nv.toFixed(2)}V ON` : 'STANDBY OFF'})`;
-                        $('icInspectorMeta').textContent = `Regulated 0.0–12.0V laboratory supply · Output: ${(liveSrc?.currentMa || 0).toFixed(1)} mA (${((liveSrc?.currentMa || 0) * nv).toFixed(0)} mW).`;
+                        $('icInspectorMeta').textContent = `Regulated 0.0–24.0V laboratory supply · Output: ${(liveSrc?.currentMa || 0).toFixed(1)} mA (${((liveSrc?.currentMa || 0) * nv).toFixed(0)} mW).`;
                         presetsRow.querySelectorAll('.ic-dyn-chip').forEach(btn => {
                             const pv = parseFloat(btn.dataset.pv);
                             btn.classList.toggle('is-active', Math.abs(nv - pv) < 0.08);
@@ -7341,12 +7450,12 @@
 
                     const presetsRow = document.createElement('div');
                     presetsRow.className = 'ic-chip-group';
-                    for (const pv of [3.3, 5.0, 6.0, 9.0, 12.0]) {
+                    for (const pv of [3.3, 5.0, 9.0, 12.0, 15.0, 20.0, 24.0]) {
                         const b = document.createElement('button');
                         b.type = 'button';
                         b.dataset.pv = String(pv);
                         b.className = 'ic-dyn-chip' + (Math.abs(v - pv) < 0.08 ? ' is-active' : '');
-                        b.textContent = `${pv.toFixed(1)}V`;
+                        b.textContent = `${pv.toFixed(pv % 1 ? 1 : 0)}V`;
                         b.addEventListener('click', () => {
                             const next = cloneICDoc(currentDoc);
                             const tc = next.components.find(x => x.id === comp.id);
@@ -7355,6 +7464,146 @@
                         presetsRow.appendChild(b);
                     }
                     dynBox.appendChild(presetsRow);
+                }
+            } else if (comp.kind === 'func_gen') {
+                const on = comp.enabled !== false;
+                const waveform = (comp.waveform || 'sine').toLowerCase();
+                const vpp = Number(comp.vpp ?? 10);
+                const freq = Number(comp.frequency ?? 50);
+                const fst = evalData.funcGenStates?.get(comp.id);
+                const fTxt = freq >= 1000 ? `${(freq / 1000).toFixed(2)} kHz` : `${freq.toFixed(1)} Hz`;
+                $('icInspectorTitle').textContent = `AC Function Generator (${on ? `${waveform.toUpperCase()} · ${fTxt}` : 'STANDBY'})`;
+                $('icInspectorMeta').textContent = `50 Ω bench AC source · ${vpp.toFixed(1)} Vpp (${(fst?.vRms || vpp / (2 * Math.SQRT2)).toFixed(2)} Vrms) @ ${fTxt}. Pair with Multimeter V~ / mA~ or Mini Scope!`;
+                if (dynBox) {
+                    const rowTop = document.createElement('div');
+                    rowTop.className = 'ic-chip-group';
+                    const pwrBtn = document.createElement('button');
+                    pwrBtn.type = 'button';
+                    pwrBtn.className = 'ic-dyn-chip' + (on ? ' is-active' : '');
+                    pwrBtn.textContent = on ? '⚡ OUT ON' : '⏻ STANDBY';
+                    pwrBtn.addEventListener('click', () => {
+                        const next = cloneICDoc(currentDoc);
+                        const tc = next.components.find(x => x.id === comp.id);
+                        if (tc) { tc.enabled = !(tc.enabled !== false); commitDoc(next); }
+                    });
+                    rowTop.appendChild(pwrBtn);
+                    for (const [wf, wLbl] of [['sine', '∿ Sine'], ['square', '⊓ Square'], ['triangle', '△ Triangle']]) {
+                        const wb = document.createElement('button');
+                        wb.type = 'button';
+                        wb.className = 'ic-dyn-chip' + (waveform === wf ? ' is-active' : '');
+                        wb.textContent = wLbl;
+                        wb.addEventListener('click', () => {
+                            const next = cloneICDoc(currentDoc);
+                            const tc = next.components.find(x => x.id === comp.id);
+                            if (tc) { tc.waveform = wf; commitDoc(next); }
+                        });
+                        rowTop.appendChild(wb);
+                    }
+                    dynBox.appendChild(rowTop);
+
+                    const rowV = document.createElement('div');
+                    rowV.className = 'ic-dyn-row';
+                    const vLbl = document.createElement('span');
+                    vLbl.className = 'ic-dyn-label';
+                    vLbl.textContent = `Amplitude: ${vpp.toFixed(1)} Vpp`;
+                    const vSl = document.createElement('input');
+                    vSl.type = 'range'; vSl.min = '0.5'; vSl.max = '24'; vSl.step = '0.5'; vSl.value = String(vpp); vSl.className = 'ic-dyn-slider';
+                    vSl.addEventListener('input', () => {
+                        const nv = parseFloat(vSl.value);
+                        comp.vpp = nv;
+                        vLbl.textContent = `Amplitude: ${nv.toFixed(1)} Vpp`;
+                        recompute({ skipInspectorRebuild: true });
+                    });
+                    vSl.addEventListener('change', () => recompute());
+                    rowV.append(vLbl, vSl);
+                    dynBox.appendChild(rowV);
+
+                    const rowF = document.createElement('div');
+                    rowF.className = 'ic-dyn-row';
+                    const fLbl = document.createElement('span');
+                    fLbl.className = 'ic-dyn-label';
+                    fLbl.textContent = `Freq (Hz):`;
+                    const fInp = document.createElement('input');
+                    fInp.type = 'number'; fInp.min = '0.5'; fInp.max = '20000'; fInp.step = 'any'; fInp.value = String(freq);
+                    fInp.style.cssText = 'width:92px;padding:3px 6px;border-radius:6px;border:1px solid #334155;background:#0f172a;color:#e2e8f0;font-family:monospace;';
+                    fInp.addEventListener('change', () => {
+                        const nf = Math.max(0.5, Math.min(20000, Number(fInp.value) || 50));
+                        const next = cloneICDoc(currentDoc);
+                        const tc = next.components.find(x => x.id === comp.id);
+                        if (tc) { tc.frequency = nf; commitDoc(next); }
+                    });
+                    rowF.append(fLbl, fInp);
+                    dynBox.appendChild(rowF);
+
+                    const fPresets = document.createElement('div');
+                    fPresets.className = 'ic-chip-group';
+                    for (const [fv, fl] of [[50, '50 Hz'], [100, '100 Hz'], [1000, '1 kHz'], [6400, '6.4 kHz'], [15000, '15 kHz'], [20000, '20 kHz']]) {
+                        const fb = document.createElement('button');
+                        fb.type = 'button';
+                        fb.className = 'ic-dyn-chip' + (Math.abs(freq - fv) < 1 ? ' is-active' : '');
+                        fb.textContent = fl;
+                        fb.addEventListener('click', () => {
+                            const next = cloneICDoc(currentDoc);
+                            const tc = next.components.find(x => x.id === comp.id);
+                            if (tc) { tc.frequency = fv; commitDoc(next); }
+                        });
+                        fPresets.appendChild(fb);
+                    }
+                    dynBox.appendChild(fPresets);
+                }
+            } else if (comp.kind === 'curr_src') {
+                const on = comp.enabled !== false;
+                const iMa = Number(comp.currentMa ?? 10);
+                const cst = evalData.currSrcStates?.get(comp.id);
+                $('icInspectorTitle').textContent = `DC Current Source (${on ? `${iMa.toFixed(1)} mA ON` : 'OFF'})`;
+                $('icInspectorMeta').textContent = `Constant DC current source (0.5–500 mA) · V_load = ${(cst?.vTerm || 0).toFixed(2)} V. Ideal for Norton equivalent breadboard benches.`;
+                if (dynBox) {
+                    const rowTop = document.createElement('div');
+                    rowTop.className = 'ic-dyn-row';
+                    const pwrBtn = document.createElement('button');
+                    pwrBtn.type = 'button';
+                    pwrBtn.className = 'ic-dyn-chip' + (on ? ' is-active' : '');
+                    pwrBtn.textContent = on ? '⚡ CC Output: ON' : '⏻ CC Output: OFF';
+                    pwrBtn.addEventListener('click', () => {
+                        const next = cloneICDoc(currentDoc);
+                        const tc = next.components.find(x => x.id === comp.id);
+                        if (tc) { tc.enabled = !(tc.enabled !== false); commitDoc(next); }
+                    });
+                    rowTop.appendChild(pwrBtn);
+                    dynBox.appendChild(rowTop);
+
+                    const rowI = document.createElement('div');
+                    rowI.className = 'ic-dyn-row';
+                    const iLbl = document.createElement('span');
+                    iLbl.className = 'ic-dyn-label';
+                    iLbl.textContent = `Current: ${iMa.toFixed(1)} mA`;
+                    const iSl = document.createElement('input');
+                    iSl.type = 'range'; iSl.min = '1'; iSl.max = '200'; iSl.step = '1'; iSl.value = String(Math.min(200, iMa)); iSl.className = 'ic-dyn-slider';
+                    iSl.addEventListener('input', () => {
+                        const ni = parseFloat(iSl.value);
+                        comp.currentMa = ni;
+                        iLbl.textContent = `Current: ${ni.toFixed(1)} mA`;
+                        recompute({ skipInspectorRebuild: true });
+                    });
+                    iSl.addEventListener('change', () => recompute());
+                    rowI.append(iLbl, iSl);
+                    dynBox.appendChild(rowI);
+
+                    const iPresets = document.createElement('div');
+                    iPresets.className = 'ic-chip-group';
+                    for (const iv of [1, 5, 10, 20, 50, 100]) {
+                        const ib = document.createElement('button');
+                        ib.type = 'button';
+                        ib.className = 'ic-dyn-chip' + (Math.abs(iMa - iv) < 0.2 ? ' is-active' : '');
+                        ib.textContent = `${iv} mA`;
+                        ib.addEventListener('click', () => {
+                            const next = cloneICDoc(currentDoc);
+                            const tc = next.components.find(x => x.id === comp.id);
+                            if (tc) { tc.currentMa = iv; tc.enabled = true; commitDoc(next); }
+                        });
+                        iPresets.appendChild(ib);
+                    }
+                    dynBox.appendChild(iPresets);
                 }
             } else if (comp.kind === 'resistor') {
                 const ohms = comp.ohms || 220;
@@ -7586,11 +7835,11 @@
             } else if (comp.kind === 'multimeter') {
                 const mst = evalData.meterStates?.get(comp.id) || { mode: comp.mode || 'V', display: '0.00 V' };
                 $('icInspectorTitle').textContent = `Digital Multimeter (${mst.display})`;
-                $('icInspectorMeta').textContent = 'Connect Red (+) and Black (COM) probes in parallel for Volts (V), in series for Current (mA), or across unpowered parts for Resistance (Ω).';
+                $('icInspectorMeta').textContent = 'Connect Red (+) and Black (COM) probes in parallel for DC/AC Volts (V⎓ / V~), in series for DC/AC Current (mA⎓ / mA~), or across unpowered parts for Resistance (Ω).';
                 if (dynBox) {
                     const group = document.createElement('div');
                     group.className = 'ic-chip-group';
-                    [['V', 'V (Volts)'], ['mA', 'mA (Current)'], ['ohm', 'Ω (Ohms)']].forEach(([m, label]) => {
+                    [['V', 'V⎓ (DC V)'], ['V_ac', 'V~ (AC RMS)'], ['mA', 'mA⎓ (DC I)'], ['mA_ac', 'mA~ (AC RMS)'], ['ohm', 'Ω (Ohms)']].forEach(([m, label]) => {
                         const b = document.createElement('button');
                         b.type = 'button';
                         b.className = 'ic-dyn-chip' + ((comp.mode || 'V') === m ? ' is-active' : '');
@@ -7895,10 +8144,26 @@
                     dynBox.appendChild(rowSl);
                 }
             } else if (comp.kind === 'bulb') {
-                const bst = evalData.bulbStates?.get(comp.id) || { lit: false, voltage: 0, currentMa: 0, powerW: 0 };
+                const bst = evalData.bulbStates?.get(comp.id) || { lit: false, voltage: 0, currentMa: 0, powerW: 0, rEff: 24, tempK: 300 };
                 $('icInspectorTitle').textContent = `Incandescent Bulb (${bst.overloaded ? '🔥 BURNED OUT' : bst.lit ? 'GLOWING' : 'OFF'})`;
-                $('icInspectorMeta').textContent = `24 Ω non-polarized tungsten filament (max 12V) · V = ${Math.abs(bst.voltage).toFixed(2)} V · I = ${bst.currentMa.toFixed(1)} mA · Power = ${bst.powerW.toFixed(2)} W.`;
+                const rInfo = comp.ptc ? `PTC R(T) = ${(bst.rEff || 24).toFixed(1)} Ω (${Math.round(bst.tempK || 300)} K)` : `${Number(comp.ohms) || 24} Ω linear filament`;
+                $('icInspectorMeta').textContent = `${rInfo} (max 12V) · V = ${Math.abs(bst.voltage).toFixed(2)} V · I = ${bst.currentMa.toFixed(1)} mA · Power = ${bst.powerW.toFixed(2)} W.`;
                 if (bst.overloaded) showFaultBanner(bst.faultText, 'error');
+                if (dynBox) {
+                    const rowPtc = document.createElement('div');
+                    rowPtc.className = 'ic-chip-group';
+                    const ptcBtn = document.createElement('button');
+                    ptcBtn.type = 'button';
+                    ptcBtn.className = 'ic-dyn-chip' + (comp.ptc ? ' is-active' : '');
+                    ptcBtn.textContent = comp.ptc ? '🔥 Tungsten PTC Filament: ON (Nonlinear V–I)' : 'Tungsten PTC Filament: OFF (Linear 24 Ω)';
+                    ptcBtn.addEventListener('click', () => {
+                        const next = cloneICDoc(currentDoc);
+                        const tc = next.components.find(x => x.id === comp.id);
+                        if (tc) { tc.ptc = !tc.ptc; commitDoc(next); }
+                    });
+                    rowPtc.appendChild(ptcBtn);
+                    dynBox.appendChild(rowPtc);
+                }
             } else if (comp.kind === 'ic555') {
                 const st5 = evalData.ic555States?.get(comp.id) || { powered: false, q: 0, supplyV: 0, vOut: 0, vThres: 0, freqHz: 0, dutyPct: 0 };
                 const fTxt = st5.freqHz > 0.05 ? ` · f ≈ ${st5.freqHz >= 10 ? st5.freqHz.toFixed(0) : st5.freqHz.toFixed(2)} Hz (${Math.round(st5.dutyPct)}% duty)` : '';
@@ -8398,7 +8663,7 @@
                 'ic555', 'opamp',
                 'coin3v', 'reg33', 'schottky', 'pmos', 'optocoupler',
                 'dip4_bb', 'tilt', 'pir', 'tmp36', 'led_bar',
-                'vib_motor', 'servo', 'l293d', 'scope_mini'
+                'vib_motor', 'servo', 'l293d', 'scope_mini', 'func_gen', 'curr_src'
             ].includes(t)
         );
 
@@ -8840,14 +9105,14 @@
                         const next = cloneICDoc(currentDoc);
                         const tc = next.components.find(c => c.id === action.id);
                         if (tc) {
-                            const modes = ['V', 'mA', 'ohm'];
+                            const modes = ['V', 'V_ac', 'mA', 'mA_ac', 'ohm'];
                             tc.mode = modes[(modes.indexOf(tc.mode || 'V') + 1) % modes.length];
                             commitDoc(next);
                         }
                     } else if (comp && comp.kind === 'psu') {
                         // Direct on-bench clicks on the PSU front panel:
                         //   • OUTPUT ON / STANDBY switch (x=136..364, y=-3..+59)
-                        //   • M1 (3.3V), M2 (5.0V), M3 (9.0V), M4 (12.0V) preset memory keys (y=-54..-18)
+                        //   • M1 (5.0V), M2 (12.0V), M3 (15.0V), M4 (24.0V) preset memory keys (y=-54..-18)
                         const dx = worldPt.x - comp.position.x;
                         const dy = worldPt.y - comp.position.y;
                         const rot = ((comp.rotation || 0) % 360 + 360) % 360;
@@ -8859,7 +9124,7 @@
                             const tc = next.components.find(c => c.id === action.id);
                             if (tc) { tc.enabled = !(tc.enabled !== false); commitDoc(next); }
                         } else if (ly >= -54 && ly <= -18) {
-                            const memKeys = [[151, 3.3], [217, 5.0], [283, 9.0], [349, 12.0]];
+                            const memKeys = [[151, 5.0], [217, 12.0], [283, 15.0], [349, 24.0]];
                             for (const [mx, mv] of memKeys) {
                                 if (Math.abs(lx - mx) <= 29) {
                                     const next = cloneICDoc(currentDoc);
@@ -8926,6 +9191,14 @@
         const abandonELDrag = () => {
             activePointers.clear();
             pinchState = null;
+            if (activePushBtnId) {
+                const pb = currentDoc.components.find(c => c.id === activePushBtnId);
+                activePushBtnId = null;
+                if (pb && pb.pressed) {
+                    pb.pressed = false;
+                    recompute({ signalOnly: true });
+                }
+            }
             if (dragState) {
                 dragState = null;
                 scheduleRender();
@@ -9095,13 +9368,14 @@
             }
             const halfPeriodMs = Math.max(100, Math.round(500 / elClockFreqHz));
             elClockTimerId = setInterval(() => {
+                if (document.hidden) return;
                 if (icMain.hidden || (dragState && dragState.moved)) return;
                 const clocks = currentDoc.components.filter(c => c.kind === 'clock' && c.running !== false);
                 if (!clocks.length) return;
                 for (const clk of clocks) {
                     clk.value = clk.value ? 0 : 1;
                 }
-                recompute();
+                recompute({ skipInspectorRebuild: true });
             }, halfPeriodMs);
         }
         $('icClkFreqSelect')?.addEventListener('change', e => {

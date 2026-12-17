@@ -2,8 +2,8 @@
     'use strict';
     const D=window.DCCircuit,$=id=>document.getElementById(id),canvas=$('circuitCanvas');
     const renderer=new D.Renderer(canvas),simulation=new D.Simulation(),motion=new D.CurrentMotion();
-    const units={resistor:[[1,'Ω'],[1e3,'kΩ'],[1e6,'MΩ']],lamp:[[1,'Ω'],[1e3,'kΩ'],[1e6,'MΩ']],capacitor:[[1,'F'],[1e-3,'mF'],[1e-6,'µF'],[1e-9,'nF']],inductor:[[1,'H'],[1e-3,'mH'],[1e-6,'µH']],voltage:[[1,'V'],[1e-3,'mV']],current:[[1,'A'],[1e-3,'mA'],[1e-6,'µA']],ac:[[1,'V'],[1e-3,'mV']],led:[[1,'V'],[1e-3,'mV']],zener:[[1,'V'],[1e-3,'mV']]};
-    const TYPE_LABEL={voltage:'battery',ac:'AC source',diode:'diode',led:'LED',zener:'Zener diode',transformer:'transformer',resistor:'resistor',lamp:'lamp',capacitor:'capacitor',inductor:'inductor',switch:'switch',current:'current source'};
+    const units={resistor:[[1,'Ω'],[1e3,'kΩ'],[1e6,'MΩ']],potentiometer:[[1,'Ω'],[1e3,'kΩ'],[1e6,'MΩ']],rheostat:[[1,'Ω'],[1e3,'kΩ'],[1e6,'MΩ']],lamp:[[1,'Ω'],[1e3,'kΩ'],[1e6,'MΩ']],capacitor:[[1,'F'],[1e-3,'mF'],[1e-6,'µF'],[1e-9,'nF']],inductor:[[1,'H'],[1e-3,'mH'],[1e-6,'µH']],voltage:[[1,'V'],[1e-3,'mV']],current:[[1,'A'],[1e-3,'mA'],[1e-6,'µA']],fuse:[[1,'A'],[1e-3,'mA']],ac:[[1,'V'],[1e-3,'mV']],schottky:[[1,'V'],[1e-3,'mV']],led:[[1,'V'],[1e-3,'mV']],zener:[[1,'V'],[1e-3,'mV']],seg7_led:[[1,'V'],[1e-3,'mV']],npn:[[1,'β']],pnp:[[1,'β']],nmos:[[1,'V']],pmos:[[1,'V']]};
+    const TYPE_LABEL={voltage:'battery',ac:'AC source',diode:'diode',schottky:'Schottky diode',led:'LED',zener:'Zener diode',npn:'NPN transistor',pnp:'PNP transistor',nmos:'N-MOSFET',pmos:'P-MOSFET',transformer:'transformer',resistor:'resistor',potentiometer:'potentiometer',rheostat:'rheostat',fuse:'fuse',lamp:'lamp',capacitor:'capacitor',inductor:'inductor',switch:'switch',pushbutton:'push button',ammeter:'ammeter',voltmeter:'voltmeter',ohmmeter:'ohmmeter',seg7_led:'7-segment LED',current:'current source'};
     const typeName=t=>TYPE_LABEL[t]||t;
     class ScopeRing{
         constructor(cap=2400){this.cap=cap;this.buf=new Array(cap);this.head=0;this.count=0;}
@@ -90,19 +90,38 @@
         $('inspector').hidden=!selected;$('componentEditor').hidden=!c;$('objectEditor').hidden=!!c||!selected;
         if(c){
             $('selectedTitle').textContent=c.label+' · '+typeName(c.type);
-            const hideValue=['switch','diode','transformer'].includes(c.type);
+            const hideValue=['switch','pushbutton','diode','transformer','ammeter','voltmeter','ohmmeter'].includes(c.type);
             $('valueRow').hidden=hideValue;$('valueInput').disabled=hideValue;
             $('acExtra').hidden=c.type!=='ac';
             $('transformerRow').hidden=c.type!=='transformer';
-            $('toggleSwitchBtn').hidden=c.type!=='switch';$('capacitorNote').hidden=c.type!=='capacitor';
+            if($('lampPtcRow')){$('lampPtcRow').hidden=c.type!=='lamp';if(c.type==='lamp'&&$('lampPtcToggle'))$('lampPtcToggle').checked=Boolean(c.nonlinear);}
+            if($('potWiperRow'))$('potWiperRow').hidden=!(c.type==='potentiometer'||c.type==='rheostat');
+            $('toggleSwitchBtn').hidden=c.type!=='switch';
+            if($('holdPushBtn'))$('holdPushBtn').hidden=c.type!=='pushbutton';
+            if($('toggleFuseBtn'))$('toggleFuseBtn').hidden=c.type!=='fuse';
+            $('capacitorNote').hidden=c.type!=='capacitor';
             if($('inductorNote'))$('inductorNote').hidden=c.type!=='inductor';
             $('lampNote').hidden=c.type!=='lamp';$('switchNote').hidden=c.type!=='switch';
+            if($('pushbuttonNote'))$('pushbuttonNote').hidden=c.type!=='pushbutton';
+            if($('potNote'))$('potNote').hidden=c.type!=='potentiometer';
+            if($('rheostatNote'))$('rheostatNote').hidden=c.type!=='rheostat';
+            if($('fuseNote'))$('fuseNote').hidden=c.type!=='fuse';
+            if($('npnNote'))$('npnNote').hidden=c.type!=='npn';
+            if($('pnpNote'))$('pnpNote').hidden=c.type!=='pnp';
+            if($('nmosNote'))$('nmosNote').hidden=c.type!=='nmos';
+            if($('pmosNote'))$('pmosNote').hidden=c.type!=='pmos';
             $('diodeNote').hidden=c.type!=='diode';
+            if($('schottkyNote'))$('schottkyNote').hidden=c.type!=='schottky';
             if($('ledNote'))$('ledNote').hidden=c.type!=='led';
             if($('zenerNote'))$('zenerNote').hidden=c.type!=='zener';
+            if($('ammeterNote'))$('ammeterNote').hidden=c.type!=='ammeter';
+            if($('voltmeterNote'))$('voltmeterNote').hidden=c.type!=='voltmeter';
+            if($('ohmmeterNote'))$('ohmmeterNote').hidden=c.type!=='ohmmeter';
+            if($('seg7Note'))$('seg7Note').hidden=c.type!=='seg7_led';
             $('acNote').hidden=c.type!=='ac';$('transformerNote').hidden=c.type!=='transformer';$('currentNote').hidden=c.type!=='current';
-            $('valueLabel').textContent=c.type==='lamp'?'Resistance':c.type==='inductor'?'Inductance':c.type==='led'?'Forward drop Vf':c.type==='zener'?'Zener voltage Vz':c.type==='ac'?'Peak voltage':c.type==='current'?'Current (arrow direction)':'Value';
+            $('valueLabel').textContent=c.type==='lamp'?'Rated resistance':(c.type==='potentiometer'||c.type==='rheostat')?'Total resistance':c.type==='fuse'?'Rated current':(c.type==='npn'||c.type==='pnp')?'Current gain β (hFE)':(c.type==='nmos'||c.type==='pmos')?'Threshold Vth':c.type==='inductor'?'Inductance':(c.type==='led'||c.type==='schottky'||c.type==='seg7_led')?'Forward drop Vf':c.type==='zener'?'Zener voltage Vz':c.type==='ac'?'Peak voltage':c.type==='current'?'Current (arrow direction)':'Value';
             if(c.type==='switch'){$('toggleSwitchBtn').textContent=c.closed?'Open switch':'Close switch';$('toggleSwitchBtn').setAttribute('aria-pressed',String(c.closed));}
+            else if(c.type==='pushbutton'&&$('holdPushBtn')){$('holdPushBtn').textContent=c.closed?'Pressed (release to open)':'Hold to press button';$('holdPushBtn').setAttribute('aria-pressed',String(c.closed));}
             else if(c.type==='transformer'){
                 $('turnsPrimaryInput').value=Number.isInteger(c.turnsPrimary)?String(c.turnsPrimary):'';
                 $('turnsSecondaryInput').value=Number.isInteger(c.turnsSecondary)?String(c.turnsSecondary):'';
@@ -111,6 +130,14 @@
                 const unit=choices.find(([scale])=>Math.abs(c.value)>=scale)||choices.at(-1);
                 $('unitSelect').value=unit[0];$('valueInput').value=Number((c.value/unit[0]).toPrecision(10));
                 if(c.type==='ac'){$('frequencyInput').value=String(c.frequency??0.5);$('phaseInput').value=String(c.phase??0);}
+                if((c.type==='potentiometer'||c.type==='rheostat')&&$('potWiperInput')){
+                    const pct=Math.round((c.wiper??0.5)*100);
+                    $('potWiperInput').value=String(pct);
+                    if($('potWiperReadout'))$('potWiperReadout').textContent=`${pct}%`;
+                }
+                if(c.type==='fuse'&&$('toggleFuseBtn')){
+                    $('toggleFuseBtn').textContent=c.blown?'Replace fuse (restore)':'Test blow fuse';
+                }
             }
         }else if(selected){
             $('objectTitle').textContent={wire:'Wire',ground:'Ground · 0 V',junction:'Junction',terminal:'Terminal'}[selected.kind]||'Connection';
@@ -121,26 +148,47 @@
     }
     function select(hit){if(hit&&placement)setTool('select');selected=hit;sync();}
     function pause(){running=false;stepTarget=null;if(simulation.state)targetTime=simulation.state.time;sync();}
-    function afterEdit(changed,wasRunning=false,live=false){
-        if(changed){running=false;stepTarget=null;targetTime=simulation.state?.time||0;scopeHistory.clear();scopePrewarmKey=null;scopeIsPrewarmed=false;}
+    function isSwitchToggleOnly(before,after){
+        if(!before||!after)return false;
+        if(before.wires.length!==after.wires.length||before.components.length!==after.components.length)return false;
+        let toggled=0;
+        for(let i=0;i<before.components.length;i++){
+            const a=before.components[i],b=after.components[i];
+            if(a.id!==b.id||a.type!==b.type)return false;
+            if((a.type==='switch'||a.type==='pushbutton')&&a.closed!==b.closed){toggled++;continue;}
+            if((a.type==='potentiometer'||a.type==='rheostat')&&a.wiper!==b.wiper){toggled++;continue;}
+            if(a.type==='fuse'&&a.blown!==b.blown){toggled++;continue;}
+            if(a.type==='lamp'&&Boolean(a.nonlinear)!==Boolean(b.nonlinear)){toggled++;continue;}
+            if(a.value!==b.value||a.closed!==b.closed)return false;
+        }
+        return toggled>0;
+    }
+    function afterEdit(changed,wasRunning=false,live=false,keepScope=false){
+        if(changed){
+            if(!keepScope){running=false;stepTarget=null;scopeHistory.clear();scopePrewarmKey=null;scopeIsPrewarmed=false;}
+            targetTime=simulation.state?.time||0;
+        }
         if(simulation.error){running=false;stepTarget=null;}
         if(live&&wasRunning&&!simulation.error)running=true;
         lastFrame=performance.now();readyMessage();sync();
     }
     function commit(next,live=true){
         if(drag||pinch){gesture=pointers.size>0;cancelDrag();}
-        try{const wasRunning=running,before=doc(),changed=simulation.commit(next);motion.reconcile(before,doc());afterEdit(changed,wasRunning,live);return true;}
+        try{const wasRunning=running,before=doc(),keepScope=isSwitchToggleOnly(before,next),changed=simulation.commit(next);motion.reconcile(before,doc());afterEdit(changed,wasRunning,live,keepScope);return true;}
         catch(error){message(error.message,true);return false;}
     }
     function cancelDrag(){if(drag?.kind==='pan')renderer.view=drag.view;drag=null;draft=null;pinch=null;pointer=null;renderer.invalidate();requestDraw();}
     function setTool(next,template=null){
         cancelDrag();tool=next;connection=null;
-        const placeable=Boolean(units[tool]||['switch','diode','transformer'].includes(tool));
+        const placeable=Boolean(units[tool]||['switch','pushbutton','diode','transformer','ammeter','voltmeter','ohmmeter'].includes(tool));
         placement=placeable?D.component(tool,0,0,'Next '+typeName(tool)):null;
         if(placement)selected=null;
         if(placement&&template){
             placement.value=template.value;placement.rotation=template.rotation;
-            if(template.type==='switch')placement.closed=template.closed;
+            if(template.type==='switch'||template.type==='pushbutton')placement.closed=template.closed;
+            if(template.type==='potentiometer'||template.type==='rheostat')placement.wiper=template.wiper;
+            if(template.type==='lamp'&&template.nonlinear)placement.nonlinear=true;
+            if(template.type==='fuse')placement.blown=template.blown;
             if(template.type==='capacitor')placement.initialVoltage=template.initialVoltage;
             if(template.type==='inductor')placement.initialCurrent=template.initialCurrent;
             if(template.type==='ac'){placement.frequency=template.frequency;placement.phase=template.phase;}
@@ -167,7 +215,10 @@
             const next=D.clone(doc()),prefix=D.PREFIX[tool]||'X';let n=1;
             while(next.components.some(c=>c.label===prefix+n))n++;
             const c=D.component(tool,0,0,prefix+n);c.value=placement.value;c.rotation=placement.rotation;c.position=placePoint(p,free);
-            if(tool==='switch')c.closed=placement.closed;
+            if(tool==='switch'||tool==='pushbutton')c.closed=placement.closed;
+            if(tool==='potentiometer'||tool==='rheostat')c.wiper=placement.wiper;
+            if(tool==='lamp'&&placement.nonlinear)c.nonlinear=true;
+            if(tool==='fuse')c.blown=placement.blown;
             if(tool==='capacitor')c.initialVoltage=placement.initialVoltage;
             if(tool==='inductor')c.initialCurrent=placement.initialCurrent;
             if(tool==='ac'){c.frequency=placement.frequency;c.phase=placement.phase;}
@@ -226,7 +277,14 @@
         }
         const hit=renderer.hit(doc(),pointer,{touch:pointerTouch,preferComponent:tool==='select'});
         if(tool==='select'&&['component','junction'].includes(hit?.kind)){
-            drag={...base,kind:hit.kind,id:hit.id,hit,original:doc()};
+            const hitComp=hit.kind==='component'?doc().components.find(c=>c.id===hit.id):null;
+            drag={...base,kind:hit.kind,id:hit.id,hit,original:doc(),pushbuttonPressed:false};
+            if(hitComp?.type==='pushbutton'){
+                hitComp.closed=true;
+                drag.pushbuttonPressed=true;
+                simulation.rebuild();
+                refreshMeasurements(true);
+            }
         }else if(tool==='select'&&hit?.kind==='wire'){
             const wire=doc().wires.find(w=>w.id===hit.id),path=D.wireRoute(doc(),wire);let segment=1,best=Infinity;
             for(let i=1;i<path.length;i++){const d=D.distanceToSegment(pointer,path[i-1],path[i]);if(d<best){best=d;segment=i;}}
@@ -246,7 +304,14 @@
         if(!drag){if(placement||['wire','ground'].includes(tool))requestDraw();return;}
         if(drag.pointerId!==e.pointerId)return;
         drag.free=e.shiftKey;
-        if(Math.hypot(e.clientX-drag.x,e.clientY-drag.y)>drag.threshold)drag.moved=true;
+        if(Math.hypot(e.clientX-drag.x,e.clientY-drag.y)>drag.threshold){
+            drag.moved=true;
+            if(drag.pushbuttonPressed){
+                const pb=doc().components.find(c=>c.id===drag.id);
+                if(pb&&pb.closed){pb.closed=false;simulation.rebuild();}
+                drag.pushbuttonPressed=false;
+            }
+        }
         if(!drag.moved){if(placement)requestDraw();return;}
         if(drag.kind==='pan'){renderer.view.panX=drag.view.panX+e.clientX-drag.x;renderer.view.panY=drag.view.panY+e.clientY-drag.y;requestDraw();return;}
         if(drag.kind==='tap'){requestDraw();return;}
@@ -268,6 +333,10 @@
         if(gesture){pinch=null;drag=null;draft=null;if(!pointers.size)gesture=false;requestDraw();return;}
         if(drag?.pointerId!==e.pointerId)return;
         const action=drag,next=draft;drag=null;draft=null;
+        if(action.pushbuttonPressed){
+            const pb=doc().components.find(c=>c.id===action.id);
+            if(pb&&pb.closed){pb.closed=false;simulation.rebuild();refreshMeasurements(true);}
+        }
         pointer=renderer.world(e.clientX,e.clientY);
         if(!cancel){
             if(next&&action.moved){
@@ -311,7 +380,7 @@
         }
     });
     $('componentEditor').onsubmit=e=>{
-        e.preventDefault();const c=component();if(!c||c.type==='switch'||c.type==='diode')return;
+        e.preventDefault();const c=component();if(!c||['switch','pushbutton','diode','ammeter','voltmeter','ohmmeter'].includes(c.type))return;
         if(c.type==='transformer'){
             const npRaw=$('turnsPrimaryInput').value.trim(),nsRaw=$('turnsSecondaryInput').value.trim();
             const np=Number(npRaw),ns=Number(nsRaw);
@@ -322,11 +391,13 @@
             target.turnsPrimary=np;target.turnsSecondary=ns;commit(next);return;
         }
         const value=Number($('valueInput').value)*Number($('unitSelect').value);
-        if(!Number.isFinite(value)||(['resistor','lamp','capacitor','inductor','led','zener'].includes(c.type)&&value<=0)){message('Component value must be positive and finite.',true);return;}
+        if(!Number.isFinite(value)||(['resistor','potentiometer','rheostat','lamp','capacitor','inductor','schottky','led','zener','seg7_led','fuse','npn','pnp','nmos','pmos'].includes(c.type)&&value<=0)){message('Component value must be positive and finite.',true);return;}
+        if((c.type==='npn'||c.type==='pnp')&&(value<5||value>2000)){message('Transistor gain β must be between 5 and 2000.',true);return;}
+        if((c.type==='nmos'||c.type==='pmos')&&(value<0.2||value>15)){message('MOSFET threshold Vth must be between 0.2 V and 15 V.',true);return;}
         const next=D.clone(doc()),target=next.components.find(x=>x.id===c.id);target.value=value;
         if(c.type==='ac'){
             const freq=Number($('frequencyInput').value),phase=Number($('phaseInput').value||0);
-            if(!Number.isFinite(freq)||freq<=0||freq>1000||!Number.isFinite(phase)){message('Frequency must be above 0 and at most 1000 Hz.',true);return;}
+            if(!Number.isFinite(freq)||freq<=0||freq>20000||!Number.isFinite(phase)){message('Frequency must be above 0 and at most 20000 Hz.',true);return;}
             target.frequency=freq;target.phase=phase;
         }
         commit(next);
@@ -336,6 +407,57 @@
     $('snapToggle').onchange=requestDraw;
     $('closeEditorBtn').onclick=$('closeObjectBtn').onclick=()=>select(null);
     $('undoBtn').onclick=()=>undo();$('redoBtn').onclick=()=>undo(true);$('toggleSwitchBtn').onclick=toggleSwitch;$('runBtn').onclick=toggleRun;
+    if($('toggleFuseBtn'))$('toggleFuseBtn').onclick=()=>{const c=component();if(c?.type!=='fuse')return;const next=D.clone(doc());next.components.find(x=>x.id===c.id).blown=!c.blown;commit(next,true);};
+    if($('lampPtcToggle'))$('lampPtcToggle').onchange=()=>{const c=component();if(c?.type!=='lamp')return;const next=D.clone(doc());const t=next.components.find(x=>x.id===c.id);if($('lampPtcToggle').checked)t.nonlinear=true;else delete t.nonlinear;commit(next,true);};
+    {
+        const setPushLive=pressed=>{
+            const c=component();if(c?.type!=='pushbutton')return;
+            if(Boolean(c.closed)===pressed)return;
+            c.closed=pressed;
+            simulation.rebuild();
+            sync();
+        };
+        const pbBtn=$('holdPushBtn');
+        if(pbBtn){
+            pbBtn.addEventListener('pointerdown',e=>{e.preventDefault();setPushLive(true);});
+            pbBtn.addEventListener('pointerup',()=>setPushLive(false));
+            pbBtn.addEventListener('pointerleave',()=>setPushLive(false));
+            pbBtn.addEventListener('pointercancel',()=>setPushLive(false));
+        }
+    }
+    // Coalesced live slider editing for potentiometer & rheostat (1 undo snapshot per drag)
+    {
+        let wiperBeforeDoc=null;
+        const wiperEl=$('potWiperInput');
+        if(wiperEl){
+            wiperEl.addEventListener('input',()=>{
+                const c=component();if(!c||!(c.type==='potentiometer'||c.type==='rheostat'))return;
+                if(!wiperBeforeDoc)wiperBeforeDoc=D.clone(doc());
+                const pct=Number(wiperEl.value);
+                if($('potWiperReadout'))$('potWiperReadout').textContent=`${pct}%`;
+                c.wiper=Math.max(0,Math.min(1,pct/100));
+                simulation.rebuild();
+                refreshMeasurements(true);
+                requestDraw();
+            });
+            wiperEl.addEventListener('change',()=>{
+                const c=component();if(!c||!(c.type==='potentiometer'||c.type==='rheostat')){wiperBeforeDoc=null;return;}
+                const pct=Number(wiperEl.value);
+                const finalWiper=Math.max(0,Math.min(1,pct/100));
+                if(wiperBeforeDoc){
+                    const next=D.clone(doc());
+                    next.components.find(x=>x.id===c.id).wiper=finalWiper;
+                    simulation.history.doc=wiperBeforeDoc;
+                    wiperBeforeDoc=null;
+                    commit(next,true);
+                }else{
+                    const next=D.clone(doc());
+                    next.components.find(x=>x.id===c.id).wiper=finalWiper;
+                    commit(next,true);
+                }
+            });
+        }
+    }
     $('selectionSelect').onchange=()=>{const value=$('selectionSelect').value,index=value.indexOf(':');select(value?{kind:value.slice(0,index),id:value.slice(index+1)}:null);};
     if($('exampleSelect')&&D.presets){
         const exOpts=[option('','Choose an example…')];
@@ -635,9 +757,28 @@
     function integrateScopeSegment(v1,v2,i1,i2,dt){
         return {
             areaV:0.5*(v1+v2)*dt,
+            areaI:0.5*(i1+i2)*dt,
             areaV2:((v1*v1+v1*v2+v2*v2)/3)*dt,
-            areaI2:((i1*i1+i1*i2+i2*i2)/3)*dt
+            areaI2:((i1*i1+i1*i2+i2*i2)/3)*dt,
+            areaP:((2*v1*i1+v1*i2+v2*i1+2*v2*i2)/6)*dt
         };
+    }
+    function findRisingCrossings(series,getVal,mid,swing){
+        const out=[];
+        if(!series||series.length<3||swing<=1e-9)return out;
+        const hyst=Math.max(1e-9,swing*0.08);
+        let armed=getVal(series[0])<=mid-hyst;
+        for(let k=1;k<series.length;k++){
+            const v0=getVal(series[k-1]),v1=getVal(series[k]);
+            if(!armed){
+                if(v1<=mid-hyst)armed=true;
+            }else if(v0<mid&&v1>=mid){
+                const frac=(mid-v0)/Math.max(1e-15,v1-v0);
+                out.push(series[k-1].time+frac*(series[k].time-series[k-1].time));
+                armed=false;
+            }
+        }
+        return out;
     }
     function computeScopeStats(target){
         if(!target||scopeHistory.length<2)return null;
@@ -698,7 +839,7 @@
             }
         }
         let vMax=-Infinity,vMin=Infinity,iMax=-Infinity,iMin=Infinity;
-        let areaV=0,areaV2=0,areaI2=0,span=0;
+        let areaV=0,areaI=0,areaV2=0,areaI2=0,areaP=0,span=0;
         for(let k=0;k<intSeries.length;k++){
             const v=sign*intSeries[k].v,i=sign*intSeries[k].i;
             if(v>vMax)vMax=v;
@@ -709,18 +850,46 @@
                 const dt=intSeries[k].time-intSeries[k-1].time;
                 if(dt>0){
                     const seg=integrateScopeSegment(sign*intSeries[k-1].v,v,sign*intSeries[k-1].i,i,dt);
-                    areaV+=seg.areaV;areaV2+=seg.areaV2;areaI2+=seg.areaI2;span+=dt;
+                    areaV+=seg.areaV;areaI+=seg.areaI;areaV2+=seg.areaV2;areaI2+=seg.areaI2;areaP+=seg.areaP;span+=dt;
                 }
             }
         }
         if(!Number.isFinite(vMax)){vMax=sMax;vMin=sMin;}
         const vRipple=Math.max(0,vMax-vMin);
+        const iRipple=Math.max(0,iMax-iMin);
         const vDc=span>1e-9?areaV/span:(intSeries.reduce((s,p)=>s+sign*p.v,0)/intSeries.length);
+        const iDc=span>1e-9?areaI/span:(intSeries.reduce((s,p)=>s+sign*p.i,0)/intSeries.length);
         const vRms=span>1e-9?Math.sqrt(Math.max(0,areaV2/span)):Math.abs(vDc);
         const iRms=span>1e-9?Math.sqrt(Math.max(0,areaI2/span)):Math.abs(intSeries[0]?.i||0);
+        const pAvg=span>1e-9?areaP/span:(vDc*iDc);
+        const apparentS=vRms*iRms;
+        const impedance=(iRms>1e-9&&vRms>1e-6)?(vRms/iRms):null;
+        let phaseDeg=null;
+        if(freq!==null&&freq>0&&vRipple>1e-4&&iRipple>1e-9){
+            const iCross=findRisingCrossings(steady,p=>sign*p.i,(iMax+iMin)/2,iRipple);
+            if(crossings.length&&iCross.length){
+                const period=1/freq;
+                // Match the closest I crossing to a middle V crossing to get exact signed φ = θ_V − θ_I
+                const vRef=crossings[Math.floor(crossings.length/2)];
+                let bestDt=null;
+                for(const ti of iCross){
+                    let dt=ti-vRef;
+                    while(dt>period*0.5)dt-=period;
+                    while(dt<=-period*0.5)dt+=period;
+                    if(bestDt===null||Math.abs(dt)<Math.abs(bestDt))bestDt=dt;
+                }
+                if(bestDt!==null){
+                    phaseDeg=(bestDt/period)*360;
+                    if(Math.abs(phaseDeg)<0.05)phaseDeg=0;
+                }
+            }
+        }
+        const powerFactor=Number.isFinite(phaseDeg)
+            ?Math.cos(phaseDeg*Math.PI/180)
+            :(apparentS>1e-12&&vRipple>1e-4?Math.max(-1,Math.min(1,pAvg/apparentS)):null);
         const ripplePct=Math.abs(vDc)>0.05?(vRipple/Math.abs(vDc))*100:null;
         const isRectifiedDc=vMin>-0.05*Math.max(1,Math.abs(vMax))&&vMax>0.1&&vDc>0.05;
-        return {sign,vMax,vMin,vRipple,vDc,vRms,iRms,freq,ripplePct,iMax,iMin,tMin,tMax:Math.max(tMin+1e-9,tMax),isRectifiedDc};
+        return {sign,vMax,vMin,vRipple,vDc,iDc,vRms,iRms,pAvg,impedance,phaseDeg,powerFactor,freq,ripplePct,iMax,iMin,tMin,tMax:Math.max(tMin+1e-9,tMax),isRectifiedDc};
     }
     function ensureScopeCanvasSize(sc){
         const rect=sc.getBoundingClientRect();
@@ -787,6 +956,10 @@
             if($('scopeRipple'))$('scopeRipple').textContent='Vpp: —';
             if($('scopeFreq'))$('scopeFreq').textContent='Freq: —';
             if($('scopeIpeak'))$('scopeIpeak').textContent='CH2 I(t): —';
+            if($('scopeIrms'))$('scopeIrms').textContent='Irms: —';
+            if($('scopeImpedance'))$('scopeImpedance').textContent='|Z|: —';
+            if($('scopePhase'))$('scopePhase').textContent='φ: —';
+            if($('scopePF'))$('scopePF').textContent='pf: —';
             if($('scopeEnergy'))$('scopeEnergy').textContent='Energy: 0 J';
             ctx.fillStyle='#6d7f99';
             ctx.font='500 11px Inter, system-ui, sans-serif';
@@ -821,6 +994,10 @@
             if($('scopeVdc'))$('scopeVdc').textContent=`Vdc: ${D.reading(curV,'V')}`;
             if($('scopeRipple'))$('scopeRipple').textContent='Vpp: 0 V';
             if($('scopeFreq'))$('scopeFreq').textContent='Freq: DC';
+            if($('scopeIrms'))$('scopeIrms').textContent=`Irms: ${D.reading(Math.abs(curI),'A')}`;
+            if($('scopeImpedance'))$('scopeImpedance').textContent=`|Z|: ${Math.abs(curI)>1e-9?D.format(Math.abs(curV/curI),'Ω'):'—'}`;
+            if($('scopePhase'))$('scopePhase').textContent='φ: 0°';
+            if($('scopePF'))$('scopePF').textContent='pf: 1.00';
             const vDiv=niceScopeStep(Math.max(1e-3,Math.abs(curV))/1.6);
             const iDiv=niceScopeStep(Math.max(1e-6,Math.abs(curI))/1.5);
             const topV=2*vDiv,topI=2*iDiv;
@@ -856,6 +1033,10 @@
         if($('scopeFreq')){
             $('scopeFreq').textContent=`Freq: ${stats.freq!==null?D.format(stats.freq,'Hz'):(stats.vRipple>1e-4?'Transient':'DC')}`;
         }
+        if($('scopeIrms'))$('scopeIrms').textContent=`Irms: ${D.reading(stats.iRms,'A')}`;
+        if($('scopeImpedance'))$('scopeImpedance').textContent=`|Z|: ${stats.impedance!==null?D.format(stats.impedance,'Ω'):'—'}`;
+        if($('scopePhase'))$('scopePhase').textContent=`φ: ${stats.phaseDeg!==null?`${stats.phaseDeg>=0?'+':''}${stats.phaseDeg.toFixed(1)}°`:'—'}`;
+        if($('scopePF'))$('scopePF').textContent=`pf: ${stats.powerFactor!==null?stats.powerFactor.toFixed(3):'—'}`;
 
         const tMin=scopeHistory.at(0).time,tMax=Math.max(tMin+1e-9,scopeHistory.at(-1).time);
         let vAllMin=Infinity,vAllMax=-Infinity,iAllMin=Infinity,iAllMax=-Infinity;
@@ -1001,7 +1182,7 @@
         if(!force&&lastReading?.doc===doc()&&lastReading.solution===solution&&lastReading.selection===selection&&lastReading.time===time)return;
         lastReading={doc:doc(),solution,selection,time};
         if(lastTableDoc!==doc()||lastTableSolution!==solution){
-            const rows=[];for(const item of doc().components){const r=solution?.componentResults[item.id],shown=item.type==='transformer'?r:D.presentResult(item,r),tr=document.createElement('tr');for(const text of [item.label,D.reading(shown?.voltage,'V'),D.reading(shown?.current,'A'),D.format(shown?.power,'W')+(shown?.role==='source'?' delivered':shown?.role==='load'?' absorbed':'')]){const td=document.createElement('td');td.textContent=text;tr.append(td);}rows.push(tr);}
+            const rows=[];for(const item of doc().components){const r=solution?.componentResults[item.id],shown=(item.type==='transformer'||D.THREE_PIN_TYPES?.includes(item.type)||D.MULTI_PIN_TYPES?.includes(item.type))?r:D.presentResult(item,r),tr=document.createElement('tr');for(const text of [item.label,D.reading(shown?.voltage,'V'),D.reading(shown?.current,'A'),D.format(shown?.power,'W')+(shown?.role==='source'?' delivered':shown?.role==='load'?' absorbed':'')]){const td=document.createElement('td');td.textContent=text;tr.append(td);}rows.push(tr);}
             $('measurementRows').replaceChildren(...rows);lastTableDoc=doc();lastTableSolution=solution;
         }
         drawScope(solution);
@@ -1019,6 +1200,45 @@
                     ...detail('Secondary I (S1 → S2)',D.reading(r?.secondaryCurrent,'A')),
                     ...detail('Power',D.format(r?.power,'W'))
                 );
+            }else if(c.type==='potentiometer'){
+                details.push(
+                    ...detail('Wiper position',`${Math.round((c.wiper??0.5)*100)}%`),
+                    ...detail('R(A–W) / R(W–B)',r?`${D.format(r.rAW,'Ω')} / ${D.format(r.rWB,'Ω')}`:'—'),
+                    ...detail('Wiper voltage V(W)',D.reading(r?.vw,'V')),
+                    ...detail('V(A–W) / V(W–B)',r?`${D.reading(r.vAW,'V')} / ${D.reading(r.vWB,'V')}`:'—'),
+                    ...detail('Current I(A→W) / I(W→B)',r?`${D.reading(r.iAW,'A')} / ${D.reading(r.iWB,'A')}`:'—'),
+                    ...detail('Power dissipated',D.format(r?.power,'W'))
+                );
+            }else if(c.type==='npn'||c.type==='pnp'){
+                const pol=c.type==='pnp'?'VEB / VEC':'VBE / VCE';
+                details.push(
+                    ...detail('Operating region',r?r.region:'Unavailable'),
+                    ...detail('Gain β (hFE)',String(Math.round(c.value))),
+                    ...detail(pol,r?`${D.reading(r.vbe,'V')} / ${D.reading(r.vce,'V')}`:'—'),
+                    ...detail('Base current IB',r?D.reading(Math.abs(r.iBase),'A'):'—'),
+                    ...detail('Collector current IC',r?D.reading(Math.abs(r.iCollector),'A'):'—'),
+                    ...detail('Emitter current IE',r?D.reading(Math.abs(r.iEmitter),'A'):'—'),
+                    ...detail('Power dissipated',D.format(r?.power,'W'))
+                );
+            }else if(c.type==='seg7_led'){
+                const names=['a','b','c','d','e','f','g'];
+                const litList=r?names.filter((_,k)=>r.segLit?.[k]).join(', ')||'None':'—';
+                details.push(
+                    ...detail('Lit segments',litList),
+                    ...detail('Active count',r?`${r.litCount} / 7`:'—'),
+                    ...detail('Common cathode current',D.reading(r?.current,'A')),
+                    ...detail('Forward drop Vf',D.format(c.value,'V')),
+                    ...detail('Total power',D.format(r?.power,'W'))
+                );
+            }else if(c.type==='nmos'||c.type==='pmos'){
+                const lbl=c.type==='pmos'?'VSG / VSD':'VGS / VDS';
+                details.push(
+                    ...detail('Operating region',r?r.region:'Unavailable'),
+                    ...detail('Threshold Vth',D.format(c.value,'V')),
+                    ...detail(lbl,r?`${D.reading(r.vgs,'V')} / ${D.reading(r.vds,'V')}`:'—'),
+                    ...detail('Drain current ID',r?D.reading(Math.abs(r.iDrain),'A'):'—'),
+                    ...detail('Power dissipated',D.format(r?.power,'W'))
+                );
             }else{
                 const shown=D.presentResult(c,r);
                 if(shown?.role==='source'||(!r&&['voltage','ac','current'].includes(c.type))){
@@ -1032,21 +1252,31 @@
                     details.push(
                         ...detail('Peak-to-peak Vpp',D.format(scopeStats.vRipple,'V')),
                         ...detail('RMS voltage Vrms',D.format(scopeStats.vRms,'V')),
+                        ...detail('RMS current Irms',D.reading(scopeStats.iRms,'A')),
+                        ...(scopeStats.impedance!==null?detail('Impedance |Z|',D.format(scopeStats.impedance,'Ω')):[]),
+                        ...(scopeStats.phaseDeg!==null?detail('Phase angle φ',`${scopeStats.phaseDeg>=0?'+':''}${scopeStats.phaseDeg.toFixed(1)}°`):[]),
+                        ...(scopeStats.powerFactor!==null?detail('Power factor (pf)',scopeStats.powerFactor.toFixed(3)):[]),
                         ...detail('DC average Vdc',D.reading(scopeStats.vDc,'V')),
                         ...detail('Envelope (Vmin ↔ Vmax)',`${D.format(scopeStats.vMin,'V')} ↔ ${D.format(scopeStats.vMax,'V')}`),
                         ...(scopeStats.freq!==null?detail('Frequency',D.format(scopeStats.freq,'Hz')):[])
                     );
                 }
                 if(r){details.push(...detail('Terminal A',D.format(r.va,'V')+(solution.nodeVoltages[simulation.compiled.netOf.get(c.terminals[0])]?.local?' · local':'')),...detail('Terminal B',D.format(r.vb,'V')+(solution.nodeVoltages[simulation.compiled.netOf.get(c.terminals[1])]?.local?' · local':'')));}
+                if(c.type==='rheostat')details.push(...detail('Wiper position',`${Math.round((c.wiper??0.5)*100)}%`),...detail('Active resistance',D.format(r?.effectiveResistance??(c.value*(c.wiper??0.5)),'Ω')));
+                if(c.type==='ammeter')details.push(...detail('Measured current',D.reading(r?.measuredCurrent,'A')),...detail('Shunt burden drop',D.reading(r?.burdenVoltage,'V')));
+                if(c.type==='voltmeter')details.push(...detail('Measured voltage',D.reading(r?.measuredVoltage,'V')),...detail('Input impedance','10 MΩ'));
+                if(c.type==='ohmmeter')details.push(...detail('Equivalent resistance Req',!r?'Unavailable':r.liveWarning?'LIVE! Turn off sources':r.openCircuit?'OL (Open circuit)':D.format(r.measuredResistance,'Ω')),...detail('Test bridge','1.0 V / 1 kΩ'));
                 if(c.type==='capacitor')details.push(...detail('Charge',D.format(Math.abs(r?.charge??NaN),'C')),...detail('Stored energy',D.format(r?.energy,'J')),...detail('State',!r?'Unavailable':Math.abs(r.power||0)<1e-12?'Holding':r.power>0?'Charging':'Discharging'));
                 if(c.type==='inductor')details.push(...detail('Magnetic flux Φ',D.format(Math.abs(r?.flux??NaN),'Wb')),...detail('Magnetic energy ½LI²',D.format(r?.energy,'J')),...detail('State',!r?'Unavailable':Math.abs(r.voltage||0)<1e-6?'Steady DC field':r.power>0?'Building magnetic field':'Releasing magnetic energy'));
                 if(['voltage','ac','current'].includes(c.type)&&shown)details.push(...detail('Source',shown.state));
                 if(c.type==='ac'&&r)details.push(...detail('Peak voltage',D.format(c.value,'V')),...detail('RMS voltage',D.format(r.rmsVoltage,'V')),...detail('Frequency',D.format(c.frequency,'Hz')),...detail('Phase',`${c.phase||0}°`));
-                if(c.type==='diode')details.push(...detail('Forward drop Vf',D.format(c.value,'V')),...detail('State',!r?'Unavailable':r.conducting?'Forward biased (ON)':'Reverse biased (OFF)'));
+                if(c.type==='fuse')details.push(...detail('Rated current',D.format(c.value,'A')),...detail('Fuse state',!r?'Unavailable':r.blown?(r.tripped?'BLOWN (overcurrent tripped!)':'BLOWN (open)'):'Intact (conducting)'));
+                if(c.type==='diode'||c.type==='schottky')details.push(...detail('Forward drop Vf',D.format(c.value,'V')),...detail('State',!r?'Unavailable':r.conducting?'Forward biased (ON)':'Reverse biased (OFF)'));
                 if(c.type==='led')details.push(...detail('Forward drop Vf',D.format(c.value,'V')),...detail('Optical output',!r?'Unavailable':r.overloaded?'OVERLOAD (>50 mA!)':r.conducting?`Emitting (${Number((D.ledBrightness(r)*100).toPrecision(3))}%)`:'Dark (OFF)'));
                 if(c.type==='zener')details.push(...detail('Zener breakdown Vz',D.format(c.value,'V')),...detail('Conduction mode',!r?'Unavailable':r.conductionMode||'Reverse OFF'));
                 if(c.type==='switch')details.push(...detail('State',c.closed?'Closed':'Open'));
-                if(c.type==='lamp')details.push(...detail('Lamp',!r?'Unavailable':D.lampBrightness(r)>0?'Lit':'Off'),...detail('Glow',!r?'Unavailable':`${Number((D.lampBrightness(r)*100).toPrecision(3))}%`));
+                if(c.type==='pushbutton')details.push(...detail('Momentary state',c.closed?'Pressed (closed)':'Released (open)'));
+                if(c.type==='lamp')details.push(...detail('Lamp',!r?'Unavailable':D.lampBrightness(r)>0?'Lit':'Off'),...detail('Glow',!r?'Unavailable':`${Number((D.lampBrightness(r)*100).toPrecision(3))}%`),...(c.nonlinear&&r?[...detail('Dynamic resistance R(T)',D.format(r.effectiveResistance,'Ω')),...detail('Filament temp',`${Math.round(r.temperatureK||300)} K`)]:[]));
                 if(solution?.initialCurrentEstimate)details.push(...detail('Initial current','Right-limit estimate'));
             }
         }else if(selected?.kind==='wire'){
@@ -1066,7 +1296,7 @@
             const previous=simulation.state;
             try{
                 const state=simulation.advance(stepTarget??targetTime,{budgetMs:8,maxAttempts:120});
-                if($('motionToggle').checked&&!reducedMotion.matches)motion.advance(state.acceptedSolution,state.time-previous.time,previous.acceptedSolution);
+                if($('motionToggle').checked&&!reducedMotion.matches)motion.advanceVisual(state.acceptedSolution,state.time-previous.time,previous.acceptedSolution,simulation.compiled,dt,Number($('timeScale').value));
                 recordStateSamples(state);
                 if(state.behind)message('Calculating transient response · '+D.format((stepTarget??targetTime)-state.time,'s')+' behind target.');
                 else{if(stepTarget!==null){stepTarget=null;sync();}readyMessage();}

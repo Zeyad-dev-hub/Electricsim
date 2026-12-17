@@ -17,8 +17,15 @@
     }
     function terminalExit(doc,end){
         const c=doc.components.find(c=>c.id===end.componentId);if(!c)return end;
-        const angle=c.rotation*Math.PI/180,sign=c.type==='transformer'?(end.index<2?-1:1):(end.index?1:-1);
-        return {x:end.x+sign*24*Math.cos(angle),y:end.y+sign*24*Math.sin(angle)};
+        const angle=c.rotation*Math.PI/180;
+        let dx=0,dy=0;
+        if(c.type==='transformer'){dx=end.index<2?-24:24;}
+        else if(c.type==='seg7_led'){dx=end.index<7?-24:24;}
+        else if(c.type==='potentiometer'){if(end.index===0)dx=-24;else if(end.index===1)dx=24;else dy=-24;}
+        else if(c.type==='npn'||c.type==='nmos'){if(end.index===0)dx=-24;else if(end.index===1)dy=-24;else dy=24;}
+        else if(c.type==='pnp'||c.type==='pmos'){if(end.index===0)dx=-24;else if(end.index===1)dy=24;else dy=-24;}
+        else{dx=end.index?24:-24;}
+        return {x:end.x+dx*Math.cos(angle)-dy*Math.sin(angle),y:end.y+dx*Math.sin(angle)+dy*Math.cos(angle)};
     }
     function simplifyPath(points){
         const out=[];
@@ -36,7 +43,7 @@
     }
     function connectionPath(doc,start,end){
         const a=terminalExit(doc,start),b=terminalExit(doc,end);
-        const boxes=doc.components.map(c=>{const vertical=Math.abs(Math.sin(c.rotation*Math.PI/180))>.5,h=c.type==='transformer'?42:25;return {left:c.position.x-(vertical?h:42),right:c.position.x+(vertical?h:42),top:c.position.y-(vertical?42:h),bottom:c.position.y+(vertical?42:h)};});
+        const boxes=doc.components.map(c=>{const vertical=Math.abs(Math.sin(c.rotation*Math.PI/180))>.5,isSeg=c.type==='seg7_led',tall=c.type==='transformer'||(D.THREE_PIN_TYPES&&D.THREE_PIN_TYPES.includes(c.type)),h=isSeg?86:(tall?40:25),w=isSeg?44:42;return {left:c.position.x-(vertical?h:w),right:c.position.x+(vertical?h:w),top:c.position.y-(vertical?w:h),bottom:c.position.y+(vertical?w:h)};});
         const raw=[orthogonalPath([a,b]),orthogonalPath([a,b],true)];
         // Try lanes outside symbol bodies before accepting a route through a symbol.
         for(const box of boxes){

@@ -20,7 +20,8 @@
         'ic555', 'opamp',
         'coin3v', 'reg33', 'schottky', 'pmos', 'optocoupler',
         'dip4_bb', 'tilt', 'pir', 'tmp36', 'led_bar',
-        'vib_motor', 'servo', 'l293d', 'scope_mini'
+        'vib_motor', 'servo', 'l293d', 'scope_mini',
+        'func_gen', 'curr_src'
     ]);
 
     function validateElectronicsDoc(doc) {

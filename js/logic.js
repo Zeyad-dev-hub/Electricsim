@@ -182,6 +182,7 @@
         if (topologyChanged) {
             renderer.invalidate();
             editedTruthByOutput.clear();
+            if (simPropagator) simPropagator.reset();
         }
         ensureFocusedOutput();
         const evalOpts = {
@@ -298,7 +299,7 @@
                 }
             }
         }
-        syncInspector();
+        if (!opts.clockTick) syncInspector();
         syncFooter();
         scheduleRender();
     }
@@ -3156,6 +3157,7 @@
 
     // Live Clock Generator Engine + Transport Controls
     function stepAllClocks(force = false) {
+        if (!force && document.hidden) return;
         // Only pause clocks during an actual spatial drag (not while clicking switches or holding buttons!)
         if (!force && dragState && dragState.moved) return;
         const current = doc();

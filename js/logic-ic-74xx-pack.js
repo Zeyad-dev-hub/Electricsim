@@ -190,6 +190,10 @@
                 1: 'DIR', 2: 'A0', 3: 'A1', 4: 'A2', 5: 'A3', 6: 'A4', 7: 'A5', 8: 'A6', 9: 'A7', 10: 'GND',
                 11: 'B7', 12: 'B6', 13: 'B5', 14: 'B4', 15: 'B3', 16: 'B2', 17: 'B1', 18: 'B0', 19: 'OE\'', 20: 'VCC'
             },
+            pinRoles: {
+                2: 'io', 3: 'io', 4: 'io', 5: 'io', 6: 'io', 7: 'io', 8: 'io', 9: 'io',
+                11: 'io', 12: 'io', 13: 'io', 14: 'io', 15: 'io', 16: 'io', 17: 'io', 18: 'io'
+            },
             outputs: [2, 3, 4, 5, 6, 7, 8, 9, 11, 12, 13, 14, 15, 16, 17, 18], gates: []
         },
 
@@ -227,7 +231,9 @@
                 1: 'B', 2: 'C', 3: 'LT\'', 4: 'BI\'', 5: 'RBI\'', 6: 'D', 7: 'A', 8: 'GND',
                 9: 'e', 10: 'd', 11: 'c', 12: 'b', 13: 'a', 14: 'g', 15: 'f', 16: 'VCC'
             },
-            outputs: [13, 12, 11, 10, 9, 15, 14], gates: []
+            pinRoles: { 4: 'io' },
+            openCollectorPins: [4],
+            outputs: [13, 12, 11, 10, 9, 15, 14, 4], gates: []
         },
         '74139': {
             model: '74139', partNumber: 'SN74LS139N',
@@ -987,20 +993,17 @@
                 const ltN = P(3, 1), biN = P(4, 1), rbiN = P(5, 1);
                 const val = (P(6, 0) << 3) | (P(2, 0) << 2) | (P(1, 0) << 1) | P(7, 0);
                 let mask = 0;
-                const rboBlank = activeLow && (ltN !== 0 && rbiN === 0 && val === 0);
+                const rboBlank = (ltN !== 0 && rbiN === 0 && val === 0);
                 if (biN === 0 || rboBlank) mask = 0;
                 else if (ltN === 0) mask = 0b1111111;
-                else if (val === 0 && rbiN === 0) mask = 0;
                 else mask = SEG7_TABLE[val & 0x0f];
                 const segPins = [13, 12, 11, 10, 9, 15, 14]; // a..g
                 for (let i = 0; i < 7; i++) {
                     const lit = Boolean(mask & (1 << i));
                     outPins.set(segPins[i], activeLow ? (lit ? 0 : 1) : (lit ? 1 : 0));
                 }
-                if (activeLow) {
-                    // Bidirectional Open-Collector BI'/RBO' on Pin 4: pulls LOW during ripple blanking, Hi-Z release otherwise
-                    outPins.set(4, rboBlank ? 0 : 1);
-                }
+                // Bidirectional Open-Collector BI'/RBO' on Pin 4 (both 7447 & 7448)
+                outPins.set(4, rboBlank ? 0 : 1);
                 summary = (biN === 0 || rboBlank) ? 'BLANK' : ltN === 0 ? 'LAMP TEST' : `DIGIT=${val <= 9 ? val : 'SYM'}`;
                 return { outPins, summary };
             }
@@ -1828,6 +1831,15 @@
             }
             default:
                 return null;
+        }
+    }
+
+    // Stamp declarative electrical family profiles (SCHMITT / CMOS / TTL) onto catalog specs
+    const SCHMITT_SET = new Set(['7413', '7414', '7418', '7419', '7424', '74132']);
+    const CMOS_SET = new Set(['4017', '744060', '744094']);
+    for (const [model, spec] of Object.entries(EXTRA_74XX_CATALOG)) {
+        if (!spec.family) {
+            spec.family = SCHMITT_SET.has(model) ? 'SCHMITT' : CMOS_SET.has(model) ? 'CMOS' : 'TTL';
         }
     }
 

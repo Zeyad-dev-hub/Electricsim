@@ -914,8 +914,8 @@
         ctx.strokeStyle = '#94a3b8';
         ctx.lineWidth = 1.8;
         ctx.stroke();
-        // Knob indicator angle proportional to 0..12V
-        const kAng = (-135 + (Math.min(12, Math.max(0, vSet)) / 12) * 270) * (Math.PI / 180);
+        // Knob indicator angle proportional to 0..24V
+        const kAng = (-135 + (Math.min(24, Math.max(0, vSet)) / 24) * 270) * (Math.PI / 180);
         ctx.save();
         ctx.translate(knobX, knobY);
         ctx.rotate(kAng);
@@ -940,7 +940,7 @@
         ctx.fillStyle = '#94a3b8';
         ctx.font = '800 11px "Inter", sans-serif';
         ctx.textAlign = 'center';
-        ctx.fillText('REGULATED DC BENCH PSU · 0–12V', -16, top + 98);
+        ctx.fillText('REGULATED DC BENCH PSU · 0–24V', -16, top + 98);
 
         // Shrouded Machined Banana Binding Posts at (-54, 90) and (+54, 90)
         drawMetalLeg(ctx, [{ x: -54, y: 66 }, { x: -54, y: 90 }], 4.4);

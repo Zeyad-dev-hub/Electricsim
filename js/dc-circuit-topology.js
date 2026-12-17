@@ -9,7 +9,7 @@
         const errors=D.validateDocument(doc);if(errors.length)throw new Error(errors.join(' '));
         const points=D.endpoints(doc),uf=new UnionFind([...points.keys()]);
         const links=doc.wires.map(w=>({id:w.id,a:w.fromEndpoint,b:w.toEndpoint,type:'wire'}));
-        for(const c of doc.components)if(c.type==='switch'&&c.closed)links.push({id:c.id,a:c.terminals[0],b:c.terminals[1],type:'switch'});
+        for(const c of doc.components)if((c.type==='switch'||c.type==='pushbutton')&&c.closed)links.push({id:c.id,a:c.terminals[0],b:c.terminals[1],type:'switch'});
         for(const l of links)uf.join(l.a,l.b);
         for(let i=1;i<doc.referenceEndpoints.length;i++){
             const a=doc.referenceEndpoints[0],b=doc.referenceEndpoints[i];
@@ -29,6 +29,16 @@
                     sa:netOf.get(c.terminals[2]),sb:netOf.get(c.terminals[3]),
                     ratio
                 });
+            }else if(c.type==='seg7_led'){
+                const pinNets=c.terminals.map(t=>netOf.get(t));
+                components.push({...c,pinNets,a:pinNets[0],b:pinNets[7]});
+            }else if(D.THREE_PIN_TYPES&&D.THREE_PIN_TYPES.includes(c.type)){
+                components.push({
+                    ...c,
+                    a:netOf.get(c.terminals[0]),
+                    b:netOf.get(c.terminals[1]),
+                    c:netOf.get(c.terminals[2])
+                });
             }else components.push({...c,a:netOf.get(c.terminals[0]),b:netOf.get(c.terminals[1])});
         }
         return {document:D.clone(doc),points,netOf,nets,components,links};
@@ -38,7 +48,12 @@
         for(const c of compiled.components){
             if(c.type==='transformer'){
                 uf.join(c.a,c.b);uf.join(c.sa,c.sb);
-            }else if(c.type!=='switch'&&(mode!=='dc'||c.type!=='capacitor'))uf.join(c.a,c.b);
+            }else if(c.type==='seg7_led'){
+                const com=c.pinNets[7];
+                for(let k=0;k<7;k++)uf.join(c.pinNets[k],com);
+            }else if(D.THREE_PIN_TYPES&&D.THREE_PIN_TYPES.includes(c.type)){
+                uf.join(c.a,c.b);uf.join(c.a,c.c);
+            }else if(c.type!=='switch'&&c.type!=='pushbutton'&&(mode!=='dc'||c.type!=='capacitor'))uf.join(c.a,c.b);
         }
         const groups=new Map();for(const n of compiled.nets){const key=uf.find(n.id);if(!groups.has(key))groups.set(key,[]);groups.get(key).push(n);}
         const domains=[...groups.values()].map((nets,i)=>({id:i,nets:nets.map(n=>n.id),reference:(nets.find(n=>n.ground)||nets[0]).id,local:!nets.some(n=>n.ground)}));
@@ -54,8 +69,26 @@
                 if(is!==null&&Number.isFinite(is)){injections.set(c.terminals[2],injections.get(c.terminals[2])+is);injections.set(c.terminals[3],injections.get(c.terminals[3])-is);}
                 continue;
             }
+            if(c.type==='seg7_led'){
+                const segI=r?.segCurrents||[];
+                let total=0;
+                for(let k=0;k<7;k++){
+                    const ik=segI[k];
+                    if(Number.isFinite(ik)){injections.set(c.terminals[k],injections.get(c.terminals[k])+ik);total+=ik;}
+                }
+                injections.set(c.terminals[7],injections.get(c.terminals[7])-total);
+                continue;
+            }
+            if(D.THREE_PIN_TYPES&&D.THREE_PIN_TYPES.includes(c.type)){
+                // Terminal currents entering the component from the attached wires (ia + ib + ic === 0)
+                const ia=r?.ia,ib=r?.ib,ic=r?.ic;
+                if(Number.isFinite(ia))injections.set(c.terminals[0],injections.get(c.terminals[0])+ia);
+                if(Number.isFinite(ib))injections.set(c.terminals[1],injections.get(c.terminals[1])+ib);
+                if(Number.isFinite(ic))injections.set(c.terminals[2],injections.get(c.terminals[2])+ic);
+                continue;
+            }
             const i=r?.current;
-            if(i!==null&&Number.isFinite(i)&&c.type!=='switch'){injections.set(c.terminals[0],injections.get(c.terminals[0])+i);injections.set(c.terminals[1],injections.get(c.terminals[1])-i);}
+            if(i!==null&&Number.isFinite(i)&&c.type!=='switch'&&c.type!=='pushbutton'){injections.set(c.terminals[0],injections.get(c.terminals[0])+i);injections.set(c.terminals[1],injections.get(c.terminals[1])-i);}
         }
         let maxKCL=0;
         for(const net of compiled.nets){
@@ -92,11 +125,21 @@
     function traceBranches(compiled,results,wireResults){
         const compEdges=[];
         for(const c of compiled.components){
-            if(c.type==='switch')continue;
+            if(c.type==='switch'||c.type==='pushbutton')continue;
             if(c.type==='transformer'){
                 const r=results[c.id];
                 compEdges.push({id:`${c.id}:primary`,a:c.terminals[0],b:c.terminals[1],type:'component',current:r?.primaryCurrent??null});
                 compEdges.push({id:`${c.id}:secondary`,a:c.terminals[2],b:c.terminals[3],type:'component',current:r?.secondaryCurrent??null});
+            }else if(c.type==='seg7_led'){
+                const segI=results[c.id]?.segCurrents||[];
+                for(let k=0;k<7;k++)compEdges.push({id:`${c.id}:s${k}`,a:c.terminals[k],b:c.terminals[7],type:'component',current:segI[k]??null});
+            }else if(c.type==='potentiometer'){
+                const r=results[c.id];
+                compEdges.push({id:`${c.id}:aw`,a:c.terminals[0],b:c.terminals[2],type:'component',current:r?.iAW??null});
+                compEdges.push({id:`${c.id}:wb`,a:c.terminals[2],b:c.terminals[1],type:'component',current:r?.iWB??null});
+            }else if(D.THREE_PIN_TYPES&&D.THREE_PIN_TYPES.includes(c.type)){
+                const r=results[c.id];
+                compEdges.push({id:`${c.id}:ce`,a:c.terminals[1],b:c.terminals[2],type:'component',current:r?.ib??null});
             }else compEdges.push({id:c.id,a:c.terminals[0],b:c.terminals[1],type:'component',current:results[c.id]?.current??null});
         }
         const edges=[...compiled.links.filter(l=>l.type!=='reference').map(l=>({...l,current:wireResults[l.id]?.current??null})),...compEdges];

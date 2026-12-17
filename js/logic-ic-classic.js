@@ -2,6 +2,9 @@
     'use strict';
 
     const GRID = 18;
+    const SimCore = (typeof module !== 'undefined' && module.exports && typeof require === 'function')
+        ? require('./sim-core.js')
+        : (root.SimCore || null);
     const PropagatorMod = (typeof module !== 'undefined' && module.exports && typeof require === 'function')
         ? require('./logic-propagator.js')
         : (root.LogicPropagator || null);
@@ -1679,22 +1682,31 @@
             const capToVcc = capVccF > 0 && capGndF === 0;
 
             // Control voltage thresholds (default 2/3 VCC = 3.333V, 1/3 VCC = 1.667V)
-            // Shorting Pin 5 (CTRL) directly to GND collapses the comparator threshold to 0V and halts oscillation!
+            // Shorting Pin 5 (CTRL) directly to GND collapses comparator threshold to 0V; tying directly to VCC sets 5.0V (halting oscillation).
             const ctrlShortedGnd = wireConnectedPins.has(k5) && nCtrl !== undefined && gndNets.has(nCtrl);
+            const ctrlTiedVcc = wireConnectedPins.has(k5) && nCtrl !== undefined && (nCtrl === nVcc || vccNets.has(nCtrl));
             let vHi = (5 * 2) / 3;
-            if (!ctrlShortedGnd && wireConnectedPins.has(k5) && nCtrl !== undefined && nCtrl !== nGnd && nCtrl !== nVcc) {
+            if (ctrlTiedVcc) {
+                vHi = 5.0;
+            } else if (!ctrlShortedGnd && wireConnectedPins.has(k5) && nCtrl !== undefined && nCtrl !== nGnd) {
                 const ctrlFixed = new Map();
                 for (const vn of vccNets) ctrlFixed.set(vn, 5);
                 for (const gn of gndNets) ctrlFixed.set(gn, 0);
-                // Temporarily include internal 5k (VCC->5) and 10k (5->GND) divider
-                const savedAdj = rcResAdj[nCtrl];
-                const hasResOnCtrl = savedAdj.length > 0;
-                if (hasResOnCtrl) {
-                    rcResAdj[nCtrl] = [...savedAdj, { nb: nVcc, g: 1 / 5000 }, { nb: nGnd, g: 1 / 10000 }];
-                    const cTh = solveRcThevenin(nCtrl, ctrlFixed);
-                    rcResAdj[nCtrl] = savedAdj;
-                    if (cTh.vTh !== null && Number.isFinite(cTh.vTh)) {
-                        vHi = Math.max(0.5, Math.min(4.5, cTh.vTh));
+                for (const [pk, bit] of icOutputDrivers.entries()) {
+                    const ni = pinToNet.get(pk);
+                    if (ni !== undefined && !ctrlFixed.has(ni)) ctrlFixed.set(ni, bit ? 5 : 0);
+                }
+                if (ctrlFixed.has(nCtrl)) {
+                    vHi = Math.max(0.2, Math.min(5.0, ctrlFixed.get(nCtrl)));
+                } else {
+                    const savedAdj = rcResAdj[nCtrl];
+                    if (savedAdj.length > 0) {
+                        rcResAdj[nCtrl] = [...savedAdj, { nb: nVcc, g: 1 / 5000 }, { nb: nGnd, g: 1 / 10000 }];
+                        const cTh = solveRcThevenin(nCtrl, ctrlFixed);
+                        rcResAdj[nCtrl] = savedAdj;
+                        if (cTh.vTh !== null && Number.isFinite(cTh.vTh)) {
+                            vHi = Math.max(0.5, Math.min(4.95, cTh.vTh));
+                        }
                     }
                 }
             }
@@ -2401,6 +2413,18 @@
             return { outPins, summary };
         }
 
+        // Persistent IslandNodalSolver cache within this evaluation:
+        // When only digital driver 0/1 boundary voltages change (same strong-boundary set),
+        // conductances G stay identical so island LU factors are reused in O(k²) via RHS-only solves!
+        let _passiveSig = '';
+        let _passiveSolver = null;
+        let _passiveNodes = null;
+        let _passiveNetToLocal = null;
+        let _passiveTouched = null;
+        let _passiveCapMeta = null;
+        let _passiveFactorTotal = 0;
+        let _passiveSolveTotal = 0;
+
         function resolveNets() {
             const netState = nets.map(net => {
                 let hasStrong1 = false;
@@ -2462,17 +2486,35 @@
             }
 
             // Conductance-weighted resistive voltage relaxation across all resistors:
-            // - Supports pull-ups, pull-downs, series LED/lamp limiting, and voltage dividers
-            // - NEVER shorts strong +5V to GND across a resistor!
+            // Exact Island-Partitioned Nodal Solve via SimCore when Resistors or Capacitors are present!
+            // - Supports pull-ups, pull-downs, arbitrary voltage dividers, RC debouncers & Schmitt RC oscillators
+            // - Contended ('E') nets NEVER leak fake +5V across resistors
+            // - True ground requires <= 1 kOhm total path impedance (10k resistor won't falsely power an IC GND pin!)
             const netV = new Array(nets.length).fill(null);
             const hasStrong = new Array(nets.length).fill(false);
             const hasResGnd = new Array(nets.length).fill(false);
+            const hasPassive = new Array(nets.length).fill(false);
+
+            // Identify NE555 timing caps (already integrated analytically by NE555) so we don't double-stamp them
+            const ne555CapIds = new Set();
+            for (const c of doc.components) {
+                if (c.kind === 'ic' && c.model === 'NE555') {
+                    const nTh = pinToNet.get(`${c.id}:6`);
+                    if (nTh !== undefined) {
+                        for (const cl of capacitorLinks) {
+                            const na = pinToNet.get(cl.aKey), nb = pinToNet.get(cl.bKey);
+                            if (na === nTh || nb === nTh) ne555CapIds.add(cl.comp.id);
+                        }
+                    }
+                }
+            }
+            const activeCaps = dt > 0 ? capacitorLinks.filter(cl => !ne555CapIds.has(cl.comp.id)) : [];
 
             for (let i = 0; i < nets.length; i++) {
                 const st = netState[i];
                 if (st.hasStrong1 && st.hasStrong0) {
                     hasStrong[i] = true;
-                    netV[i] = 5;
+                    netV[i] = null; // Contended net: do NOT inject fake +5V into resistor neighbors!
                 } else if (st.hasStrong1) {
                     hasStrong[i] = true;
                     netV[i] = 5;
@@ -2483,58 +2525,181 @@
                 }
             }
 
-            if (resistorLinks.length > 0) {
-                const resAdj = Array.from({ length: nets.length }, () => []);
+            if (resistorLinks.length > 0 || activeCaps.length > 0) {
+                const passiveNodes = [];
+                const netToLocal = new Map();
                 for (const rl of resistorLinks) {
-                    const na = pinToNet.get(rl.aKey);
-                    const nb = pinToNet.get(rl.bKey);
+                    const na = pinToNet.get(rl.aKey), nb = pinToNet.get(rl.bKey);
                     if (na === undefined || nb === undefined || na === nb) continue;
-                    const g = 1 / rl.ohms;
-                    resAdj[na].push({ nb, g });
-                    resAdj[nb].push({ nb: na, g });
+                    hasPassive[na] = true; hasPassive[nb] = true;
+                    if (!hasStrong[na] && !netToLocal.has(na)) { netToLocal.set(na, passiveNodes.length); passiveNodes.push(na); }
+                    if (!hasStrong[nb] && !netToLocal.has(nb)) { netToLocal.set(nb, passiveNodes.length); passiveNodes.push(nb); }
+                }
+                for (const cl of activeCaps) {
+                    const na = pinToNet.get(cl.aKey), nb = pinToNet.get(cl.bKey);
+                    if (na === undefined || nb === undefined || na === nb) continue;
+                    hasPassive[na] = true; hasPassive[nb] = true;
+                    if (!hasStrong[na] && !netToLocal.has(na)) { netToLocal.set(na, passiveNodes.length); passiveNodes.push(na); }
+                    if (!hasStrong[nb] && !netToLocal.has(nb)) { netToLocal.set(nb, passiveNodes.length); passiveNodes.push(nb); }
                 }
 
-                for (let iter = 0; iter < 24; iter++) {
-                    let maxDiff = 0;
-                    let gndChanged = false;
-                    for (let i = 0; i < nets.length; i++) {
-                        if (hasStrong[i] || resAdj[i].length === 0) continue;
-                        let num = 0;
-                        let den = 0;
-                        let gndPath = false;
-                        for (const edge of resAdj[i]) {
-                            const vj = netV[edge.nb];
-                            if (vj !== null) {
-                                num += edge.g * vj;
-                                den += edge.g;
-                            }
-                            if (hasResGnd[edge.nb]) gndPath = true;
-                        }
-                        // Include super-weak (1 MΩ) fallback from open series switches / DIP-4 weak low
-                        const st = netState[i];
-                        if (st.hasWeak1 && !st.hasWeak0) { num += 1e-6 * 5; den += 1e-6; }
-                        else if (st.hasWeak0 && !st.hasWeak1) { den += 1e-6; }
-
-                        if (den > 0) {
-                            const nextV = num / den;
-                            if (netV[i] === null || Math.abs(nextV - netV[i]) > maxDiff) {
-                                maxDiff = netV[i] === null ? 5 : Math.abs(nextV - netV[i]);
-                            }
-                            netV[i] = nextV;
-                        }
-                        if (gndPath && !hasResGnd[i]) {
-                            hasResGnd[i] = true;
-                            gndChanged = true;
-                        }
+                if (passiveNodes.length > 0 && SimCore) {
+                    // Build structural signature of conductances (independent of boundary 0V vs 5V RHS values!)
+                    let sig = `${dt}|`;
+                    for (let li = 0; li < passiveNodes.length; li++) {
+                        const nid = passiveNodes[li];
+                        const st = netState[nid];
+                        sig += `${nid}:${(st.hasWeak0 && !st.hasWeak1) ? 1 : 0},`;
                     }
-                    if (maxDiff < 1e-4 && !gndChanged) break;
+                    sig += '|';
+                    for (const rl of resistorLinks) {
+                        const na = pinToNet.get(rl.aKey), nb = pinToNet.get(rl.bKey);
+                        if (na === undefined || nb === undefined || na === nb) continue;
+                        const sa = hasStrong[na] ? (netV[na] === null ? 'E' : 'S') : 'P';
+                        const sb = hasStrong[nb] ? (netV[nb] === null ? 'E' : 'S') : 'P';
+                        sig += `${sa}${sb}`;
+                    }
+                    for (const cl of activeCaps) {
+                        const na = pinToNet.get(cl.aKey), nb = pinToNet.get(cl.bKey);
+                        if (na === undefined || nb === undefined || na === nb) continue;
+                        const dtJumped = Number.isFinite(cl.comp._lastDt) && cl.comp._lastDt > 0 && Math.abs(dt - cl.comp._lastDt) / Math.max(dt, 1e-6) > 0.25;
+                        if (dtJumped || dt <= 0) cl.comp._trapReady = false;
+                        const sa = hasStrong[na] ? (netV[na] === null ? 'E' : 'S') : 'P';
+                        const sb = hasStrong[nb] ? (netV[nb] === null ? 'E' : 'S') : 'P';
+                        sig += `${sa}${sb}${cl.comp._trapReady ? 'T' : 'B'}`;
+                    }
+
+                    if (sig !== _passiveSig || !_passiveSolver) {
+                        const solver = new SimCore.IslandNodalSolver(passiveNodes.length);
+                        const touched = new Uint8Array(passiveNodes.length);
+                        const capMeta = new Map();
+
+                        const stampGOnly = (na, nb, g) => {
+                            const la = netToLocal.has(na) ? netToLocal.get(na) : -1;
+                            const lb = netToLocal.has(nb) ? netToLocal.get(nb) : -1;
+                            const vaFixed = hasStrong[na] ? netV[na] : null;
+                            const vbFixed = hasStrong[nb] ? netV[nb] : null;
+                            if ((hasStrong[na] && vaFixed === null) || (hasStrong[nb] && vbFixed === null)) return;
+                            if (la >= 0 && lb >= 0) {
+                                solver.stampG(la, lb, g);
+                            } else if (la >= 0 && vbFixed !== null) {
+                                solver.stampG(la, -1, g);
+                                touched[la] = 1;
+                            } else if (lb >= 0 && vaFixed !== null) {
+                                solver.stampG(lb, -1, g);
+                                touched[lb] = 1;
+                            }
+                        };
+
+                        for (const rl of resistorLinks) {
+                            const na = pinToNet.get(rl.aKey), nb = pinToNet.get(rl.bKey);
+                            if (na === undefined || nb === undefined || na === nb) continue;
+                            stampGOnly(na, nb, 1 / Math.max(1e-3, rl.ohms));
+                        }
+                        for (const cl of activeCaps) {
+                            const na = pinToNet.get(cl.aKey), nb = pinToNet.get(cl.bKey);
+                            if (na === undefined || nb === undefined || na === nb) continue;
+                            const vPrev = Number.isFinite(cl.comp._vc) ? cl.comp._vc : 0;
+                            const useTrap = Boolean(cl.comp._trapReady && Number.isFinite(cl.comp._iCap));
+                            const cmp = useTrap
+                                ? SimCore.ReactiveCompanion.capCompanionTrap(cl.farads, dt, vPrev, cl.comp._iCap, 0.5)
+                                : SimCore.ReactiveCompanion.capCompanionBE(cl.farads, dt, vPrev, 0.5);
+                            capMeta.set(cl.comp.id, { cmp, useTrap });
+                            stampGOnly(na, nb, cmp.gEq);
+                            if (netToLocal.has(na)) touched[netToLocal.get(na)] = 1;
+                            if (netToLocal.has(nb)) touched[netToLocal.get(nb)] = 1;
+                        }
+
+                        // Propagate reachability to fixed/energized sources so completely floating resistor islands stay null
+                        const resReach = Array.from({ length: passiveNodes.length }, () => []);
+                        for (const rl of resistorLinks) {
+                            const la = netToLocal.get(pinToNet.get(rl.aKey));
+                            const lb = netToLocal.get(pinToNet.get(rl.bKey));
+                            if (la !== undefined && lb !== undefined) { resReach[la].push(lb); resReach[lb].push(la); }
+                        }
+                        for (const cl of activeCaps) {
+                            const la = netToLocal.get(pinToNet.get(cl.aKey));
+                            const lb = netToLocal.get(pinToNet.get(cl.bKey));
+                            if (la !== undefined && lb !== undefined) { resReach[la].push(lb); resReach[lb].push(la); }
+                        }
+                        for (let li = 0; li < passiveNodes.length; li++) {
+                            const st = netState[passiveNodes[li]];
+                            if (st.hasWeak0 && !st.hasWeak1) { solver.stampG(li, -1, 1e-6); touched[li] = 1; }
+                        }
+                        const q = [];
+                        for (let li = 0; li < passiveNodes.length; li++) if (touched[li]) q.push(li);
+                        for (let qi = 0; qi < q.length; qi++) {
+                            for (const nb of resReach[q[qi]]) {
+                                if (!touched[nb]) { touched[nb] = 1; q.push(nb); }
+                            }
+                        }
+                        solver.snapshotStatic();
+                        _passiveSig = sig;
+                        _passiveSolver = solver;
+                        _passiveNodes = passiveNodes;
+                        _passiveNetToLocal = netToLocal;
+                        _passiveTouched = touched;
+                        _passiveCapMeta = capMeta;
+                    } else {
+                        _passiveSolver.restoreStaticRHSOnly();
+                    }
+
+                    // Stamp ONLY RHS currents (boundary voltages + capacitor history iEq) — ZERO LU refactor!
+                    const solver = _passiveSolver;
+                    const locMap = _passiveNetToLocal;
+                    const stampRhsTwo = (na, nb, g, iEq = 0) => {
+                        const la = locMap.has(na) ? locMap.get(na) : -1;
+                        const lb = locMap.has(nb) ? locMap.get(nb) : -1;
+                        const vaFixed = hasStrong[na] ? netV[na] : null;
+                        const vbFixed = hasStrong[nb] ? netV[nb] : null;
+                        if ((hasStrong[na] && vaFixed === null) || (hasStrong[nb] && vbFixed === null)) return;
+                        if (la >= 0 && lb >= 0) {
+                            if (iEq !== 0) solver.stampI(la, lb, iEq);
+                        } else if (la >= 0 && vbFixed !== null) {
+                            solver.stampI(la, -1, g * vbFixed + iEq);
+                        } else if (lb >= 0 && vaFixed !== null) {
+                            solver.stampI(lb, -1, g * vaFixed - iEq);
+                        }
+                    };
+                    for (const rl of resistorLinks) {
+                        const na = pinToNet.get(rl.aKey), nb = pinToNet.get(rl.bKey);
+                        if (na === undefined || nb === undefined || na === nb) continue;
+                        stampRhsTwo(na, nb, 1 / Math.max(1e-3, rl.ohms), 0);
+                    }
+                    for (const cl of activeCaps) {
+                        const na = pinToNet.get(cl.aKey), nb = pinToNet.get(cl.bKey);
+                        if (na === undefined || nb === undefined || na === nb) continue;
+                        const meta = _passiveCapMeta.get(cl.comp.id);
+                        if (meta) stampRhsTwo(na, nb, meta.cmp.gEq, meta.cmp.iEq);
+                    }
+
+                    const prevF = solver.factorCount;
+                    const sol = solver.solve();
+                    _passiveFactorTotal += (solver.factorCount - prevF);
+                    _passiveSolveTotal++;
+                    for (let li = 0; li < _passiveNodes.length; li++) {
+                        if (_passiveTouched[li]) netV[_passiveNodes[li]] = sol[li];
+                    }
+                }
+
+                // True ground return propagation through low-resistance paths (<= 1 kOhm) only
+                let gndChanged = true;
+                while (gndChanged) {
+                    gndChanged = false;
+                    for (const rl of resistorLinks) {
+                        if (rl.ohms > 1000) continue;
+                        const na = pinToNet.get(rl.aKey), nb = pinToNet.get(rl.bKey);
+                        if (na === undefined || nb === undefined) continue;
+                        if (hasResGnd[na] && !hasStrong[nb] && !hasResGnd[nb]) { hasResGnd[nb] = true; gndChanged = true; }
+                        if (hasResGnd[nb] && !hasStrong[na] && !hasResGnd[na]) { hasResGnd[na] = true; gndChanged = true; }
+                    }
                 }
             }
 
             for (let i = 0; i < nets.length; i++) {
                 const net = nets[i];
                 const { hasStrong1, hasStrong0, hasWeak1, hasWeak0, hasErr } = netState[i];
-
+                net.voltage = netV[i];
                 net.conflict = (hasStrong1 && hasStrong0) || hasErr;
                 if (net.conflict) {
                     net.value = 'E'; // 4-state contention / ERROR value
@@ -2548,7 +2713,8 @@
                 } else if (netV[i] !== null) {
                     net.value = netV[i] >= 2.0 ? 1 : 0;
                     net.hasTrueGround = Boolean(net.value === 0 && hasResGnd[i]);
-                } else if (hasWeak1) {
+                } else if (hasWeak1 && !hasPassive[i]) {
+                    // Open-collector unloaded gentle weak HIGH (when a resistor IS wired, resistor network governs!)
                     net.value = 1;
                     net.hasTrueGround = false;
                 } else if (hasWeak0) {
@@ -2658,6 +2824,25 @@
 
                     const gateResults = new Map();
                     if (!powered && comp._gateOut) comp._gateOut = {};
+                    if (!powered && comp._schmittIn) comp._schmittIn = null;
+                    const family = SimCore ? SimCore.MixedSignalBridge.getFamily(comp.model, spec) : null;
+                    const getGatePinVal = pinKey => {
+                        if (family && family.schmitt) {
+                            const netIdx = pinToNet.get(pinKey);
+                            const net = netIdx !== undefined ? nets[netIdx] : null;
+                            if (net && net.conflict) return 'E';
+                            if (net && Number.isFinite(net.voltage)) {
+                                const prevBit = comp._schmittIn ? comp._schmittIn[pinKey] : null;
+                                const bit = SimCore.MixedSignalBridge.classifyVoltage(net.voltage, prevBit, family, 5.0, true);
+                                if (bit === 0 || bit === 1) {
+                                    if (!comp._schmittIn) comp._schmittIn = {};
+                                    comp._schmittIn[pinKey] = bit;
+                                    return bit;
+                                }
+                            }
+                        }
+                        return getPinValue(pinKey);
+                    };
                     for (const g of spec.gates) {
                         const outKey = `${comp.id}:${g.output}`;
                         if (!powered) {
@@ -2666,7 +2851,7 @@
                             continue;
                         }
 
-                        const inVals = g.inputs.map(p => getPinValue(`${comp.id}:${p}`));
+                        const inVals = g.inputs.map(p => getGatePinVal(`${comp.id}:${p}`));
                         const outVal = evalSingleGate(g.type, inVals);
                         gateResults.set(g.id, { outVal, inVals });
 
@@ -2717,7 +2902,10 @@
                 const spec = IC_CATALOG[comp.model];
                 if (!spec || !spec.msi) continue;
                 const st = icStates.get(comp.id);
-                if (!st || !st.powered) continue;
+                if (!st || !st.powered) {
+                    if (ripplePass === 0 && comp.state) comp.state = null;
+                    continue;
+                }
 
                 const { outPins, summary } = evalMsiIC(comp, spec, getPreEdgePinValue, 'commit', dt, monostableStepped);
                 st.msiSummary = summary;
@@ -2733,8 +2921,48 @@
             }
 
             if (!edgeChanged) break;
+            if (ripplePass === 15) isOscillating = true;
             resolveNets();
-            runCombinationalSettle(32, true);
+            runCombinationalSettle(128, true);
+        }
+
+        // Update stored voltages on non-NE555 general capacitors after transient settle (enables RC debouncers & Schmitt oscillators!)
+        if (dt > 0 && capacitorLinks.length > 0 && SimCore) {
+            const ne555Caps = new Set();
+            for (const c of doc.components) {
+                if (c.kind === 'ic' && c.model === 'NE555') {
+                    const nTh = pinToNet.get(`${c.id}:6`);
+                    if (nTh !== undefined) {
+                        for (const cl of capacitorLinks) {
+                            if (pinToNet.get(cl.aKey) === nTh || pinToNet.get(cl.bKey) === nTh) ne555Caps.add(cl.comp.id);
+                        }
+                    }
+                }
+            }
+            for (const cl of capacitorLinks) {
+                if (ne555Caps.has(cl.comp.id)) continue;
+                const na = pinToNet.get(cl.aKey), nb = pinToNet.get(cl.bKey);
+                if (na === undefined || nb === undefined) continue;
+                const va = nets[na]?.voltage, vb = nets[nb]?.voltage;
+                if (Number.isFinite(va) && Number.isFinite(vb)) {
+                    const vPrev = Number.isFinite(cl.comp._vc) ? cl.comp._vc : 0;
+                    const meta = _passiveCapMeta && _passiveCapMeta.get(cl.comp.id);
+                    if (meta && meta.useTrap) {
+                        const upd = SimCore.ReactiveCompanion.updateCapVoltageTrap(vPrev, cl.comp._iCap, va - vb, cl.farads, dt, 0.5);
+                        cl.comp._vc = upd.vCap;
+                        cl.comp._iCap = upd.iBranch;
+                    } else {
+                        const upd = SimCore.ReactiveCompanion.updateCapVoltage(vPrev, va - vb, cl.farads, dt, 0.5);
+                        cl.comp._vc = upd.vCap;
+                        cl.comp._iCap = upd.iBranch;
+                    }
+                    cl.comp._vc = Number.isFinite(cl.comp._vc) ? Math.max(-500, Math.min(500, cl.comp._vc)) : 0;
+                    cl.comp._lastDt = dt;
+                    cl.comp._trapReady = true;
+                } else {
+                    cl.comp._trapReady = false;
+                }
+            }
         }
 
         // Persist settled basic-gate outputs for cross-coupled latch memory on subsequent ticks
@@ -2969,6 +3197,7 @@
             anyReverse,
             isOscillating,
             oscPoints,
+            passiveSolverStats: { factorCount: _passiveFactorTotal, solveCount: _passiveSolveTotal },
             telemetry: {
                 iccMa,
                 powerMw,
@@ -6911,7 +7140,7 @@
                 const rotBtn = $('icRotatePlacementBtn');
                 if (rotBtn) rotBtn.hidden = !isPlacementTool(tool);
             }
-            if (typeof recordChronoSample === 'function') recordChronoSample();
+            if (typeof recordChronoSample === 'function') recordChronoSample(false, dt);
             syncInspector(signalOnly);
             syncSidebarSummary(signalOnly);
             syncFooter();
@@ -7186,6 +7415,13 @@
             activePointers.clear();
             pinchState = null;
             if (dragState) {
+                if (dragState.heldButton) {
+                    const btn = currentDoc.components.find(c => c.id === dragState.id);
+                    if (btn && btn.pressed) {
+                        btn.pressed = false;
+                        recompute({ signalOnly: true });
+                    }
+                }
                 dragState = null;
                 scheduleRender();
             }
@@ -7392,9 +7628,13 @@
 
         $('icDeleteBtn')?.addEventListener('click', deleteSelected);
 
-        function syncInspector() {
+        function syncInspector(signalOnly = false) {
             const card = $('icInspectorCard');
             if (!card) return;
+            // Avoid clobbering an open dropdown menu during 33ms background timer updates
+            if (signalOnly && document.activeElement && card.contains(document.activeElement) && document.activeElement.tagName === 'SELECT') {
+                return;
+            }
             if (!selected) {
                 card.hidden = true;
                 return;
@@ -8122,7 +8362,7 @@
                 const heldButton = hitComp.kind === 'pushbutton';
                 if (heldButton) {
                     hitComp.pressed = true;
-                    evalData = evaluateICBench(currentDoc);
+                    recompute({ signalOnly: true });
                 }
                 dragState = {
                     type: 'moveComp',
@@ -8603,7 +8843,7 @@
         // Smooth real-time RC physics loop (~30 Hz) for NE555 timers and active 74121/74123 monostable one-shots!
         let lastRc555Ts = performance.now();
         setInterval(() => {
-            if (icMain.hidden || !clockRunning) {
+            if (icMain.hidden || document.hidden || !clockRunning) {
                 lastRc555Ts = performance.now();
                 return;
             }
@@ -8615,6 +8855,7 @@
             const dtSec = Math.min(0.06, Math.max(0.005, (now - lastRc555Ts) / 1000));
             lastRc555Ts = now;
             const hasTransientIc = currentDoc.components.some(c => {
+                if (c.kind === 'capacitor' || c.kind === 'capacitor_elec') return true;
                 if (c.kind !== 'ic') return false;
                 if (evalData && !evalData.icStates?.get(c.id)?.powered) return false;
                 if (c.model === 'NE555') {
@@ -8627,6 +8868,31 @@
                 return false;
             });
             if (!hasTransientIc) return;
+            const hasBenchCap = currentDoc.components.some(c => c.kind === 'capacitor' || c.kind === 'capacitor_elec');
+            const has555 = currentDoc.components.some(c => c.kind === 'ic' && c.model === 'NE555');
+            if (hasBenchCap && !has555 && window.SimCore && window.SimCore.NE555Core) {
+                let minCapF = Infinity, minResOhms = Infinity;
+                for (const c of currentDoc.components) {
+                    if (c.kind === 'capacitor' || c.kind === 'capacitor_elec') {
+                        const cf = Number(c.farads) || 10e-6;
+                        if (cf > 0 && cf < minCapF) minCapF = cf;
+                    } else if (c.kind === 'resistor') {
+                        const ro = Number(c.ohms) || 1000;
+                        if (ro >= 100 && ro < minResOhms) minResOhms = ro;
+                    }
+                }
+                const nSub = (Number.isFinite(minCapF) && Number.isFinite(minResOhms))
+                    ? Math.max(1, window.SimCore.NE555Core.recommendedSubsteps(dtSec, minResOhms, minCapF, 12))
+                    : 1;
+                if (nSub > 1) {
+                    const subDt = dtSec / nSub;
+                    for (let si = 0; si < nSub - 1; si++) {
+                        evalData = evaluateICBench(currentDoc, { dt: subDt });
+                    }
+                    recompute({ signalOnly: true, dt: subDt });
+                    return;
+                }
+            }
             recompute({ signalOnly: true, dt: dtSec });
         }, 33);
 
@@ -8638,7 +8904,7 @@
             if (!clockRunning) return;
             const halfPeriodMs = Math.max(100, Math.round(500 / clockFreqHz));
             clockTimerId = setInterval(() => {
-                if (icMain.hidden) return;
+                if (icMain.hidden || document.hidden) return;
                 tickBenchClocks();
             }, halfPeriodMs);
         }
@@ -8659,12 +8925,15 @@
             for (const clk of clocks) {
                 clk.value = clk.value ? 0 : 1;
             }
-            let anyRc = false;
+            let anyRc = currentDoc.components.some(c => c.kind === 'capacitor' || c.kind === 'capacitor_elec');
             for (const t of timers555) {
+                if (evalData && !evalData.icStates?.get(t.id)?.powered) continue;
+                if (evalData && evalData.pinValues?.get(`${t.id}:4`) === 0) continue; // RST' held LOW
                 if (!t.state) t.state = {};
-                if (t.state.mode555 === 'RC_ASTABLE' || t.state.mode555 === 'RC_MONOSTABLE') {
+                const m = t.state.mode555;
+                if (m === 'RC_ASTABLE' || m === 'RC_MONOSTABLE') {
                     anyRc = true;
-                } else {
+                } else if (m === 'DIGITAL_ASTABLE') {
                     t.state.q555 = t.state.q555 ? 0 : 1;
                 }
             }
@@ -8745,8 +9014,9 @@
             return sigs;
         }
 
-        function recordChronoSample(forceRecord = false) {
+        function recordChronoSample(forceRecord = false, dtSec = 0) {
             if (!chronoRecorder || !chronoRecording || !evalData) return;
+            if (dtSec > 0) chronoTick += Math.max(0.01, dtSec * 30);
             const sigs = buildChronoSignals();
             if (!sigs.length) return;
             const sigKey = sigs.map(s => `${s.id}:${s.name}:${s.width}`).join('|');
@@ -8771,6 +9041,9 @@
                 } else if (s.kind === 'pushbutton') {
                     const comp = currentDoc.components.find(c => c.id === s.compId);
                     vals[s.id] = comp?.pressed ? 1 : 0;
+                } else if (s.kind === 'lamp') {
+                    const st = evalData.lampStates?.get(s.compId);
+                    vals[s.id] = st?.lit ? 1 : 0;
                 } else if (s.kind === 'seg7') {
                     const st = evalData.segStates?.get(s.compId);
                     vals[s.id] = (st && st.value !== null) ? st.value : 'X';
@@ -8787,7 +9060,8 @@
             const changed = forceRecord || sigsChanged || chronoRecorder.getDuration() === 0
                 || (typeof chronoRecorder.hasValuesChanged === 'function' ? chronoRecorder.hasValuesChanged(vals) : true);
             if (!changed) return;
-            chronoRecorder.recordSample(chronoTick++, vals, clkVal);
+            const sampleTime = dtSec > 0 ? chronoTick : (++chronoTick);
+            chronoRecorder.recordSample(sampleTime, vals, clkVal);
             if (chronoViewer && chronoDrawer && !chronoDrawer.hidden) chronoViewer.render();
         }
 

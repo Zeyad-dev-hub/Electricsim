@@ -58,6 +58,12 @@
             <option value="2">2 Hz</option>
             <option value="4">4 Hz</option>
           </select>
+          <span class="ic-stopwatch-group" style="display:inline-flex;align-items:center;gap:4px;padding:2px 8px;border-radius:999px;background:rgba(15,23,42,0.75);border:1px solid rgba(148,163,184,0.22);font-family:'JetBrains Mono',monospace;font-size:12px;" title="Elapsed Bench Stopwatch (ideal for RC charging timing)">
+            <span>⏱</span>
+            <output id="icStopwatchReadout" aria-label="Bench stopwatch elapsed seconds" style="min-width:44px;text-align:right;color:#38bdf8;font-weight:700;">0.0 s</output>
+            <button id="icStopwatchToggleBtn" type="button" aria-pressed="false" title="Start or pause bench stopwatch" style="padding:1px 6px;min-height:22px;font-size:11px;">▶</button>
+            <button id="icStopwatchResetBtn" type="button" title="Reset bench stopwatch to 0.0 s" style="padding:1px 6px;min-height:22px;font-size:11px;">↺</button>
+          </span>
           <button id="icRotatePlacementBtn" type="button" hidden>↻ Rotate (R)</button>
         </div>
 
@@ -114,7 +120,7 @@
           </div>
 
           <details class="palette-section" data-cat="power" open>
-            <summary class="palette-group-title"><span>Breadboards &amp; Power</span><span class="palette-count">8</span></summary>
+            <summary class="palette-group-title"><span>Breadboards &amp; Power</span><span class="palette-count">10</span></summary>
             <div class="palette-grid ic-visual-grid">
               <button type="button" data-ic-tool="breadboard" class="ic-part-card" aria-pressed="false" data-keywords="solderless protoboard rails" title="Half-Size Breadboard (30 Columns + Top/Bottom Power Rails)">
                 <canvas class="ic-part-thumb" data-thumb-kind="breadboard" width="112" height="68"></canvas>
@@ -141,10 +147,20 @@
                 <span class="ic-part-name">3V Coin Cell (CR2032)</span>
                 <span class="ic-part-spec">3.0V Lithium · 15Ω Safe Drive</span>
               </button>
-              <button type="button" data-ic-tool="psu" class="ic-part-card palette-span-2" aria-pressed="false" data-keywords="regulated bench power supply dc voltage 5v 12v" title="Adjustable Regulated Bench Power Supply (0.0V–12.0V)">
+              <button type="button" data-ic-tool="psu" class="ic-part-card palette-span-2" aria-pressed="false" data-keywords="regulated bench power supply dc voltage 5v 12v 15v 24v" title="Adjustable Regulated Bench Power Supply (0.0V–24.0V)">
                 <canvas class="ic-part-thumb" data-thumb-kind="psu" width="112" height="68"></canvas>
                 <span class="ic-part-name">Bench Power Supply</span>
-                <span class="ic-part-spec">Regulated 0–12V · Digital LCD</span>
+                <span class="ic-part-spec">Regulated 0–24V · Digital LCD</span>
+              </button>
+              <button type="button" data-ic-tool="func_gen" class="ic-part-card" aria-pressed="false" data-keywords="ac function generator sine square triangle wave oscillator khz" title="DDS AC Function Generator (Sine / Square / Triangle · 0.5 Hz–20 kHz · 0.5–24 Vpp)">
+                <canvas class="ic-part-thumb" data-thumb-kind="func_gen" width="112" height="68"></canvas>
+                <span class="ic-part-name">Function Generator</span>
+                <span class="ic-part-spec">AC Sine/Sq/Tri · 20kHz</span>
+              </button>
+              <button type="button" data-ic-tool="curr_src" class="ic-part-card" aria-pressed="false" data-keywords="constant dc current source norton bench ma" title="Bench DC Constant Current Source (0.5–500 mA · Norton Equivalent)">
+                <canvas class="ic-part-thumb" data-thumb-kind="curr_src" width="112" height="68"></canvas>
+                <span class="ic-part-name">DC Current Source</span>
+                <span class="ic-part-spec">Constant 1–500 mA</span>
               </button>
               <button type="button" data-ic-tool="reg7805" class="ic-part-card" aria-pressed="false" data-keywords="7805 l7805 voltage regulator 5v linear to220 power" title="L7805CV +5.0V Linear Voltage Regulator (IN – GND – OUT)">
                 <canvas class="ic-part-thumb" data-thumb-kind="reg7805" width="112" height="68"></canvas>
@@ -591,16 +607,17 @@
     </footer>
   </main>
 
+  <script src="../js/sim-core.js?v=3"></script>
   <script src="../js/logic-value.js?v=1"></script>
   <script src="../js/logic-propagator.js?v=1"></script>
-  <script src="../js/electronics-solver.js?v=16"></script>
-  <script src="../js/electronics-components.js?v=7"></script>
-  <script src="../js/hardware-renderer.js?v=10"></script>
+  <script src="../js/electronics-solver.js?v=19"></script>
+  <script src="../js/electronics-components.js?v=8"></script>
+  <script src="../js/hardware-renderer.js?v=11"></script>
   <script src="../js/schematic-io.js?v=3"></script>
-  <script src="../js/electronics-export.js?v=14"></script>
+  <script src="../js/electronics-export.js?v=15"></script>
   <script src="../js/ic-datasheets.js?v=1"></script>
-  <script src="../js/logic-ic-74xx-pack.js?v=6"></script>
-  <script src="../js/logic-ic-lab.js?v=46"></script>
+  <script src="../js/logic-ic-74xx-pack.js?v=7"></script>
+  <script src="../js/logic-ic-lab.js?v=50"></script>
   <script src="../js/shared-bg.js"></script>
 </body>
 </html>
