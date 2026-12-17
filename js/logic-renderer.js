@@ -1445,10 +1445,36 @@
                 ctx.fillStyle = this.bw ? '#000000' : COLORS.muted;
                 ctx.fillText(gate.type === 'ENC42' ? '4:2' : '2:4', 0, 6);
             } else if (gate.type === 'SUBCIRCUIT') {
-                ctx.fillText(spec.label || 'SUB', 0, -bodyH + 13, bodyW * 2 - 12);
-                ctx.font = '700 7.5px "JetBrains Mono", monospace';
-                ctx.fillStyle = this.bw ? '#000000' : COLORS.muted;
-                ctx.fillText('SUBCKT', 0, 2);
+                // Distinct professional hierarchical IC module styling (double inner frame + header bar)
+                ctx.save();
+                ctx.strokeStyle = this.bw ? '#000000' : 'rgba(167, 139, 250, 0.45)';
+                ctx.lineWidth = this.bw ? 1.1 : 1.2;
+                ctx.strokeRect(-bodyW + 3.5, -bodyH + 3.5, bodyW * 2 - 7, bodyH * 2 - 7);
+                const hdrY = -bodyH + 22;
+                ctx.beginPath();
+                ctx.moveTo(-bodyW + 3.5, hdrY);
+                ctx.lineTo(bodyW - 3.5, hdrY);
+                ctx.stroke();
+                ctx.restore();
+
+                ctx.fillStyle = this.bw ? '#000000' : COLORS.titleText;
+                ctx.font = '800 9.5px "JetBrains Mono", Inter, sans-serif';
+                ctx.fillText(spec.label || 'SUB', 0, -bodyH + 12.5, bodyW * 2 - 14);
+
+                const inCnt = (spec.inputs || []).length;
+                const outCnt = (spec.outputs || []).length;
+                if (this.bw) {
+                    ctx.font = '700 7.5px "JetBrains Mono", monospace';
+                    ctx.fillStyle = '#000000';
+                    ctx.fillText('SUB', 0, 6);
+                } else {
+                    ctx.font = '700 7.5px "JetBrains Mono", monospace';
+                    ctx.fillStyle = COLORS.muted;
+                    ctx.fillText(`${inCnt}→${outCnt}`, 0, 2);
+                    ctx.font = '600 6.8px Inter, system-ui, sans-serif';
+                    ctx.fillStyle = 'rgba(196, 181, 253, 0.72)';
+                    ctx.fillText('2× click', 0, bodyH - 10.5);
+                }
             } else if (showCenteredTitle) {
                 ctx.fillText(spec.label, 0, -bodyH + 11, bodyW * 2 - 8);
             }

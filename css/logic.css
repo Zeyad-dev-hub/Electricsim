@@ -2677,7 +2677,7 @@ html[data-theme="light"] .logic-status-err {
   align-items: center;
   justify-content: space-between;
   gap: 12px;
-  padding: 6px 12px;
+  padding: 7px 14px;
   border-radius: 9px;
   background: rgba(139, 92, 246, 0.16);
   border: 1px solid rgba(139, 92, 246, 0.52);
@@ -2686,15 +2686,202 @@ html[data-theme="light"] .logic-status-err {
   color: #e9d5ff;
 }
 
+.logic-subckt-banner[hidden] {
+  display: none;
+}
+
+.logic-subckt-banner-left {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  min-width: 0;
+}
+
+.logic-subckt-breadcrumbs {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  flex-wrap: wrap;
+}
+
+.logic-subckt-crumb {
+  appearance: none;
+  border: none;
+  background: rgba(139, 92, 246, 0.22);
+  color: #f3e8ff;
+  font-size: 12px;
+  font-weight: 600;
+  padding: 2px 8px;
+  border-radius: 6px;
+  cursor: pointer;
+}
+
+.logic-subckt-crumb:hover {
+  background: rgba(139, 92, 246, 0.38);
+}
+
+.logic-subckt-crumb.current {
+  background: rgba(139, 92, 246, 0.42);
+  cursor: default;
+}
+
+.logic-subckt-sep {
+  opacity: 0.65;
+  font-size: 12px;
+}
+
+.logic-subckt-meta-pill {
+  font-size: 11px;
+  font-family: "JetBrains Mono", Consolas, monospace;
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: rgba(15, 23, 42, 0.45);
+  border: 1px solid rgba(196, 181, 253, 0.35);
+  color: #ddd6fe;
+}
+
 .logic-subckt-banner-actions {
   display: flex;
   gap: 6px;
+  flex-shrink: 0;
 }
 
 .logic-subckt-banner-actions button {
   min-height: 28px;
   padding: 3px 10px;
   font-size: 12px;
+}
+
+.logic-new-subckt-btn {
+  border-color: rgba(139, 92, 246, 0.55) !important;
+  background: rgba(139, 92, 246, 0.14) !important;
+  color: #ddd6fe !important;
+  font-weight: 600 !important;
+}
+
+.logic-new-subckt-btn:hover {
+  background: rgba(139, 92, 246, 0.26) !important;
+}
+
+.logic-palette-subckts {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  margin-top: 6px;
+}
+
+.logic-palette-subckts:empty {
+  display: none;
+}
+
+.logic-subckt-chip {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 5px;
+  border-radius: 7px;
+  background: rgba(139, 92, 246, 0.09);
+  border: 1px solid rgba(139, 92, 246, 0.3);
+}
+
+.logic-subckt-chip.active {
+  background: rgba(139, 92, 246, 0.28);
+  border-color: rgba(167, 139, 250, 0.85);
+}
+
+.logic-subckt-chip.disabled {
+  opacity: 0.45;
+}
+
+.logic-subckt-chip-main {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  border: none !important;
+  background: transparent !important;
+  padding: 3px 4px !important;
+  min-height: 24px !important;
+  text-align: left;
+  color: #e9d5ff !important;
+  font-size: 11.5px !important;
+  font-weight: 600 !important;
+  cursor: pointer;
+}
+
+.logic-subckt-chip-main span:first-child {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.logic-subckt-chip-pins {
+  font-family: "JetBrains Mono", Consolas, monospace;
+  font-size: 10px;
+  opacity: 0.78;
+  flex-shrink: 0;
+}
+
+.logic-subckt-chip-icon {
+  min-height: 22px !important;
+  min-width: 22px !important;
+  padding: 0 4px !important;
+  font-size: 11px !important;
+  border-radius: 5px !important;
+  background: rgba(255, 255, 255, 0.06) !important;
+  border: 1px solid rgba(255, 255, 255, 0.12) !important;
+  color: #cbd5e1 !important;
+  cursor: pointer;
+}
+
+.logic-subckt-chip-icon:hover {
+  background: rgba(139, 92, 246, 0.32) !important;
+  color: #ffffff !important;
+}
+
+.logic-subckt-modal {
+  max-width: 440px;
+}
+
+.logic-subckt-form-grid {
+  display: grid;
+  grid-template-columns: 132px 1fr;
+  align-items: center;
+  gap: 9px 10px;
+}
+
+.logic-subckt-form-grid label {
+  font-size: 12.5px;
+  font-weight: 600;
+  color: #cbd5e1;
+}
+
+.logic-subckt-form-grid input,
+.logic-subckt-form-grid select {
+  width: 100%;
+  min-height: 34px;
+  padding: 5px 9px;
+  font-size: 13px;
+}
+
+.logic-subckt-preview {
+  font-family: "JetBrains Mono", Consolas, monospace;
+  font-size: 11.5px;
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: rgba(139, 92, 246, 0.12);
+  border: 1px solid rgba(139, 92, 246, 0.34);
+  color: #ddd6fe;
+}
+
+.logic-subckt-modal-actions {
+  display: flex;
+  gap: 8px;
+  justify-content: flex-end;
+  flex-wrap: wrap;
 }
 
 .logic-expr-synth-row {
@@ -3194,6 +3381,37 @@ html[data-theme="light"] .logic-sim-bar {
 html[data-theme="light"] .logic-subckt-banner {
   background: rgba(139, 92, 246, 0.12) !important;
   color: #4c1d95 !important;
+}
+
+html[data-theme="light"] .logic-subckt-crumb {
+  background: rgba(139, 92, 246, 0.16);
+  color: #4c1d95;
+}
+
+html[data-theme="light"] .logic-subckt-meta-pill,
+html[data-theme="light"] .logic-subckt-preview {
+  background: rgba(139, 92, 246, 0.1);
+  color: #4c1d95;
+  border-color: rgba(124, 58, 237, 0.35);
+}
+
+html[data-theme="light"] .logic-new-subckt-btn {
+  background: rgba(139, 92, 246, 0.12) !important;
+  color: #5b21b6 !important;
+}
+
+html[data-theme="light"] .logic-subckt-chip-main {
+  color: #4c1d95 !important;
+}
+
+html[data-theme="light"] .logic-subckt-chip-icon {
+  background: rgba(15, 23, 42, 0.06) !important;
+  border-color: rgba(15, 23, 42, 0.14) !important;
+  color: #334155 !important;
+}
+
+html[data-theme="light"] .logic-subckt-form-grid label {
+  color: #334155;
 }
 
 html[data-theme="light"] .logic-expr-opt,

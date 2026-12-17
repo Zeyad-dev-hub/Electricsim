@@ -331,17 +331,8 @@
         const isGateTool = L.isKnownGateType ? L.isKnownGateType(tool) : L.GATE_TYPES.includes(tool);
         $('rotatePlacementBtn').hidden = !isGateTool;
 
-        const banner = $('subcircuitBanner');
-        if (banner) {
-            if (subcircuitNavStack.length > 0) {
-                const topNav = subcircuitNavStack[subcircuitNavStack.length - 1];
-                const subDef = topNav.parentDoc?.subcircuits?.[topNav.subcircuitId];
-                $('subcircuitBannerText').textContent = `Editing Subcircuit: ${subDef?.name || topNav.subcircuitId} (Depth ${subcircuitNavStack.length})`;
-                banner.hidden = false;
-            } else {
-                banner.hidden = true;
-            }
-        }
+        syncSubcircuitBanner();
+        syncPaletteSubcircuits();
 
         if (!hasSimplifier) {
             $('openSimplifyBtn').hidden = true;
@@ -552,11 +543,162 @@
         $('plaModal').hidden = false;
     }
 
+    function activeSubcircuitAncestorSet() {
+        const set = new Set();
+        for (const frame of subcircuitNavStack) {
+            if (frame.subcircuitId) set.add(frame.subcircuitId);
+        }
+        return set;
+    }
+
+    function currentEditingSubcircuitId() {
+        return subcircuitNavStack.length > 0
+            ? subcircuitNavStack[subcircuitNavStack.length - 1].subcircuitId
+            : null;
+    }
+
+    function isSubcircuitBlockedHere(subId) {
+        if (!subId) return true;
+        const curEdit = currentEditingSubcircuitId();
+        if (!curEdit) return false;
+        const ancestors = activeSubcircuitAncestorSet();
+        if (ancestors.has(subId)) return true;
+        if (typeof L.wouldCreateSubcircuitCycle === 'function') {
+            for (const anc of ancestors) {
+                if (L.wouldCreateSubcircuitCycle(doc().subcircuits, anc, subId)) return true;
+            }
+        }
+        return false;
+    }
+
+    function syncSubcircuitBanner() {
+        const banner = $('subcircuitBanner');
+        if (!banner) return;
+        if (subcircuitNavStack.length === 0) {
+            banner.hidden = true;
+            return;
+        }
+        const bc = $('subcircuitBreadcrumb');
+        if (bc) {
+            bc.replaceChildren();
+            const rootBtn = document.createElement('button');
+            rootBtn.type = 'button';
+            rootBtn.className = 'logic-subckt-crumb';
+            rootBtn.textContent = 'Main Circuit';
+            rootBtn.title = 'Save all changes and return to Main Circuit';
+            rootBtn.addEventListener('click', () => saveAndReturnSubcircuit(subcircuitNavStack.length));
+            bc.appendChild(rootBtn);
+
+            subcircuitNavStack.forEach((frame, idx) => {
+                const sep = document.createElement('span');
+                sep.className = 'logic-subckt-sep';
+                sep.textContent = '›';
+                bc.appendChild(sep);
+
+                const subDef = frame.parentDoc?.subcircuits?.[frame.subcircuitId] || doc().subcircuits?.[frame.subcircuitId];
+                const isLast = idx === subcircuitNavStack.length - 1;
+                const crumb = document.createElement('button');
+                crumb.type = 'button';
+                crumb.className = 'logic-subckt-crumb' + (isLast ? ' current' : '');
+                crumb.textContent = subDef?.name || frame.subcircuitId;
+                if (!isLast) {
+                    crumb.title = `Save and return to ${crumb.textContent}`;
+                    const levelsUp = subcircuitNavStack.length - 1 - idx;
+                    crumb.addEventListener('click', () => saveAndReturnSubcircuit(levelsUp));
+                }
+                bc.appendChild(crumb);
+            });
+        }
+        const meta = $('subcircuitBannerMeta');
+        if (meta) {
+            const inC = doc().inputs.length;
+            const outC = doc().outputs.length;
+            meta.textContent = `${inC} in · ${outC} out`;
+        }
+        banner.hidden = false;
+    }
+
+    function syncPaletteSubcircuits() {
+        const wrap = $('paletteSubcircuitsList');
+        if (!wrap) return;
+        wrap.replaceChildren();
+        const subs = Object.values(doc().subcircuits || {});
+        for (const sub of subs) {
+            const blocked = isSubcircuitBlockedHere(sub.id);
+            const chip = document.createElement('div');
+            chip.className = 'logic-subckt-chip'
+                + (tool === 'SUBCIRCUIT' && activeSubcircuitId === sub.id ? ' active' : '')
+                + (blocked ? ' disabled' : '');
+
+            const mainBtn = document.createElement('button');
+            mainBtn.type = 'button';
+            mainBtn.className = 'logic-subckt-chip-main';
+            mainBtn.disabled = blocked;
+            const inC = sub.doc?.inputs?.length || 0;
+            const outC = sub.doc?.outputs?.length || 0;
+            mainBtn.title = blocked
+                ? `Cannot place "${sub.name}" inside itself (circular reference)`
+                : `Place "${sub.name}" (${inC} in → ${outC} out) on canvas`;
+            const nameSpan = document.createElement('span');
+            nameSpan.textContent = sub.name;
+            const pinSpan = document.createElement('span');
+            pinSpan.className = 'logic-subckt-chip-pins';
+            pinSpan.textContent = `${inC}→${outC}`;
+            mainBtn.append(nameSpan, pinSpan);
+            mainBtn.addEventListener('click', () => {
+                if (blocked) return;
+                activeSubcircuitId = sub.id;
+                setTool('SUBCIRCUIT');
+                setHint(`Click on the canvas to place "${sub.name}" (double-click any block to edit inside).`);
+            });
+
+            const editBtn = document.createElement('button');
+            editBtn.type = 'button';
+            editBtn.className = 'logic-subckt-chip-icon';
+            editBtn.textContent = '✎';
+            editBtn.title = `Open & edit "${sub.name}" internal circuit`;
+            editBtn.disabled = currentEditingSubcircuitId() === sub.id;
+            editBtn.addEventListener('click', () => enterSubcircuitEditor(sub.id));
+
+            const delBtn = document.createElement('button');
+            delBtn.type = 'button';
+            delBtn.className = 'logic-subckt-chip-icon';
+            delBtn.textContent = '×';
+            delBtn.title = blocked ? 'Exit this subcircuit before deleting it' : `Delete "${sub.name}" definition`;
+            delBtn.disabled = blocked;
+            delBtn.addEventListener('click', () => {
+                const next = L.clone(doc());
+                if (next.subcircuits) delete next.subcircuits[sub.id];
+                next.gates = next.gates.filter(g => !(g.type === 'SUBCIRCUIT' && (g.subcircuitId === sub.id || g.props?.subcircuitId === sub.id)));
+                for (const other of Object.values(next.subcircuits || {})) {
+                    if (other?.doc?.gates) {
+                        other.doc.gates = other.doc.gates.filter(g => !(g.type === 'SUBCIRCUIT' && (g.subcircuitId === sub.id || g.props?.subcircuitId === sub.id)));
+                    }
+                }
+                L.repairDocument(next);
+                if (activeSubcircuitId === sub.id) {
+                    activeSubcircuitId = Object.keys(next.subcircuits || {})[0] || null;
+                    if (tool === 'SUBCIRCUIT') setTool('select');
+                }
+                history.commit(next);
+                recomputeAll();
+                setHint(`Deleted subcircuit "${sub.name}".`);
+            });
+
+            chip.append(mainBtn, editBtn, delBtn);
+            wrap.appendChild(chip);
+        }
+    }
+
     function enterSubcircuitEditor(subId) {
         const current = history.doc;
         const subDef = current.subcircuits?.[subId];
         if (!subDef || !subDef.doc) {
             setHint('Subcircuit definition not found.', true);
+            return;
+        }
+        if (activeSubcircuitAncestorSet().has(subId)) {
+            setHint(`Already editing "${subDef.name}" in an outer level.`, true);
             return;
         }
         subcircuitNavStack.push({
@@ -567,14 +709,82 @@
             undoStack: L.clone(history.undoStack),
             redoStack: L.clone(history.redoStack)
         });
+        const childWorkDoc = L.clone(subDef.doc);
+        // Share the full subcircuit library so nested subcircuits render, simulate, and can be created/edited at any depth!
+        childWorkDoc.subcircuits = L.clone(current.subcircuits || {});
         history.undoStack = [];
         history.redoStack = [];
-        history.replaceSilent(L.clone(subDef.doc));
+        history.replaceSilent(childWorkDoc);
         selected = null;
         clearWireDraft();
+        setTool('select');
         renderer.fit(doc());
         recomputeAll();
-        setHint(`Editing subcircuit "${subDef.name}". Click "Save & Return to Parent" when done.`);
+        setHint(`Editing "${subDef.name}" (${doc().inputs.length} in, ${doc().outputs.length} out). Wire your circuit and click "✓ Save & Return" when done.`);
+    }
+
+    function foldSubcircuitIntoParent(childWorkDoc, topNav) {
+        const updatedSubDoc = L.clone(childWorkDoc);
+        const childSubs = updatedSubDoc.subcircuits ? L.clone(updatedSubDoc.subcircuits) : {};
+        delete updatedSubDoc.subcircuits;
+        const parentDoc = L.clone(topNav.parentDoc);
+        if (!parentDoc.subcircuits) parentDoc.subcircuits = {};
+        // Merge newly created or edited nested subcircuit definitions back up to the parent registry
+        for (const [sid, sdef] of Object.entries(childSubs)) {
+            if (sid === topNav.subcircuitId) continue;
+            if (sdef && sdef.doc) {
+                const cleanDef = L.clone(sdef);
+                delete cleanDef.doc.subcircuits;
+                parentDoc.subcircuits[sid] = cleanDef;
+            }
+        }
+        // Remove subcircuits that were deleted while inside child (except any still needed)
+        for (const sid of Object.keys(parentDoc.subcircuits)) {
+            if (sid !== topNav.subcircuitId && !childSubs[sid]) {
+                delete parentDoc.subcircuits[sid];
+            }
+        }
+        const subDef = parentDoc.subcircuits[topNav.subcircuitId];
+        if (subDef) {
+            subDef.doc = updatedSubDoc;
+            if (typeof L.syncSubcircuitPinLayout === 'function') {
+                L.syncSubcircuitPinLayout(subDef);
+            }
+        }
+        if (typeof L.repairDocument === 'function') {
+            L.repairDocument(parentDoc);
+        }
+        return parentDoc;
+    }
+
+    function saveAndReturnSubcircuit(levels = 1) {
+        const count = Math.max(1, Math.min(subcircuitNavStack.length, levels | 0));
+        if (!count) return;
+        let curDoc = doc();
+        let lastNav = null;
+        for (let i = 0; i < count; i++) {
+            lastNav = subcircuitNavStack.pop();
+            curDoc = foldSubcircuitIntoParent(curDoc, lastNav);
+        }
+        history.undoStack = Array.isArray(lastNav.undoStack) ? lastNav.undoStack : [];
+        history.redoStack = Array.isArray(lastNav.redoStack) ? lastNav.redoStack : [];
+        history.replaceSilent(curDoc);
+        selected = lastNav.parentSelected;
+        renderer.view = lastNav.parentView;
+        clearWireDraft();
+        recomputeAll();
+        const where = subcircuitNavStack.length === 0
+            ? 'Main Circuit'
+            : (doc().subcircuits?.[currentEditingSubcircuitId()]?.name || 'parent subcircuit');
+        setHint(`Saved subcircuit and returned to ${where}.`);
+    }
+
+    function buildRootDocSnapshot() {
+        let snap = doc();
+        for (let i = subcircuitNavStack.length - 1; i >= 0; i--) {
+            snap = foldSubcircuitIntoParent(snap, subcircuitNavStack[i]);
+        }
+        return sanitizeLogicDocForExport(snap);
     }
 
     function syncInspectorProps(gate) {
@@ -815,37 +1025,120 @@
             });
             wrap.appendChild(clrBtn);
         } else if (type === 'SUBCIRCUIT') {
-            const defs = Object.values(doc().subcircuits || {});
-            const sel = document.createElement('select');
-            if (!defs.length) {
-                const o = document.createElement('option');
-                o.value = ''; o.textContent = '(No subcircuits)';
-                sel.appendChild(o);
-            } else {
+            const curSubId = gate.subcircuitId || gate.props?.subcircuitId;
+            const curDef = curSubId ? doc().subcircuits?.[curSubId] : null;
+            if (curDef) {
+                // 1. Subcircuit Name
+                const nameInp = document.createElement('input');
+                nameInp.type = 'text';
+                nameInp.maxLength = 24;
+                nameInp.value = curDef.name || 'SUB';
+                nameInp.addEventListener('change', () => {
+                    const cleanName = nameInp.value.trim();
+                    if (!cleanName) { nameInp.value = curDef.name; return; }
+                    const next = L.clone(doc());
+                    if (L.renameSubcircuitDef(next, curSubId, cleanName)) {
+                        history.commit(next);
+                        recomputeAll();
+                        setHint(`Renamed subcircuit to "${cleanName}".`);
+                    }
+                });
+                addPropRow('Name', nameInp);
+
+                // 2. Number of Inputs (1–8)
+                const curIn = Math.max(1, curDef.doc?.inputs?.length || 1);
+                const curOut = Math.max(1, curDef.doc?.outputs?.length || 1);
+                const inSel = document.createElement('select');
+                for (let n = 1; n <= (L.MAX_INPUTS || 8); n++) {
+                    const o = document.createElement('option');
+                    o.value = String(n);
+                    o.textContent = `${n} input${n === 1 ? '' : 's'}`;
+                    o.selected = n === curIn;
+                    inSel.appendChild(o);
+                }
+                inSel.addEventListener('change', () => {
+                    const next = L.clone(doc());
+                    if (L.resizeSubcircuitPins(next, curSubId, Number(inSel.value), curOut)) {
+                        history.commit(next);
+                        recomputeAll();
+                        setHint(`Updated "${curDef.name}" to ${inSel.value} input(s).`);
+                    }
+                });
+                addPropRow('Inputs', inSel);
+
+                // 3. Number of Outputs (1–8)
+                const outSel = document.createElement('select');
+                for (let n = 1; n <= (L.MAX_OUTPUTS || 8); n++) {
+                    const o = document.createElement('option');
+                    o.value = String(n);
+                    o.textContent = `${n} output${n === 1 ? '' : 's'}`;
+                    o.selected = n === curOut;
+                    outSel.appendChild(o);
+                }
+                outSel.addEventListener('change', () => {
+                    const next = L.clone(doc());
+                    if (L.resizeSubcircuitPins(next, curSubId, curIn, Number(outSel.value))) {
+                        history.commit(next);
+                        recomputeAll();
+                        setHint(`Updated "${curDef.name}" to ${outSel.value} output(s).`);
+                    }
+                });
+                addPropRow('Outputs', outSel);
+            }
+
+            // 4. Switch definition (if multiple allowed definitions exist)
+            const defs = Object.values(doc().subcircuits || {}).filter(d => !isSubcircuitBlockedHere(d.id) || d.id === curSubId);
+            if (defs.length > 1) {
+                const sel = document.createElement('select');
                 for (const d of defs) {
                     const o = document.createElement('option');
-                    o.value = d.id; o.textContent = d.name;
-                    o.selected = (gate.subcircuitId || gate.props?.subcircuitId) === d.id;
+                    o.value = d.id;
+                    o.textContent = `${d.name} (${d.doc?.inputs?.length || 0}→${d.doc?.outputs?.length || 0})`;
+                    o.selected = curSubId === d.id;
                     sel.appendChild(o);
                 }
-            }
-            sel.addEventListener('change', () => {
-                if (!sel.value) return;
-                commitGateMutation(g => {
-                    g.subcircuitId = sel.value;
-                    g.label = doc().subcircuits[sel.value]?.name || g.label;
+                sel.addEventListener('change', () => {
+                    if (!sel.value) return;
+                    commitGateMutation(g => {
+                        g.subcircuitId = sel.value;
+                        g.label = doc().subcircuits[sel.value]?.name || g.label;
+                        g.state = { subState: {} };
+                    });
                 });
-            });
-            addPropRow('Definition', sel);
+                addPropRow('Block Type', sel);
+            }
 
-            const curSubId = gate.subcircuitId || gate.props?.subcircuitId;
-            if (curSubId && doc().subcircuits?.[curSubId]) {
+            // 5. Open Subcircuit Editor (same as double-click) + Clone as New
+            if (curDef) {
                 const editBtn = document.createElement('button');
                 editBtn.type = 'button';
                 editBtn.className = 'logic-accent-btn';
-                editBtn.textContent = 'Edit Subcircuit Definition…';
+                editBtn.textContent = '↗ Open Subcircuit (Double-Click)';
                 editBtn.addEventListener('click', () => enterSubcircuitEditor(curSubId));
                 wrap.appendChild(editBtn);
+
+                const cloneBtn = document.createElement('button');
+                cloneBtn.type = 'button';
+                cloneBtn.textContent = 'Clone as Independent Subcircuit';
+                cloneBtn.title = 'Fork a separate editable copy of this subcircuit for this block';
+                cloneBtn.addEventListener('click', () => {
+                    const next = L.clone(doc());
+                    const srcDef = next.subcircuits?.[curSubId];
+                    if (!srcDef) return;
+                    const newDef = L.createSubcircuitDef(`${srcDef.name}_2`, srcDef.doc);
+                    next.subcircuits[newDef.id] = newDef;
+                    const g = next.gates.find(x => x.id === gate.id);
+                    if (g) {
+                        g.subcircuitId = newDef.id;
+                        g.label = newDef.name;
+                        g.state = { subState: {} };
+                    }
+                    history.commit(next);
+                    activeSubcircuitId = newDef.id;
+                    recomputeAll();
+                    setHint(`Cloned "${srcDef.name}" as independent subcircuit "${newDef.name}".`);
+                });
+                wrap.appendChild(cloneBtn);
             }
         }
 
@@ -920,8 +1213,11 @@
 
         if (kind === 'gate') {
             const spec = L.getBlockSpec ? L.getBlockSpec(node, doc()) : (L.BLOCK_SPECS && L.BLOCK_SPECS[node.type]);
-            $('inspectorTitle').textContent = spec ? `${spec.subLabel} (${spec.label})` : `${node.type} Gate`;
-            gateCtrls.hidden = false;
+            const isSub = node.type === 'SUBCIRCUIT';
+            $('inspectorTitle').textContent = isSub
+                ? `Subcircuit · ${spec?.label || 'SUB'}`
+                : (spec ? `${spec.subLabel} (${spec.label})` : `${node.type} Gate`);
+            gateCtrls.hidden = isSub;
             ioCtrls.hidden = true;
 
             if (node.type === 'BUTTON') {
@@ -1007,10 +1303,12 @@
                 $('inspectorTriggerLabel').hidden = false;
                 $('inspectorTrigger').value = node.trigger || 'rising';
             }
-            extCtrls.hidden = false;
-            $('inspectorDelay').hidden = false;
-            $('inspectorDelayLabel').hidden = false;
-            $('inspectorDelay').value = String(node.delay || 1);
+            if (node.type !== 'SUBCIRCUIT') {
+                extCtrls.hidden = false;
+                $('inspectorDelay').hidden = false;
+                $('inspectorDelayLabel').hidden = false;
+                $('inspectorDelay').value = String(node.delay || 1);
+            }
 
             syncInspectorProps(node);
         } else if (kind === 'input') {
@@ -1035,6 +1333,12 @@
                 opt.selected = name === node.name;
                 sel.appendChild(opt);
             }
+            const showCustom = subcircuitNavStack.length > 0;
+            if ($('inspectorIoCustomLabel')) $('inspectorIoCustomLabel').hidden = !showCustom;
+            if ($('inspectorIoCustomName')) {
+                $('inspectorIoCustomName').hidden = !showCustom;
+                $('inspectorIoCustomName').value = node.name;
+            }
         } else if (kind === 'output') {
             $('inspectorTitle').textContent = `Output ${node.name}`;
             gateCtrls.hidden = true;
@@ -1055,6 +1359,12 @@
                 opt.textContent = used.has(name) ? `${name} (swap)` : name;
                 opt.selected = name === node.name;
                 sel.appendChild(opt);
+            }
+            const showCustom = subcircuitNavStack.length > 0;
+            if ($('inspectorIoCustomLabel')) $('inspectorIoCustomLabel').hidden = !showCustom;
+            if ($('inspectorIoCustomName')) {
+                $('inspectorIoCustomName').hidden = !showCustom;
+                $('inspectorIoCustomName').value = node.name;
             }
         } else if (kind === 'const') {
             const isSw = Boolean(node.isSwitch);
@@ -1803,13 +2113,14 @@
         } else if (L.isKnownGateType ? L.isKnownGateType(tool) : L.GATE_TYPES.includes(tool)) {
             let subId = null;
             if (tool === 'SUBCIRCUIT') {
-                const subKeys = Object.keys(next.subcircuits || {});
+                const subKeys = Object.keys(next.subcircuits || {}).filter(sid => !isSubcircuitBlockedHere(sid));
                 if (!subKeys.length) {
-                    setHint('Create or package a Subcircuit first (🧩 Subckts button).', true);
-                    openSubcircuitModal();
+                    openNewSubcircuitModal();
                     return false;
                 }
-                subId = (activeSubcircuitId && next.subcircuits[activeSubcircuitId]) ? activeSubcircuitId : subKeys[0];
+                subId = (activeSubcircuitId && next.subcircuits[activeSubcircuitId] && !isSubcircuitBlockedHere(activeSubcircuitId))
+                    ? activeSubcircuitId
+                    : subKeys[0];
             }
             created = L.createGate(tool, pt.x, pt.y, 2, null, {
                 rotation: placementRotation,
@@ -1863,6 +2174,7 @@
     }
 
     function loadPresetById(id) {
+        subcircuitNavStack.length = 0;
         if (!id) {
             history.commit(L.blank());
             selected = null;
@@ -1910,13 +2222,26 @@
     });
 
     $('clearBtn').addEventListener('click', () => {
+        if (subcircuitNavStack.length > 0) {
+            const next = L.clone(doc());
+            next.gates = [];
+            next.consts = [];
+            next.wires = [];
+            history.commit(next);
+            selected = null;
+            clearWireDraft();
+            renderer.fit(doc());
+            recomputeAll();
+            setHint('Cleared internal gates & wires (kept subcircuit Input and Output pins).');
+            return;
+        }
         history.commit(L.blank());
         selected = null;
         clearWireDraft();
         exampleSelect.value = '';
         renderer.fit(doc());
         recomputeAll();
-        setHint('Workspace cleared. Add inputs (A–P), gates/blocks, and outputs (F–V).');
+        setHint('Workspace cleared. Add inputs (A–H), gates/blocks, subcircuits, and outputs (Y0–Y7).');
     });
 
     // Save / Open / B&W Schematic Image Export + Drag-and-Drop
@@ -1931,6 +2256,7 @@
     }
 
     function loadSavedLogicDoc(loadedDoc, meta) {
+        subcircuitNavStack.length = 0;
         const clean = L.repairDocument ? L.repairDocument(sanitizeLogicDocForExport(loadedDoc)) : sanitizeLogicDocForExport(loadedDoc);
         // Always resume clocks & reset prevClk baseline so sequential schematics run immediately after PNG/JSON upload
         for (const g of (clean.gates || [])) {
@@ -1962,7 +2288,7 @@
 
     function saveLogicFile() {
         if (!IO) return;
-        const filename = IO.downloadSavedJson('logic', sanitizeLogicDocForExport(doc()));
+        const filename = IO.downloadSavedJson('logic', buildRootDocSnapshot());
         setHint(`Saved "${filename}" — drag & drop it back here anytime to restore.`);
     }
 
@@ -1974,7 +2300,7 @@
             return;
         }
         try {
-            const filename = await IO.downloadBWImage(bwCanvas, 'logic', sanitizeLogicDocForExport(doc()));
+            const filename = await IO.downloadBWImage(bwCanvas, 'logic', buildRootDocSnapshot());
             setHint(`Exported B&W schematic "${filename}" (drag & drop this PNG back anytime to reload).`);
         } catch (err) {
             setHint(`Could not export B&W schematic: ${err.message}`);
@@ -2182,6 +2508,30 @@
         if (found.kind === 'output') focusedOutputName = found.node.name;
         history.commit(next);
         recomputeAll();
+    });
+
+    $('inspectorIoCustomName')?.addEventListener('change', e => {
+        if (!selected) return;
+        const raw = e.target.value.trim();
+        if (!raw || (L.isValidSignalName && !L.isValidSignalName(raw))) {
+            setHint('Pin label must start with a letter and use letters, numbers, or _ (e.g. Cin, Sum, Cout).', true);
+            syncInspector();
+            return;
+        }
+        const next = L.clone(doc());
+        const found = L.findNode(next, selected.id);
+        if (!found || (found.kind !== 'input' && found.kind !== 'output')) return;
+        const list = found.kind === 'input' ? next.inputs : next.outputs;
+        if (list.some(n => n.id !== found.node.id && n.name === raw)) {
+            setHint(`Another ${found.kind} already uses the name "${raw}".`, true);
+            syncInspector();
+            return;
+        }
+        found.node.name = raw;
+        if (found.kind === 'output') focusedOutputName = raw;
+        history.commit(next);
+        recomputeAll();
+        setHint(`Renamed ${found.kind} pin to "${raw}".`);
     });
 
     $('inspectorWidth')?.addEventListener('change', e => {
@@ -2975,6 +3325,13 @@
             pins: geom.pins,
             routes: geom.routes
         });
+        if (hit && hit.kind === 'gate' && hit.node?.type === 'SUBCIRCUIT') {
+            const subId = hit.node.subcircuitId || hit.node.props?.subcircuitId;
+            if (subId && history.doc.subcircuits?.[subId]) {
+                enterSubcircuitEditor(subId);
+                return;
+            }
+        }
         if (hit && hit.kind === 'wire' && hit.wire.waypoints?.length) {
             const next = L.clone(history.doc);
             const w = next.wires.find(x => x.id === hit.id);
@@ -3015,7 +3372,7 @@
         }
         if (e.key === 'Escape') {
             let closedAny = false;
-            ['omniSearchModal', 'testVectorModal', 'subcircuitModal', 'bomModal', 'plaModal'].forEach(mid => {
+            ['omniSearchModal', 'newSubcircuitModal', 'testVectorModal', 'subcircuitModal', 'bomModal', 'plaModal'].forEach(mid => {
                 if ($(mid) && !$(mid).hidden) { $(mid).hidden = true; closedAny = true; }
             });
             if (closedAny) return;
@@ -3523,12 +3880,23 @@
 
     function buildOmniCatalog() {
         const items = [
+            { kind: 'action', id: 'new_subcircuit', label: '＋ New Subcircuit Block', cat: 'subcircuit' },
             { kind: 'tool', id: 'input', label: 'Input Terminal', cat: 'I/O' },
             { kind: 'tool', id: 'output', label: 'Output Probe', cat: 'I/O' },
             { kind: 'tool', id: 'switch', label: 'Toggle Switch (0/1)', cat: 'I/O' },
             { kind: 'tool', id: 'const1', label: 'Constant 1', cat: 'I/O' },
             { kind: 'tool', id: 'const0', label: 'Constant 0', cat: 'I/O' }
         ];
+        for (const sub of Object.values(doc().subcircuits || {})) {
+            if (!isSubcircuitBlockedHere(sub.id)) {
+                items.push({
+                    kind: 'subcircuit',
+                    id: sub.id,
+                    label: `${sub.name} (${sub.doc?.inputs?.length || 0}→${sub.doc?.outputs?.length || 0})`,
+                    cat: 'subcircuit'
+                });
+            }
+        }
         const hiddenTools = new Set([
             ...(L.WIRING_TYPES || []),
             ...(L.IO_TYPES || []),
@@ -3575,7 +3943,12 @@
     function activateOmniItem(item) {
         if (!item) return;
         $('omniSearchModal').hidden = true;
-        if (item.kind === 'tool') {
+        if (item.kind === 'action' && item.id === 'new_subcircuit') {
+            openNewSubcircuitModal();
+        } else if (item.kind === 'subcircuit') {
+            activeSubcircuitId = item.id;
+            setTool('SUBCIRCUIT');
+        } else if (item.kind === 'tool') {
             setTool(item.id);
         } else if (item.kind === 'preset') {
             if ($('exampleSelect')) $('exampleSelect').value = item.id;
@@ -3719,135 +4092,88 @@
         wrap.appendChild(tbl);
     });
 
-    // 8. Subcircuit Manager Modal & Drill-Down Banner
-    function renderSubcircuitList() {
-        const list = $('subcktListWrap');
-        list.replaceChildren();
-        const subs = Object.values(doc().subcircuits || {});
-        if (!subs.length) {
-            const p = document.createElement('p');
-            p.className = 'logic-panel-hint';
-            p.textContent = 'No subcircuits defined in this document yet.';
-            list.appendChild(p);
-            return;
-        }
-        for (const sub of subs) {
-            const item = document.createElement('div');
-            item.className = 'logic-subckt-item';
-            const meta = document.createElement('div');
-            const inC = sub.doc?.inputs?.length || 0;
-            const outC = sub.doc?.outputs?.length || 0;
-            const gC = sub.doc?.gates?.length || 0;
-            meta.innerHTML = `<strong>${sub.name}</strong><br><small style="color:#94a3b8;">${inC} in · ${outC} out · ${gC} gates</small>`;
-            const acts = document.createElement('div');
-            acts.className = 'logic-mini-actions';
-
-            const placeBtn = document.createElement('button');
-            placeBtn.type = 'button'; placeBtn.className = 'logic-mini-btn logic-accent-btn';
-            placeBtn.textContent = 'Place';
-            placeBtn.addEventListener('click', () => {
-                activeSubcircuitId = sub.id;
-                $('subcircuitModal').hidden = true;
-                setTool('SUBCIRCUIT');
-            });
-
-            const editBtn = document.createElement('button');
-            editBtn.type = 'button'; editBtn.className = 'logic-mini-btn';
-            editBtn.textContent = 'Edit';
-            editBtn.addEventListener('click', () => {
-                $('subcircuitModal').hidden = true;
-                enterSubcircuitEditor(sub.id);
-            });
-
-            const delBtn = document.createElement('button');
-            delBtn.type = 'button'; delBtn.className = 'logic-mini-btn logic-danger-btn';
-            delBtn.textContent = 'Delete';
-            delBtn.addEventListener('click', () => {
-                const next = L.clone(doc());
-                if (next.subcircuits) delete next.subcircuits[sub.id];
-                next.gates = next.gates.filter(g => !(g.type === 'SUBCIRCUIT' && g.subcircuitId === sub.id));
-                L.repairDocument(next);
-                history.commit(next);
-                renderSubcircuitList();
-                recomputeAll();
-            });
-
-            acts.append(placeBtn, editBtn, delBtn);
-            item.append(meta, acts);
-            list.appendChild(item);
-        }
+    // 8. Subcircuit Creation Modal & Hierarchy Navigation
+    function updateNewSubcktPreview() {
+        const prev = $('newSubcktPreview');
+        if (!prev) return;
+        const nIn = Math.max(1, Math.min(8, Number($('newSubcktInCount')?.value) || 2));
+        const nOut = Math.max(1, Math.min(8, Number($('newSubcktOutCount')?.value) || 1));
+        const inList = L.INPUT_NAMES.slice(0, nIn).join(', ');
+        const outList = L.OUTPUT_NAMES.slice(0, nOut).join(', ');
+        prev.textContent = `Pins: In [${inList}]  →  Out [${outList}]`;
     }
 
-    function openSubcircuitModal() {
-        renderSubcircuitList();
-        $('subcircuitModal').hidden = false;
+    function openNewSubcircuitModal() {
+        const modal = $('newSubcircuitModal');
+        if (!modal) return;
+        const existingCount = Object.keys(doc().subcircuits || {}).length;
+        const nameInp = $('newSubcktNameInput');
+        if (nameInp) {
+            nameInp.value = `SUB_${existingCount + 1}`;
+        }
+        if ($('newSubcktInCount')) $('newSubcktInCount').value = '2';
+        if ($('newSubcktOutCount')) $('newSubcktOutCount').value = '1';
+        updateNewSubcktPreview();
+        modal.hidden = false;
+        setTimeout(() => {
+            if (nameInp) { nameInp.focus(); nameInp.select(); }
+        }, 10);
     }
 
-    $('subcircuitMgrBtn')?.addEventListener('click', openSubcircuitModal);
-    $('paletteManageSubcktsBtn')?.addEventListener('click', openSubcircuitModal);
-    $('subcktModalCloseBtn')?.addEventListener('click', () => { $('subcircuitModal').hidden = true; });
-    $('subcktPackageBtn')?.addEventListener('click', () => {
-        const name = ($('subcktNewNameInput').value || '').trim() || `SUB_${Object.keys(doc().subcircuits || {}).length + 1}`;
+    function createSubcircuitFromModal(openImmediately) {
+        const rawName = ($('newSubcktNameInput')?.value || '').trim();
+        const existingCount = Object.keys(doc().subcircuits || {}).length;
+        const name = (rawName || `SUB_${existingCount + 1}`).slice(0, 24);
+        const nIn = Math.max(1, Math.min(8, Number($('newSubcktInCount')?.value) || 2));
+        const nOut = Math.max(1, Math.min(8, Number($('newSubcktOutCount')?.value) || 1));
+
         const next = L.clone(doc());
         if (!next.subcircuits) next.subcircuits = {};
-        const subDoc = L.clone(doc());
-        delete subDoc.subcircuits;
+        const subDoc = L.createBlankSubcircuitDoc(nIn, nOut);
         const def = L.createSubcircuitDef(name, subDoc);
         next.subcircuits[def.id] = def;
-        history.commit(next);
         activeSubcircuitId = def.id;
-        $('subcktNewNameInput').value = '';
-        renderSubcircuitList();
-        recomputeAll({ topologyChanged: false, truthChanged: false });
-        setHint(`Packaged current circuit as subcircuit "${def.name}".`);
+
+        if ($('newSubcircuitModal')) $('newSubcircuitModal').hidden = true;
+
+        if (openImmediately) {
+            // Place one instance neatly near the center of the current viewport, then open its internal editor immediately!
+            const centerX = L.snapValue(-renderer.view.panX / (renderer.view.zoom || 1));
+            const centerY = L.snapValue(-renderer.view.panY / (renderer.view.zoom || 1));
+            let px = centerX, py = centerY;
+            const occupied = (x, y) => next.gates.some(g => Math.hypot((g.position?.x || 0) - x, (g.position?.y || 0) - y) < 60);
+            for (let tries = 0; tries < 10 && occupied(px, py); tries++) {
+                px = L.snapValue(px + 48);
+                py = L.snapValue(py + 48);
+            }
+            const inst = L.addSubcircuitInstance(next, def, px, py, { doc: next });
+            next.gates.push(inst);
+            history.commit(next);
+            selected = { kind: 'gate', id: inst.id };
+            recomputeAll();
+            enterSubcircuitEditor(def.id);
+        } else {
+            history.commit(next);
+            setTool('SUBCIRCUIT');
+            recomputeAll({ topologyChanged: false, truthChanged: false });
+            setHint(`Created "${def.name}" (${nIn} in → ${nOut} out). Click canvas to place it, then double-click the block to design inside.`);
+        }
+    }
+
+    $('newSubcircuitBtn')?.addEventListener('click', openNewSubcircuitModal);
+    $('newSubcktCloseBtn')?.addEventListener('click', () => { if ($('newSubcircuitModal')) $('newSubcircuitModal').hidden = true; });
+    $('newSubcktInCount')?.addEventListener('change', updateNewSubcktPreview);
+    $('newSubcktOutCount')?.addEventListener('change', updateNewSubcktPreview);
+    $('newSubcktCreateOpenBtn')?.addEventListener('click', () => createSubcircuitFromModal(true));
+    $('newSubcktCreatePlaceBtn')?.addEventListener('click', () => createSubcircuitFromModal(false));
+    $('newSubcktNameInput')?.addEventListener('keydown', e => {
+        if (e.key === 'Enter') {
+            e.preventDefault();
+            createSubcircuitFromModal(true);
+        }
     });
 
-    $('subcircuitSaveReturnBtn')?.addEventListener('click', () => {
-        if (!subcircuitNavStack.length) return;
-        const topNav = subcircuitNavStack.pop();
-        const updatedSubDoc = L.clone(doc());
-        const parentDoc = L.clone(topNav.parentDoc);
-        const subDef = parentDoc.subcircuits?.[topNav.subcircuitId];
-        if (subDef) {
-            subDef.doc = updatedSubDoc;
-            const sortedIns = sortDocInputs(updatedSubDoc.inputs || []);
-            const sortedOuts = sortDocOutputs(updatedSubDoc.outputs || []);
-            const prevInLayout = Array.isArray(subDef.pinLayout?.inputs) ? subDef.pinLayout.inputs : [];
-            const prevOutLayout = Array.isArray(subDef.pinLayout?.outputs) ? subDef.pinLayout.outputs : [];
-            subDef.pinLayout = {
-                inputs: sortedIns.map((inp, idx) => {
-                    const prev = prevInLayout.find(p => p && p.sourceId === inp.id);
-                    return {
-                        pin: `in${idx}`,
-                        label: inp.name,
-                        sourceId: inp.id,
-                        width: Math.max(1, inp.width || 1),
-                        ...(prev && prev.y != null && sortedIns.length === prevInLayout.length ? { y: prev.y } : {})
-                    };
-                }),
-                outputs: sortedOuts.map((outp, idx) => {
-                    const prev = prevOutLayout.find(p => p && p.sourceId === outp.id);
-                    return {
-                        pin: idx === 0 ? 'out' : `out${idx}`,
-                        label: outp.name,
-                        sourceId: outp.id,
-                        width: Math.max(1, outp.width || 1),
-                        ...(prev && prev.y != null && sortedOuts.length === prevOutLayout.length ? { y: prev.y } : {})
-                    };
-                })
-            };
-        }
-        if (typeof L.repairDocument === 'function') {
-            L.repairDocument(parentDoc);
-        }
-        history.undoStack = Array.isArray(topNav.undoStack) ? topNav.undoStack : [];
-        history.redoStack = Array.isArray(topNav.redoStack) ? topNav.redoStack : [];
-        history.replaceSilent(parentDoc);
-        selected = topNav.parentSelected;
-        renderer.view = topNav.parentView;
-        recomputeAll();
-        setHint('Saved subcircuit definition and returned to parent schematic.');
-    });
+    $('subcircuitSaveReturnBtn')?.addEventListener('click', () => saveAndReturnSubcircuit(1));
 
     $('subcircuitCancelReturnBtn')?.addEventListener('click', () => {
         if (!subcircuitNavStack.length) return;
@@ -3857,8 +4183,9 @@
         history.replaceSilent(topNav.parentDoc);
         selected = topNav.parentSelected;
         renderer.view = topNav.parentView;
+        clearWireDraft();
         recomputeAll();
-        setHint('Cancelled subcircuit edit.');
+        setHint('Cancelled subcircuit edit and returned to parent schematic.');
     });
 
     // 9. BOM Modal
@@ -3930,7 +4257,7 @@
     });
 
     // Close modals on backdrop click
-    ['omniSearchModal', 'testVectorModal', 'subcircuitModal', 'bomModal', 'plaModal'].forEach(mid => {
+    ['omniSearchModal', 'newSubcircuitModal', 'testVectorModal', 'subcircuitModal', 'bomModal', 'plaModal'].forEach(mid => {
         $(mid)?.addEventListener('click', e => {
             if (e.target === $(mid)) $(mid).hidden = true;
         });

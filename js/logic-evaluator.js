@@ -2163,9 +2163,29 @@
                 loop: false, mask: live ? FULL_MASK : 0, live, logicValue: lv, depth: 0
             });
         }
+        function isSubcircuitSequential(subId, visited = new Set()) {
+            if (!subId || visited.has(subId)) return false;
+            const subDef = doc?.subcircuits?.[subId];
+            if (!subDef || !subDef.doc) return false;
+            const nextVisited = new Set(visited);
+            nextVisited.add(subId);
+            for (const cg of (subDef.doc.gates || [])) {
+                if (cg.type === 'SUBCIRCUIT') {
+                    if (isSubcircuitSequential(cg.subcircuitId || cg.props?.subcircuitId, nextVisited)) return true;
+                } else {
+                    const cSpec = L.BLOCK_SPECS[cg.type] || L.getBlockSpec(cg, subDef.doc);
+                    if (cSpec && cSpec.stateful) return true;
+                }
+            }
+            return false;
+        }
         for (const g of (doc.gates || [])) {
             const spec = L.BLOCK_SPECS[g.type] || L.getBlockSpec(g, doc);
-            if (spec && spec.stateful) hasSequential = true;
+            if (g.type === 'SUBCIRCUIT') {
+                if (isSubcircuitSequential(g.subcircuitId || g.props?.subcircuitId)) hasSequential = true;
+            } else if (spec && spec.stateful) {
+                hasSequential = true;
+            }
             const outPins = spec ? (spec.outputs || []) : [{ pin: 'out' }];
             const pinLives = {};
             const pinMasks = {};
@@ -2231,10 +2251,31 @@
         }
 
         const bomStats = computeBomStatistics(doc);
+        const computeSubTransistors = (subId, visited = new Set()) => {
+            if (!subId || visited.has(subId)) return 0;
+            const subDef = doc?.subcircuits?.[subId];
+            if (!subDef || !subDef.doc) return 0;
+            const nextV = new Set(visited);
+            nextV.add(subId);
+            let sum = 0;
+            for (const cg of (subDef.doc.gates || [])) {
+                if (cg.type === 'SUBCIRCUIT') {
+                    sum += computeSubTransistors(cg.subcircuitId || cg.props?.subcircuitId, nextV);
+                } else {
+                    const cfn = L.CMOS_TRANSISTORS && L.CMOS_TRANSISTORS[cg.type];
+                    sum += cfn ? cfn(L.normalizeFanIn(cg.type, cg.fanIn, cg, subDef.doc)) : 4;
+                }
+            }
+            return sum;
+        };
         let transistors = 0;
         for (const g of (doc.gates || [])) {
-            const fn = L.CMOS_TRANSISTORS && L.CMOS_TRANSISTORS[g.type];
-            transistors += fn ? fn(L.normalizeFanIn(g.type, g.fanIn, g, doc)) : 4;
+            if (g.type === 'SUBCIRCUIT') {
+                transistors += computeSubTransistors(g.subcircuitId || g.props?.subcircuitId);
+            } else {
+                const fn = L.CMOS_TRANSISTORS && L.CMOS_TRANSISTORS[g.type];
+                transistors += fn ? fn(L.normalizeFanIn(g.type, g.fanIn, g, doc)) : 4;
+            }
         }
 
         return {

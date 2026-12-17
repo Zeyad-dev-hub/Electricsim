@@ -1392,4 +1392,103 @@ check('5.4: REGRESSION - SUBCIRCUIT cyclic self-reference guard & nested BOM sta
     assert.ok(elapsed < 500, `Cyclic self-referential SUBCIRCUIT took ${elapsed}ms (needs ancestor cycle guard)`);
 });
 
+check('5.5: Interactive Subcircuit Block helpers (blank starter, resize pins, rename, nested HALF_ADD -> FULL_ADD truth table, cycle guard)', () => {
+    // 1. Blank starter doc with 2 inputs & 2 outputs
+    const haDoc = L.createBlankSubcircuitDoc(2, 2);
+    assert.equal(haDoc.inputs.length, 2);
+    assert.equal(haDoc.outputs.length, 2);
+    assert.deepEqual(L.validateDocument(haDoc), []);
+
+    // Custom pin labels inside subcircuit (A, B -> Sum, Cout)
+    haDoc.outputs[0].name = 'Sum';
+    haDoc.outputs[1].name = 'Cout';
+    const xorG = L.createGate('XOR', 0, -48, 2);
+    const andG = L.createGate('AND', 0, 48, 2);
+    haDoc.gates.push(xorG, andG);
+    L.connectWire(haDoc, { nodeId: haDoc.inputs[0].id, pin: 'out' }, { nodeId: xorG.id, pin: 'in0' });
+    L.connectWire(haDoc, { nodeId: haDoc.inputs[1].id, pin: 'out' }, { nodeId: xorG.id, pin: 'in1' });
+    L.connectWire(haDoc, { nodeId: haDoc.inputs[0].id, pin: 'out' }, { nodeId: andG.id, pin: 'in0' });
+    L.connectWire(haDoc, { nodeId: haDoc.inputs[1].id, pin: 'out' }, { nodeId: andG.id, pin: 'in1' });
+    L.connectWire(haDoc, { nodeId: xorG.id, pin: 'out' }, { nodeId: haDoc.outputs[0].id, pin: 'in0' });
+    L.connectWire(haDoc, { nodeId: andG.id, pin: 'out' }, { nodeId: haDoc.outputs[1].id, pin: 'in0' });
+    const haDef = L.createSubcircuitDef('HALF_ADD', haDoc);
+
+    // 2. Nested FULL_ADD built from TWO instances of HALF_ADD + OR gate (3 inputs, 2 outputs)
+    const faDoc = L.createBlankSubcircuitDoc(3, 2);
+    faDoc.subcircuits = { [haDef.id]: haDef };
+    const ha1 = L.addSubcircuitInstance(faDoc, haDef, -60, -24);
+    const ha2 = L.addSubcircuitInstance(faDoc, haDef, 60, -24);
+    const orC = L.createGate('OR', 144, 48, 2);
+    faDoc.gates.push(ha1, ha2, orC);
+    // ha1: A, B -> s1, c1
+    L.connectWire(faDoc, { nodeId: faDoc.inputs[0].id, pin: 'out' }, { nodeId: ha1.id, pin: 'in0' });
+    L.connectWire(faDoc, { nodeId: faDoc.inputs[1].id, pin: 'out' }, { nodeId: ha1.id, pin: 'in1' });
+    // ha2: s1, Cin -> Sum, c2
+    L.connectWire(faDoc, { nodeId: ha1.id, pin: 'out' }, { nodeId: ha2.id, pin: 'in0' });
+    L.connectWire(faDoc, { nodeId: faDoc.inputs[2].id, pin: 'out' }, { nodeId: ha2.id, pin: 'in1' });
+    // Carry out = c1 OR c2
+    L.connectWire(faDoc, { nodeId: ha1.id, pin: 'out1' }, { nodeId: orC.id, pin: 'in0' });
+    L.connectWire(faDoc, { nodeId: ha2.id, pin: 'out1' }, { nodeId: orC.id, pin: 'in1' });
+    L.connectWire(faDoc, { nodeId: ha2.id, pin: 'out' }, { nodeId: faDoc.outputs[0].id, pin: 'in0' });
+    L.connectWire(faDoc, { nodeId: orC.id, pin: 'out' }, { nodeId: faDoc.outputs[1].id, pin: 'in0' });
+    const faDef = L.createSubcircuitDef('FULL_ADD', faDoc);
+
+    // 3. Top-level circuit instantiating FULL_ADD
+    const topDoc = L.blank();
+    topDoc.subcircuits = { [haDef.id]: haDef, [faDef.id]: faDef };
+    const tA = L.createInput(topDoc, -200, -72, 'A', 0);
+    const tB = L.createInput(topDoc, -200, 0, 'B', 0);
+    const tC = L.createInput(topDoc, -200, 72, 'C', 0);
+    const faInst = L.addSubcircuitInstance(topDoc, faDef, 0, 0);
+    const tSum = L.createOutput(topDoc, 200, -36, 'Y0');
+    const tCout = L.createOutput(topDoc, 200, 36, 'Y1');
+    topDoc.inputs.push(tA, tB, tC);
+    topDoc.gates.push(faInst);
+    topDoc.outputs.push(tSum, tCout);
+    L.connectWire(topDoc, { nodeId: tA.id, pin: 'out' }, { nodeId: faInst.id, pin: 'in0' });
+    L.connectWire(topDoc, { nodeId: tB.id, pin: 'out' }, { nodeId: faInst.id, pin: 'in1' });
+    L.connectWire(topDoc, { nodeId: tC.id, pin: 'out' }, { nodeId: faInst.id, pin: 'in2' });
+    L.connectWire(topDoc, { nodeId: faInst.id, pin: 'out' }, { nodeId: tSum.id, pin: 'in0' });
+    L.connectWire(topDoc, { nodeId: faInst.id, pin: 'out1' }, { nodeId: tCout.id, pin: 'in0' });
+
+    // repairDocument MUST preserve all nested multi-pin wires inside FULL_ADD!
+    L.repairDocument(topDoc);
+    assert.equal(topDoc.subcircuits[faDef.id].doc.wires.length, 8, 'repairDocument must preserve all nested subcircuit wires');
+    assert.equal(topDoc.wires.length, 5);
+
+    // Purely combinational nested subcircuit must report hasSequential === false and exact 8-row Truth Table!
+    const ev = L.evaluateCircuit(topDoc);
+    assert.equal(ev.hasSequential, false, 'Purely combinational subcircuit must not be marked sequential');
+    assert.ok(ev.stats.transistors >= 24, `Recursive CMOS transistor count should reflect nested gates, got ${ev.stats.transistors}`);
+
+    const tt = L.extractTruthTable(topDoc, ev);
+    assert.equal(tt.rows.length, 8);
+    for (const row of tt.rows) {
+        const [a, b, c] = row.inputBits;
+        const sum = (a + b + c) & 1;
+        const cout = (a + b + c) >= 2 ? 1 : 0;
+        assert.equal(row.outputs.Y0, sum, `FULL_ADD Sum mismatch for ${a}${b}${c}`);
+        assert.equal(row.outputs.Y1, cout, `FULL_ADD Cout mismatch for ${a}${b}${c}`);
+    }
+
+    // 4. Cycle detection guard (HALF_ADD cannot contain FULL_ADD because FULL_ADD contains HALF_ADD!)
+    assert.equal(L.wouldCreateSubcircuitCycle(topDoc.subcircuits, haDef.id, haDef.id), true);
+    assert.equal(L.wouldCreateSubcircuitCycle(topDoc.subcircuits, haDef.id, faDef.id), true);
+    assert.equal(L.wouldCreateSubcircuitCycle(topDoc.subcircuits, faDef.id, haDef.id), false);
+
+    // 5. Rename & Resize pins cleanly
+    assert.equal(L.renameSubcircuitDef(topDoc, faDef.id, 'FA_1BIT'), true);
+    assert.equal(topDoc.subcircuits[faDef.id].name, 'FA_1BIT');
+    assert.equal(faInst.label, 'FA_1BIT');
+    assert.equal(L.resizeSubcircuitPins(topDoc, faDef.id, 4, 3), true);
+    assert.equal(topDoc.subcircuits[faDef.id].doc.inputs.length, 4);
+    assert.equal(topDoc.subcircuits[faDef.id].doc.outputs.length, 3);
+    assert.equal(L.getBlockSpec(faInst, topDoc).inputs.length, 4);
+    assert.equal(L.getBlockSpec(faInst, topDoc).outputs.length, 3);
+    assert.equal(L.resizeSubcircuitPins(topDoc, faDef.id, 2, 1), true);
+    assert.equal(topDoc.subcircuits[faDef.id].doc.inputs.length, 2);
+    assert.equal(topDoc.subcircuits[faDef.id].doc.outputs.length, 1);
+    assert.equal(topDoc.wires.length, 3, 'Shrinking subcircuit pins must prune dangling parent wires cleanly');
+});
+
 console.log(`\nSUMMARY: ${checks}/${checks} checks passed in logic-engine-upgrade.test.js`);

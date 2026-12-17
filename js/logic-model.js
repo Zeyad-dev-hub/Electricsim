@@ -1325,31 +1325,45 @@
         if (!subDef) return EXTENDED_BLOCK_SPECS.SUBCIRCUIT;
 
         const subDoc = subDef.doc || {};
-        const compareByOrder = (orderList) => (a, b) => {
-            const ia = orderList.indexOf(a.name);
-            const ib = orderList.indexOf(b.name);
-            if (ia >= 0 && ib >= 0) return ia - ib;
-            if (ia >= 0) return -1;
-            if (ib >= 0) return 1;
-            return String(a.name).localeCompare(String(b.name));
+        const sortPins = (list, orderList) => {
+            const arr = [...(list || [])];
+            const allStd = arr.every(item => orderList.includes(item.name));
+            if (allStd) {
+                return arr.sort((a, b) => orderList.indexOf(a.name) - orderList.indexOf(b.name));
+            }
+            return arr.sort((a, b) => {
+                const dy = (a.position?.y ?? 0) - (b.position?.y ?? 0);
+                if (Math.abs(dy) > 1) return dy;
+                const dx = (a.position?.x ?? 0) - (b.position?.x ?? 0);
+                if (Math.abs(dx) > 1) return dx;
+                return String(a.name).localeCompare(String(b.name));
+            });
         };
-        const sortedIns = [...(subDoc.inputs || [])].sort(compareByOrder(INPUT_NAMES));
-        const sortedOuts = [...(subDoc.outputs || [])].sort(compareByOrder(OUTPUT_NAMES));
+        const sortedIns = sortPins(subDoc.inputs, INPUT_NAMES);
+        const sortedOuts = sortPins(subDoc.outputs, OUTPUT_NAMES);
         const customInLayout = subDef.pinLayout?.inputs;
         const customOutLayout = subDef.pinLayout?.outputs;
 
         const inCount = Math.max(1, sortedIns.length);
         const outCount = Math.max(1, sortedOuts.length);
         const maxSide = Math.max(inCount, outCount);
-        const h = Math.max(96, maxSide * 32 + 40);
-        const w = Math.max(116, Math.min(180, (subDef.name || 'SUB').length * 9 + 56));
+        const pinSpacing = 28;
+        const h = Math.max(100, maxSide * pinSpacing + 48);
+        const titleStr = subDef.name || 'SUB';
+        const maxInChars = sortedIns.reduce((m, i) => Math.max(m, String(i.name || '').length), 1);
+        const maxOutChars = sortedOuts.reduce((m, o) => Math.max(m, String(o.name || '').length), 1);
+        const pinSpanW = (maxInChars + maxOutChars) * 6.5 + 52;
+        const titleW = titleStr.length * 8.5 + 44;
+        const w = Math.max(120, Math.min(220, Math.ceil(Math.max(pinSpanW, titleW) / 4) * 4));
 
         const inputs = sortedIns.map((inp, idx) => {
-            const custom = Array.isArray(customInLayout) ? customInLayout[idx] : null;
-            const y = custom?.y != null ? custom.y : Math.round((idx - (sortedIns.length - 1) / 2) * 28);
+            const custom = Array.isArray(customInLayout) ? customInLayout.find(p => p && p.sourceId === inp.id) : null;
+            const y = custom?.y != null && sortedIns.length === (customInLayout?.length || 0)
+                ? custom.y
+                : Math.round((idx - (sortedIns.length - 1) / 2) * pinSpacing);
             return {
                 pin: `in${idx}`,
-                label: custom?.label || inp.name,
+                label: inp.name,
                 sourceId: inp.id,
                 sourceName: inp.name,
                 width: Math.max(1, inp.width || 1),
@@ -1357,11 +1371,13 @@
             };
         });
         const outputs = sortedOuts.map((outp, idx) => {
-            const custom = Array.isArray(customOutLayout) ? customOutLayout[idx] : null;
-            const y = custom?.y != null ? custom.y : Math.round((idx - (sortedOuts.length - 1) / 2) * 28);
+            const custom = Array.isArray(customOutLayout) ? customOutLayout.find(p => p && p.sourceId === outp.id) : null;
+            const y = custom?.y != null && sortedOuts.length === (customOutLayout?.length || 0)
+                ? custom.y
+                : Math.round((idx - (sortedOuts.length - 1) / 2) * pinSpacing);
             return {
                 pin: idx === 0 ? 'out' : `out${idx}`,
-                label: custom?.label || outp.name,
+                label: outp.name,
                 sourceId: outp.id,
                 sourceName: outp.name,
                 width: Math.max(1, outp.width || 1),
@@ -1371,13 +1387,14 @@
 
         return {
             type: 'SUBCIRCUIT',
-            label: subDef.name || 'SUB',
+            label: titleStr,
             subLabel: subDef.subLabel || 'Subcircuit',
             category: 'subcircuit',
             accent: '#8b5cf6',
             w,
             h,
             stateful: true,
+            isSubcircuit: true,
             subcircuitId: subId,
             inputs,
             outputs
@@ -1757,14 +1774,150 @@
         return createConst(value ? 1 : 0, x, y, { isSwitch: true });
     }
 
+    function createBlankSubcircuitDoc(inCount = 2, outCount = 1, opts = {}) {
+        const nIn = Math.max(1, Math.min(MAX_INPUTS, Math.round(Number(inCount) || 2)));
+        const nOut = Math.max(1, Math.min(MAX_OUTPUTS, Math.round(Number(outCount) || 1)));
+        const subDoc = blank();
+        const spacing = 72;
+        const inNames = Array.isArray(opts.inputNames) ? opts.inputNames : null;
+        const outNames = Array.isArray(opts.outputNames) ? opts.outputNames : null;
+        for (let i = 0; i < nIn; i++) {
+            const y = snapValue(Math.round((i - (nIn - 1) / 2) * spacing));
+            const pref = inNames && inNames[i] ? String(inNames[i]).trim() : INPUT_NAMES[i];
+            const inp = createInput(subDoc, -216, y, pref, 0);
+            if (inp) subDoc.inputs.push(inp);
+        }
+        for (let i = 0; i < nOut; i++) {
+            const y = snapValue(Math.round((i - (nOut - 1) / 2) * spacing));
+            const pref = outNames && outNames[i] ? String(outNames[i]).trim() : OUTPUT_NAMES[i];
+            const outp = createOutput(subDoc, 216, y, pref);
+            if (outp) subDoc.outputs.push(outp);
+        }
+        return subDoc;
+    }
+
+    function syncSubcircuitPinLayout(subDef) {
+        if (!subDef || !subDef.doc) return subDef;
+        const subDoc = subDef.doc;
+        const sortPins = (list, orderList) => {
+            const arr = [...(list || [])];
+            const allStd = arr.every(item => orderList.includes(item.name));
+            if (allStd) return arr.sort((a, b) => orderList.indexOf(a.name) - orderList.indexOf(b.name));
+            return arr.sort((a, b) => {
+                const dy = (a.position?.y ?? 0) - (b.position?.y ?? 0);
+                if (Math.abs(dy) > 1) return dy;
+                return String(a.name).localeCompare(String(b.name));
+            });
+        };
+        const sortedIns = sortPins(subDoc.inputs, INPUT_NAMES);
+        const sortedOuts = sortPins(subDoc.outputs, OUTPUT_NAMES);
+        subDef.pinLayout = {
+            inputs: sortedIns.map((inp, idx) => ({
+                pin: `in${idx}`,
+                label: inp.name,
+                sourceId: inp.id,
+                width: Math.max(1, inp.width || 1)
+            })),
+            outputs: sortedOuts.map((outp, idx) => ({
+                pin: idx === 0 ? 'out' : `out${idx}`,
+                label: outp.name,
+                sourceId: outp.id,
+                width: Math.max(1, outp.width || 1)
+            }))
+        };
+        return subDef;
+    }
+
     function createSubcircuitDef(name, subDoc, pinLayout = null) {
         const id = uid('sub');
-        return {
+        const cleanDoc = clone(subDoc || createBlankSubcircuitDoc(2, 1));
+        delete cleanDoc.subcircuits;
+        const def = {
             id,
-            name: String(name || 'SUB'),
-            doc: clone(subDoc || blank()),
+            name: String(name || 'SUB').trim().slice(0, 24) || 'SUB',
+            doc: cleanDoc,
             pinLayout: pinLayout ? clone(pinLayout) : null
         };
+        if (!def.pinLayout) syncSubcircuitPinLayout(def);
+        return def;
+    }
+
+    function resizeSubcircuitPins(doc, subId, nextInCount, nextOutCount) {
+        const subDef = doc?.subcircuits?.[subId];
+        if (!subDef || !subDef.doc) return false;
+        const subDoc = subDef.doc;
+        const targetIn = Math.max(1, Math.min(MAX_INPUTS, Math.round(Number(nextInCount) || 1)));
+        const targetOut = Math.max(1, Math.min(MAX_OUTPUTS, Math.round(Number(nextOutCount) || 1)));
+        const spacing = 72;
+
+        while (subDoc.inputs.length < targetIn) {
+            const idx = subDoc.inputs.length;
+            const maxY = subDoc.inputs.reduce((m, n) => Math.max(m, n.position?.y ?? -spacing), -spacing);
+            const y = subDoc.inputs.length === 0 ? 0 : snapValue(maxY + spacing);
+            const inp = createInput(subDoc, -216, y, null, 0);
+            if (!inp) break;
+            subDoc.inputs.push(inp);
+        }
+        while (subDoc.inputs.length > targetIn) {
+            const removed = subDoc.inputs.pop();
+            if (removed) subDoc.wires = subDoc.wires.filter(w => w.from?.nodeId !== removed.id && w.to?.nodeId !== removed.id);
+        }
+        while (subDoc.outputs.length < targetOut) {
+            const maxY = subDoc.outputs.reduce((m, n) => Math.max(m, n.position?.y ?? -spacing), -spacing);
+            const y = subDoc.outputs.length === 0 ? 0 : snapValue(maxY + spacing);
+            const outp = createOutput(subDoc, 216, y, null);
+            if (!outp) break;
+            subDoc.outputs.push(outp);
+        }
+        while (subDoc.outputs.length > targetOut) {
+            const removed = subDoc.outputs.pop();
+            if (removed) subDoc.wires = subDoc.wires.filter(w => w.from?.nodeId !== removed.id && w.to?.nodeId !== removed.id);
+        }
+
+        syncSubcircuitPinLayout(subDef);
+        repairDocument(doc);
+        return true;
+    }
+
+    function renameSubcircuitDef(doc, subId, newName) {
+        const subDef = doc?.subcircuits?.[subId];
+        const clean = String(newName || '').trim().slice(0, 24);
+        if (!subDef || !clean) return false;
+        const oldName = subDef.name;
+        subDef.name = clean;
+        const updateGates = (d) => {
+            for (const g of (d?.gates || [])) {
+                if (g.type === 'SUBCIRCUIT' && (g.subcircuitId === subId || g.props?.subcircuitId === subId)) {
+                    if (!g.label || g.label === oldName) g.label = clean;
+                }
+            }
+        };
+        updateGates(doc);
+        for (const other of Object.values(doc.subcircuits || {})) {
+            if (other && other.doc) updateGates(other.doc);
+        }
+        return true;
+    }
+
+    function wouldCreateSubcircuitCycle(subcircuits, parentSubId, candidateSubId) {
+        if (!parentSubId || !candidateSubId) return false;
+        if (parentSubId === candidateSubId) return true;
+        const visited = new Set();
+        const stack = [candidateSubId];
+        while (stack.length) {
+            const cur = stack.pop();
+            if (cur === parentSubId) return true;
+            if (visited.has(cur)) continue;
+            visited.add(cur);
+            const def = subcircuits?.[cur];
+            for (const g of (def?.doc?.gates || [])) {
+                if (g.type === 'SUBCIRCUIT') {
+                    const cid = g.subcircuitId || g.props?.subcircuitId;
+                    if (cid) stack.push(cid);
+                }
+            }
+        }
+        return false;
     }
 
     function addSubcircuitInstance(doc, subDef, x, y, opts = {}) {
@@ -2112,16 +2265,23 @@
         return true;
     }
 
-    function repairDocument(doc) {
+    function repairDocument(doc, _skipSubDefs = false) {
         if (!doc || typeof doc !== 'object' || doc.schemaVersion !== 1) return doc;
         if (!Array.isArray(doc.inputs) || !Array.isArray(doc.outputs) || !Array.isArray(doc.gates) || !Array.isArray(doc.wires)) {
             return doc;
         }
         if (!Array.isArray(doc.consts)) doc.consts = [];
 
-        if (doc.subcircuits && typeof doc.subcircuits === 'object') {
+        if (!_skipSubDefs && doc.subcircuits && typeof doc.subcircuits === 'object') {
             for (const sub of Object.values(doc.subcircuits)) {
-                if (sub && sub.doc) repairDocument(sub.doc);
+                if (sub && sub.doc) {
+                    const hadOwn = Object.prototype.hasOwnProperty.call(sub.doc, 'subcircuits');
+                    const prevSubs = sub.doc.subcircuits;
+                    sub.doc.subcircuits = doc.subcircuits;
+                    repairDocument(sub.doc, true);
+                    if (hadOwn) sub.doc.subcircuits = prevSubs;
+                    else delete sub.doc.subcircuits;
+                }
             }
         }
 
@@ -2305,8 +2465,14 @@
         CMOS_TRANSISTORS,
         isExtendedGateType,
         isKnownGateType,
+        isValidSignalName,
         getBlockSpec,
+        createBlankSubcircuitDoc,
+        syncSubcircuitPinLayout,
         createSubcircuitDef,
+        resizeSubcircuitPins,
+        renameSubcircuitDef,
+        wouldCreateSubcircuitCycle,
         addSubcircuitInstance,
         uid,
         clone,

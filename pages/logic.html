@@ -8,7 +8,7 @@
   <meta name="description" content="Interactive digital logic gates simulator with live Boolean algebra equations, truth tables, Karnaugh maps, exact Boolean simplification, and universal NAND/NOR gate conversion.">
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="../css/research-theme.css?v=7">
-  <link rel="stylesheet" href="../css/logic.css?v=29">
+  <link rel="stylesheet" href="../css/logic.css?v=30">
 </head>
 <body>
   <canvas id="bgCanvas" aria-hidden="true"></canvas>
@@ -130,6 +130,18 @@
       </div>
     </section>
 
+    <!-- Subcircuit Hierarchy Breadcrumb Banner (shown when editing inside a Subcircuit) -->
+    <div id="subcircuitBanner" class="logic-subckt-banner" hidden role="region" aria-label="Subcircuit hierarchy navigation">
+      <div class="logic-subckt-banner-left">
+        <nav id="subcircuitBreadcrumb" class="logic-subckt-breadcrumbs" aria-label="Subcircuit path"></nav>
+        <span id="subcircuitBannerMeta" class="logic-subckt-meta-pill"></span>
+      </div>
+      <div class="logic-subckt-banner-actions">
+        <button id="subcircuitSaveReturnBtn" type="button" class="logic-accent-btn">✓ Save &amp; Return</button>
+        <button id="subcircuitCancelReturnBtn" type="button">Cancel</button>
+      </div>
+    </div>
+
     <!-- Main Workspace: Left Component Sidebar + Schematic Canvas + Right Analysis Dock -->
     <section class="logic-workspace" aria-label="Logic schematic and analysis workspace">
       <aside class="logic-palette-sidebar glass-panel-small" aria-label="Gate and wiring component sidebar">
@@ -213,6 +225,14 @@
               <button type="button" data-tool="RING4" aria-pressed="false" title="4-Bit Ring Counter (1000 → 0100 → 0010 → 0001)">Ring Counter</button>
               <button type="button" data-tool="JOHN4" aria-pressed="false" title="4-Bit Johnson Twisted-Ring Counter (8-state sequence)">Johnson Cnt</button>
             </div>
+          </details>
+
+          <details class="palette-section" open>
+            <summary class="palette-group-title"><span>Subcircuits</span></summary>
+            <div class="palette-grid">
+              <button type="button" id="newSubcircuitBtn" class="palette-span-2 logic-new-subckt-btn" title="Create a named Subcircuit block with custom inputs &amp; outputs (double-click block to design inside)">＋ New Subcircuit</button>
+            </div>
+            <div id="paletteSubcircuitsList" class="logic-palette-subckts" aria-label="Defined subcircuits in this project"></div>
           </details>
 
           <details class="palette-section">
@@ -358,6 +378,8 @@
           <div id="ioInspectorControls" class="logic-inspector-grid" hidden>
             <label for="inspectorIoName" id="inspectorIoLabel">Symbol</label>
             <select id="inspectorIoName"></select>
+            <label for="inspectorIoCustomName" id="inspectorIoCustomLabel" hidden>Pin Label</label>
+            <input id="inspectorIoCustomName" type="text" maxlength="12" placeholder="e.g. Cin, Sum, Cout" hidden>
           </div>
 
           <div id="extInspectorControls" class="logic-inspector-grid" hidden>
@@ -541,6 +563,52 @@
     </div>
   </div>
 
+  <!-- New Subcircuit Creation Modal -->
+  <div id="newSubcircuitModal" class="logic-modal-backdrop" hidden role="dialog" aria-modal="true" aria-label="Create New Subcircuit Block">
+    <div class="logic-modal logic-subckt-modal">
+      <div class="logic-modal-head">
+        <strong>New Subcircuit Block</strong>
+        <button id="newSubcktCloseBtn" type="button" class="logic-quiet-btn">Esc</button>
+      </div>
+      <div class="logic-modal-body">
+        <p class="logic-panel-hint">Name your reusable block and choose how many inputs and outputs it has. Double-click the block anytime to open its internal schematic and wire it—or nest other subcircuits inside it.</p>
+        <div class="logic-subckt-form-grid">
+          <label for="newSubcktNameInput">Subcircuit Name</label>
+          <input id="newSubcktNameInput" type="text" maxlength="24" placeholder="e.g. HALF_ADD, FULL_ADD, ALU_1B" autocomplete="off">
+
+          <label for="newSubcktInCount">Number of Inputs</label>
+          <select id="newSubcktInCount">
+            <option value="1">1 input (A)</option>
+            <option value="2" selected>2 inputs (A, B)</option>
+            <option value="3">3 inputs (A–C)</option>
+            <option value="4">4 inputs (A–D)</option>
+            <option value="5">5 inputs (A–E)</option>
+            <option value="6">6 inputs (A–F)</option>
+            <option value="7">7 inputs (A–G)</option>
+            <option value="8">8 inputs (A–H)</option>
+          </select>
+
+          <label for="newSubcktOutCount">Number of Outputs</label>
+          <select id="newSubcktOutCount">
+            <option value="1" selected>1 output (Y0)</option>
+            <option value="2">2 outputs (Y0, Y1)</option>
+            <option value="3">3 outputs (Y0–Y2)</option>
+            <option value="4">4 outputs (Y0–Y3)</option>
+            <option value="5">5 outputs (Y0–Y4)</option>
+            <option value="6">6 outputs (Y0–Y5)</option>
+            <option value="7">7 outputs (Y0–Y6)</option>
+            <option value="8">8 outputs (Y0–Y7)</option>
+          </select>
+        </div>
+        <div id="newSubcktPreview" class="logic-subckt-preview">In: A, B → Out: Y0</div>
+        <div class="logic-subckt-modal-actions">
+          <button id="newSubcktCreateOpenBtn" type="button" class="logic-accent-btn">⚡ Create &amp; Open Editor</button>
+          <button id="newSubcktCreatePlaceBtn" type="button">Create &amp; Place on Canvas</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
   <!-- PLA Matrix Editor Modal -->
   <div id="plaModal" class="logic-modal-backdrop" hidden role="dialog" aria-modal="true" aria-label="PLA Matrix Editor">
     <div class="logic-modal">
@@ -562,16 +630,16 @@
   <script src="../js/logic-propagator.js?v=1"></script>
   <script src="../js/logic-chrono.js?v=2"></script>
   <script src="../js/logic-hex.js?v=1"></script>
-  <script src="../js/logic-model.js?v=17"></script>
-  <script src="../js/logic-evaluator.js?v=21"></script>
+  <script src="../js/logic-model.js?v=18"></script>
+  <script src="../js/logic-evaluator.js?v=22"></script>
   <script src="../js/logic-expression.js?v=13"></script>
   <script src="../js/logic-simplify.js?v=11"></script>
   <script src="../js/logic-synthesis.js?v=11"></script>
   <script src="../js/logic-editor.js?v=12"></script>
-  <script src="../js/logic-renderer.js?v=19"></script>
+  <script src="../js/logic-renderer.js?v=20"></script>
   <script src="../js/logic-presets.js?v=14"></script>
   <script src="../js/schematic-io.js?v=3"></script>
-  <script src="../js/logic.js?v=24"></script>
+  <script src="../js/logic.js?v=25"></script>
   <script src="../js/shared-bg.js"></script>
 </body>
 </html>
