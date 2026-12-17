@@ -240,13 +240,13 @@
         const mna=staticEntry.mna;
         const diagnostics=[];
 
-        const stampDynamicRhs=()=>{
+        const stampDynamicRhs=(srcScale=1)=>{
             for(const c of compiled.components){
                 if(c.type==='current'){
-                    mna.stampI(idxOf(c.b),idxOf(c.a),sourceValue(c,time),true);
+                    mna.stampI(idxOf(c.b),idxOf(c.a),sourceValue(c,time)*srcScale,true);
                 }else if(c.type==='ohmmeter'){
                     const rRef=Math.max(10,c.value||1000);
-                    mna.stampI(idxOf(c.a),idxOf(c.b),OHMMETER_VTEST/rRef,true);
+                    mna.stampI(idxOf(c.a),idxOf(c.b),(OHMMETER_VTEST/rRef)*srcScale,true);
                 }else if(c.type==='capacitor'&&mode==='transient'&&!initial){
                     const vPrev=previous[c.id]||0;
                     if(useTrap&&previousCapCurrents&&Number.isFinite(previousCapCurrents[c.id])){
@@ -282,7 +282,7 @@
                 }
             }
             for(let k=0;k<voltageSources.length;k++){
-                mna.workB[nodeIds.length+k]=voltageSources[k].constraint;
+                mna.workB[nodeIds.length+k]=voltageSources[k].constraint*srcScale;
             }
         };
 
@@ -303,7 +303,7 @@
             const hasActiveFuseTrip=trippedFuses.size>0;
             if(!plan.isNonlinear&&!hasActiveFuseTrip){
                 mna.beginLinearStep();
-                stampDynamicRhs();
+                stampDynamicRhs(1);
                 const res=mna.solveLinear();
                 plan.stats.solveCount++;
                 x=res.x;
@@ -311,187 +311,299 @@
                 return;
             }
             const dParamMap=new Map();
-            for(const d of diodes){
-                dParamMap.set(d.id,diodeParams(d));
-                const vInit=previousDiodeVoltages&&Number.isFinite(previousDiodeVoltages[d.id])?previousDiodeVoltages[d.id]:0;
-                diodeVoltages.set(d.id,vInit);
-            }
-            for(const l of ptcLamps){
-                const vInit=previousDiodeVoltages&&Number.isFinite(previousDiodeVoltages[l.id])?previousDiodeVoltages[l.id]:0;
-                ptcVoltages.set(l.id,vInit);
-            }
-            for(const s of seg7s){
-                const prevArr=previousSemiState?.[s.id]?.segV;
-                seg7Voltages.set(s.id,Array.isArray(prevArr)&&prevArr.length===7?prevArr.slice():[0,0,0,0,0,0,0]);
-            }
-            for(const q of bjts){
-                const ps=previousSemiState?.[q.id];
-                const p=q.type==='pnp'?-1:1;
-                bjtState.set(q.id,ps?{...ps}:{vB:0,vC:0,vE:0,vbePrev:0.5*p*p,vbcPrev:-0.5});
-            }
-            for(const m of mosfets){
-                const ps=previousSemiState?.[m.id];
-                mosState.set(m.id,ps?{...ps}:{vG:0,vD:0,vS:0,hasPrev:false});
-            }
-            const maxIter=plan.isNonlinear?80:1;
-            let converged=!plan.isNonlinear;
-            let prevX=null,prevDx=null;
-            for(let iter=0;iter<maxIter;iter++){
-                mna.beginNonlinearIter();
-                stampDynamicRhs();
-                // Replace tripped fuses in workA cleanly without mutating origA or compiled
-                for(const f of fuses){
-                    if(!f.blown&&trippedFuses.has(f.id)){
-                        const deltaG=FUSE_GOFF-(1/FUSE_RON);
-                        mna.stampG(idxOf(f.a),idxOf(f.b),deltaG,true);
-                    }
-                }
+            for(const d of diodes)dParamMap.set(d.id,diodeParams(d));
+
+            const initNonlinearStates=(zeroStart=false)=>{
                 for(const d of diodes){
-                    const p=dParamMap.get(d.id);
-                    const vd=diodeVoltages.get(d.id);
-                    const comp=SimCore.Nonlinear.diodeCompanion(vd,{...p,subiter:iter});
-                    diodeCompanions.set(d.id,comp);
-                    const ia=idxOf(d.a),ib=idxOf(d.b);
-                    mna.stampG(ia,ib,comp.geq,true);
-                    mna.stampI(ib,ia,comp.ieq,true);
+                    const vInit=!zeroStart&&previousDiodeVoltages&&Number.isFinite(previousDiodeVoltages[d.id])?previousDiodeVoltages[d.id]:0;
+                    diodeVoltages.set(d.id,vInit);
                 }
                 for(const l of ptcLamps){
-                    const vl=ptcVoltages.get(l.id);
-                    const comp=SimCore.Nonlinear.ptcFilamentCompanion(vl,{rHot:l.value,rCold:l.value/8,vRated:9});
-                    ptcCompanions.set(l.id,comp);
-                    const ia=idxOf(l.a),ib=idxOf(l.b);
-                    mna.stampG(ia,ib,comp.geq,true);
-                    mna.stampI(ib,ia,comp.ieq,true);
+                    const vInit=!zeroStart&&previousDiodeVoltages&&Number.isFinite(previousDiodeVoltages[l.id])?previousDiodeVoltages[l.id]:0;
+                    ptcVoltages.set(l.id,vInit);
                 }
                 for(const s of seg7s){
-                    const vArr=seg7Voltages.get(s.id);
-                    const comps=[];
-                    const iCom=idxOf(s.pinNets[7]);
-                    const vfSeg=Number.isFinite(s.value)&&s.value>0?s.value:2.0;
-                    for(let k=0;k<7;k++){
-                        const comp=SimCore.Nonlinear.diodeCompanion(vArr[k],{vf:vfSeg,vz:0,vScale:DIODE_VSCALE,iRef:DIODE_IREF,rs:SEG7_RON,gmin:DIODE_GOFF,subiter:iter});
-                        comps.push(comp);
-                        const iAn=idxOf(s.pinNets[k]);
-                        mna.stampG(iAn,iCom,comp.geq,true);
-                        mna.stampI(iCom,iAn,comp.ieq,true);
-                    }
-                    seg7Companions.set(s.id,comps);
+                    const prevArr=!zeroStart?previousSemiState?.[s.id]?.segV:null;
+                    seg7Voltages.set(s.id,Array.isArray(prevArr)&&prevArr.length===7?prevArr.slice():[0,0,0,0,0,0,0]);
                 }
                 for(const q of bjts){
-                    const st=bjtState.get(q.id);
-                    const p=q.type==='pnp'?-1:1;
-                    const gEff=iter>45?Math.min(1e-2,Math.exp(-20*(1-Math.min(1,iter/160)))):1e-12;
-                    const comp=SimCore.Nonlinear.bjtCompanion(st.vB,st.vC,st.vE,{
-                        polarity:p,betaF:q.value,betaR:2.0,vaf:100,is:1e-13,gmin:gEff,
-                        vbePrev:iter>0?st.vbePrev:undefined,vbcPrev:iter>0?st.vbcPrev:undefined
-                    });
-                    bjtCompanions.set(q.id,comp);
-                    const iB=idxOf(q.a),iC=idxOf(q.b),iE=idxOf(q.c);
-                    mna.stampMatrix(iB,iB,comp.gpi+comp.gmu,true);mna.stampMatrix(iB,iC,-comp.gmu,true);mna.stampMatrix(iB,iE,-comp.gpi,true);
-                    mna.stampMatrix(iC,iB,comp.gm-comp.gmu,true);mna.stampMatrix(iC,iC,comp.gmu+comp.go,true);mna.stampMatrix(iC,iE,-(comp.gm+comp.go),true);
-                    mna.stampMatrix(iE,iB,-(comp.gpi+comp.gm),true);mna.stampMatrix(iE,iC,-comp.go,true);mna.stampMatrix(iE,iE,comp.gpi+comp.gm+comp.go,true);
-                    mna.stampRhs(iB,comp.rhsB,true);mna.stampRhs(iC,comp.rhsC,true);mna.stampRhs(iE,comp.rhsE,true);
+                    const ps=!zeroStart?previousSemiState?.[q.id]:null;
+                    bjtState.set(q.id,ps?{...ps}:{vB:0,vC:0,vE:0,vbePrev:zeroStart?0:0.5,vbcPrev:zeroStart?0:-0.5});
                 }
                 for(const m of mosfets){
-                    const st=mosState.get(m.id);
-                    const p=m.type==='pmos'?-1:1;
-                    const comp=SimCore.Nonlinear.mosfetCompanion(st.vG,st.vD,st.vS,{
-                        polarity:p,vth:m.value,beta:0.25,lambda:0.02,gmin:1e-12,
-                        vDPrev:st.hasPrev?st.vD:undefined,vSPrev:st.hasPrev?st.vS:undefined
-                    });
-                    mosCompanions.set(m.id,comp);
-                    const iG=idxOf(m.a),iD0=idxOf(m.b),iS0=idxOf(m.c);
-                    const iD=comp.swapped?iS0:iD0,iS=comp.swapped?iD0:iS0;
-                    mna.stampG(iD,iS,comp.gds,true);
-                    if(comp.gm!==0)mna.stampVCCS(iD,iS,iG,iS,comp.gm,true);
-                    mna.stampRhs(iD,comp.rhsEffD,true);mna.stampRhs(iS,comp.rhsEffS,true);
+                    const ps=!zeroStart?previousSemiState?.[m.id]:null;
+                    mosState.set(m.id,ps?{...ps}:{vG:0,vD:0,vS:0,hasPrev:false});
                 }
-                if(n>0){
-                    for(let i=0;i<n;i++){
-                        let rMax=0;const off=i*n;
-                        for(let j=0;j<n;j++){const av=Math.abs(mna.workA[off+j]);if(av>rMax)rMax=av;}
-                        if(!rMax)throw new CircuitError('Unconstrained node or source: add a return path or remove redundant ideal sources.',compiled.components.map(c=>c.id));
+            };
+
+            const runNewtonPass=({gDiag=0,srcScale=1,maxIter=80}={})=>{
+                const iters=plan.isNonlinear?maxIter:1;
+                let converged=!plan.isNonlinear;
+                let prevX=null,prevDx=null;
+                for(let iter=0;iter<iters;iter++){
+                    mna.beginNonlinearIter();
+                    stampDynamicRhs(srcScale);
+                    if(gDiag>0){
+                        for(let i=0;i<nodeIds.length;i++)mna.stampMatrix(i,i,gDiag,true);
                     }
-                }
-                const res=mna.solveNonlinear();
-                plan.stats.factorCount++;
-                plan.stats.solveCount++;
-                if(res.singularCount>0)throw new CircuitError('Circuit is singular or ill-conditioned. Check floating nodes and ideal-source loops.',compiled.components.map(c=>c.id));
-                const lu=mna._scratch.lu;
-                for(let k=0;k<n;k++)if(Math.abs(lu[k*n+k])<1e-12)throw new CircuitError('Circuit is singular or ill-conditioned. Check floating nodes and ideal-source loops.',compiled.components.map(c=>c.id));
-                x=res.x;
-                if(!plan.isNonlinear){converged=true;break;}
-                // Direction-aware Newton 2-cycle damping safeguard
-                let damp=1.0;
-                if(prevX&&SimCore.Stability){
-                    const dxCur=new Float64Array(n);
-                    for(let i=0;i<n;i++)dxCur[i]=x[i]-prevX[i];
-                    if(prevDx&&iter>=4)damp=SimCore.Stability.newtonDampCheck(dxCur,prevDx);
-                    prevDx=dxCur;
-                }
-                const xEval=damp<1.0&&prevX?Float64Array.from(x,(v,i)=>prevX[i]+damp*(v-prevX[i])):x;
-                prevX=Float64Array.from(xEval);
-                let maxDelta=0,anyLimited=damp<1.0;
-                for(const d of diodes){
-                    const ia=idxOf(d.a),ib=idxOf(d.b);
-                    const vSolved=(ia>=0?xEval[ia]:0)-(ib>=0?xEval[ib]:0);
-                    const vOld=diodeVoltages.get(d.id);
-                    const lim=SimCore.Nonlinear.limitDiodeStep(vSolved,vOld,dParamMap.get(d.id));
-                    const delta=Math.abs(vSolved-vOld);
-                    if(delta>maxDelta)maxDelta=delta;
-                    if(lim.limited)anyLimited=true;
-                    diodeVoltages.set(d.id,lim.v);
-                }
-                for(const l of ptcLamps){
-                    const ia=idxOf(l.a),ib=idxOf(l.b);
-                    const vSolved=(ia>=0?xEval[ia]:0)-(ib>=0?xEval[ib]:0);
-                    const vOld=ptcVoltages.get(l.id);
-                    const delta=Math.abs(vSolved-vOld);
-                    if(delta>maxDelta)maxDelta=delta;
-                    ptcVoltages.set(l.id,vSolved);
-                }
-                for(const s of seg7s){
-                    const vArr=seg7Voltages.get(s.id);
-                    const iCom=idxOf(s.pinNets[7]);
-                    const vfSeg=Number.isFinite(s.value)&&s.value>0?s.value:2.0;
-                    const pSeg={vf:vfSeg,vz:0,vScale:DIODE_VSCALE,iRef:DIODE_IREF};
-                    for(let k=0;k<7;k++){
-                        const iAn=idxOf(s.pinNets[k]);
-                        const vSolved=(iAn>=0?xEval[iAn]:0)-(iCom>=0?xEval[iCom]:0);
-                        const vOld=vArr[k];
-                        const lim=SimCore.Nonlinear.limitDiodeStep(vSolved,vOld,pSeg);
+                    // Replace tripped fuses in workA cleanly without mutating origA or compiled
+                    for(const f of fuses){
+                        if(!f.blown&&trippedFuses.has(f.id)){
+                            const deltaG=FUSE_GOFF-(1/FUSE_RON);
+                            mna.stampG(idxOf(f.a),idxOf(f.b),deltaG,true);
+                        }
+                    }
+                    for(const d of diodes){
+                        const p=dParamMap.get(d.id);
+                        const vd=diodeVoltages.get(d.id);
+                        const comp=SimCore.Nonlinear.diodeCompanion(vd,{...p,subiter:iter});
+                        diodeCompanions.set(d.id,comp);
+                        const ia=idxOf(d.a),ib=idxOf(d.b);
+                        mna.stampG(ia,ib,comp.geq,true);
+                        mna.stampI(ib,ia,comp.ieq,true);
+                    }
+                    for(const l of ptcLamps){
+                        const vl=ptcVoltages.get(l.id);
+                        const comp=SimCore.Nonlinear.ptcFilamentCompanion(vl,{rHot:l.value,rCold:l.value/8,vRated:9});
+                        ptcCompanions.set(l.id,comp);
+                        const ia=idxOf(l.a),ib=idxOf(l.b);
+                        mna.stampG(ia,ib,comp.geq,true);
+                        mna.stampI(ib,ia,comp.ieq,true);
+                    }
+                    for(const s of seg7s){
+                        const vArr=seg7Voltages.get(s.id);
+                        const comps=[];
+                        const iCom=idxOf(s.pinNets[7]);
+                        const vfSeg=Number.isFinite(s.value)&&s.value>0?s.value:2.0;
+                        for(let k=0;k<7;k++){
+                            const comp=SimCore.Nonlinear.diodeCompanion(vArr[k],{vf:vfSeg,vz:0,vScale:DIODE_VSCALE,iRef:DIODE_IREF,rs:SEG7_RON,gmin:DIODE_GOFF,subiter:iter});
+                            comps.push(comp);
+                            const iAn=idxOf(s.pinNets[k]);
+                            mna.stampG(iAn,iCom,comp.geq,true);
+                            mna.stampI(iCom,iAn,comp.ieq,true);
+                        }
+                        seg7Companions.set(s.id,comps);
+                    }
+                    for(const q of bjts){
+                        const st=bjtState.get(q.id);
+                        const p=q.type==='pnp'?-1:1;
+                        const gEff=Math.max(gDiag>0?Math.min(gDiag,1e-6):1e-12,iter>45?Math.min(1e-2,Math.exp(-20*(1-Math.min(1,iter/160)))):1e-12);
+                        const comp=SimCore.Nonlinear.bjtCompanion(st.vB,st.vC,st.vE,{
+                            polarity:p,betaF:q.value,betaR:2.0,vaf:100,is:1e-13,gmin:gEff,
+                            vbePrev:iter>0?st.vbePrev:undefined,vbcPrev:iter>0?st.vbcPrev:undefined
+                        });
+                        bjtCompanions.set(q.id,comp);
+                        const iB=idxOf(q.a),iC=idxOf(q.b),iE=idxOf(q.c);
+                        mna.stampMatrix(iB,iB,comp.gpi+comp.gmu,true);mna.stampMatrix(iB,iC,-comp.gmu,true);mna.stampMatrix(iB,iE,-comp.gpi,true);
+                        mna.stampMatrix(iC,iB,comp.gm-comp.gmu,true);mna.stampMatrix(iC,iC,comp.gmu+comp.go,true);mna.stampMatrix(iC,iE,-(comp.gm+comp.go),true);
+                        mna.stampMatrix(iE,iB,-(comp.gpi+comp.gm),true);mna.stampMatrix(iE,iC,-comp.go,true);mna.stampMatrix(iE,iE,comp.gpi+comp.gm+comp.go,true);
+                        mna.stampRhs(iB,comp.rhsB,true);mna.stampRhs(iC,comp.rhsC,true);mna.stampRhs(iE,comp.rhsE,true);
+                    }
+                    for(const m of mosfets){
+                        const st=mosState.get(m.id);
+                        const p=m.type==='pmos'?-1:1;
+                        const gEff=gDiag>0?Math.max(1e-12,Math.min(gDiag,1e-6)):1e-12;
+                        const comp=SimCore.Nonlinear.mosfetCompanion(st.vG,st.vD,st.vS,{
+                            polarity:p,vth:m.value,beta:0.25,lambda:0.02,gmin:gEff,
+                            vGPrev:st.hasPrev?st.vG:undefined,vDPrev:st.hasPrev?st.vD:undefined,vSPrev:st.hasPrev?st.vS:undefined
+                        });
+                        mosCompanions.set(m.id,comp);
+                        const iG=idxOf(m.a),iD0=idxOf(m.b),iS0=idxOf(m.c);
+                        const iD=comp.swapped?iS0:iD0,iS=comp.swapped?iD0:iS0;
+                        mna.stampG(iD,iS,comp.gds,true);
+                        if(comp.gm!==0)mna.stampVCCS(iD,iS,iG,iS,comp.gm,true);
+                        mna.stampRhs(iD,comp.rhsEffD,true);mna.stampRhs(iS,comp.rhsEffS,true);
+                    }
+                    if(n>0){
+                        for(let i=0;i<n;i++){
+                            let rMax=0;const off=i*n;
+                            for(let j=0;j<n;j++){const av=Math.abs(mna.workA[off+j]);if(av>rMax)rMax=av;}
+                            if(!rMax)return {ok:false,converged:false,structuralZero:true,error:new CircuitError('Unconstrained node or source: add a return path or remove redundant ideal sources.',compiled.components.map(c=>c.id))};
+                        }
+                    }
+                    const res=mna.solveNonlinear();
+                    plan.stats.factorCount++;
+                    plan.stats.solveCount++;
+                    if(res.singularCount>0)return {ok:false,converged:false,structuralZero:false,error:new CircuitError('Circuit is singular or ill-conditioned. Check floating nodes and ideal-source loops.',compiled.components.map(c=>c.id))};
+                    const lu=mna._scratch.lu;
+                    for(let k=0;k<n;k++)if(Math.abs(lu[k*n+k])<1e-12)return {ok:false,converged:false,structuralZero:false,error:new CircuitError('Circuit is singular or ill-conditioned. Check floating nodes and ideal-source loops.',compiled.components.map(c=>c.id))};
+                    x=res.x;
+                    if(!plan.isNonlinear){converged=true;break;}
+                    // Direction-aware Newton 2-cycle damping safeguard
+                    let damp=1.0;
+                    const prevXBefore=prevX;
+                    if(prevXBefore&&SimCore.Stability){
+                        const dxCur=new Float64Array(n);
+                        for(let i=0;i<n;i++)dxCur[i]=x[i]-prevXBefore[i];
+                        if(prevDx&&iter>=4)damp=SimCore.Stability.newtonDampCheck(dxCur,prevDx);
+                        prevDx=dxCur;
+                    }
+                    const xEval=damp<1.0&&prevXBefore?Float64Array.from(x,(v,i)=>prevXBefore[i]+damp*(v-prevXBefore[i])):x;
+                    prevX=Float64Array.from(xEval);
+                    let maxDelta=0,anyLimited=damp<1.0;
+                    for(const d of diodes){
+                        const ia=idxOf(d.a),ib=idxOf(d.b);
+                        const vSolved=(ia>=0?xEval[ia]:0)-(ib>=0?xEval[ib]:0);
+                        const vOld=diodeVoltages.get(d.id);
+                        const lim=SimCore.Nonlinear.limitDiodeStep(vSolved,vOld,dParamMap.get(d.id));
                         const delta=Math.abs(vSolved-vOld);
                         if(delta>maxDelta)maxDelta=delta;
                         if(lim.limited)anyLimited=true;
-                        vArr[k]=lim.v;
+                        diodeVoltages.set(d.id,lim.v);
+                    }
+                    for(const l of ptcLamps){
+                        const ia=idxOf(l.a),ib=idxOf(l.b);
+                        const vSolved=(ia>=0?xEval[ia]:0)-(ib>=0?xEval[ib]:0);
+                        const vOld=ptcVoltages.get(l.id);
+                        const delta=Math.abs(vSolved-vOld);
+                        if(delta>maxDelta)maxDelta=delta;
+                        ptcVoltages.set(l.id,vSolved);
+                    }
+                    for(const s of seg7s){
+                        const vArr=seg7Voltages.get(s.id);
+                        const iCom=idxOf(s.pinNets[7]);
+                        const vfSeg=Number.isFinite(s.value)&&s.value>0?s.value:2.0;
+                        const pSeg={vf:vfSeg,vz:0,vScale:DIODE_VSCALE,iRef:DIODE_IREF};
+                        for(let k=0;k<7;k++){
+                            const iAn=idxOf(s.pinNets[k]);
+                            const vSolved=(iAn>=0?xEval[iAn]:0)-(iCom>=0?xEval[iCom]:0);
+                            const vOld=vArr[k];
+                            const lim=SimCore.Nonlinear.limitDiodeStep(vSolved,vOld,pSeg);
+                            const delta=Math.abs(vSolved-vOld);
+                            if(delta>maxDelta)maxDelta=delta;
+                            if(lim.limited)anyLimited=true;
+                            vArr[k]=lim.v;
+                        }
+                    }
+                    for(const q of bjts){
+                        const iB=idxOf(q.a),iC=idxOf(q.b),iE=idxOf(q.c);
+                        const nB=iB>=0?xEval[iB]:0,nC=iC>=0?xEval[iC]:0,nE=iE>=0?xEval[iE]:0;
+                        const comp=bjtCompanions.get(q.id);
+                        const p=q.type==='pnp'?-1:1;
+                        const newVbe=p*(nB-nE),newVbc=p*(nB-nC);
+                        const delta=Math.max(Math.abs(newVbe-comp.vbe),Math.abs(newVbc-comp.vbc));
+                        if(delta>maxDelta)maxDelta=delta;
+                        if(comp.limited)anyLimited=true;
+                        bjtState.set(q.id,{vB:nB,vC:nC,vE:nE,vbePrev:comp.vbe,vbcPrev:comp.vbc});
+                    }
+                    for(const m of mosfets){
+                        const iG=idxOf(m.a),iD=idxOf(m.b),iS=idxOf(m.c);
+                        const nG=iG>=0?xEval[iG]:0,nD=iD>=0?xEval[iD]:0,nS=iS>=0?xEval[iS]:0;
+                        const st=mosState.get(m.id),comp=mosCompanions.get(m.id);
+                        const delta=Math.max(Math.abs(nG-st.vG),Math.abs(nD-st.vD),Math.abs(nS-st.vS));
+                        if(delta>maxDelta)maxDelta=delta;
+                        if(comp&&comp.limited)anyLimited=true;
+                        mosState.set(m.id,{vG:nG,vD:nD,vS:nS,hasPrev:true});
+                    }
+                    // Dual SPICE convergence check: node voltages + nonlinear branch-current consistency
+                    if(!anyLimited&&maxDelta<1e-7&&(iter>=1||!plan.isNonlinear)){
+                        const nodeOk=!prevXBefore||!SimCore.Stability||SimCore.Stability.checkNodeConvergence(xEval,prevXBefore,nodeIds.length);
+                        let branchOk=nodeOk;
+                        if(branchOk&&SimCore.Stability){
+                            for(const d of diodes){
+                                const ia=idxOf(d.a),ib=idxOf(d.b);
+                                const vSolved=(ia>=0?xEval[ia]:0)-(ib>=0?xEval[ib]:0);
+                                const comp=diodeCompanions.get(d.id);
+                                const iHat=comp.geq*vSolved+comp.ieq;
+                                const iEval=SimCore.Nonlinear.diodeCompanion(vSolved,{...dParamMap.get(d.id),subiter:iter}).i;
+                                if(!SimCore.Stability.checkBranchCurrentConvergence(iHat,iEval)){branchOk=false;break;}
+                            }
+                            if(branchOk){
+                                for(const l of ptcLamps){
+                                    const ia=idxOf(l.a),ib=idxOf(l.b);
+                                    const vSolved=(ia>=0?xEval[ia]:0)-(ib>=0?xEval[ib]:0);
+                                    const comp=ptcCompanions.get(l.id);
+                                    const iHat=comp.geq*vSolved+comp.ieq;
+                                    const iEval=SimCore.Nonlinear.ptcFilamentCompanion(vSolved,{rHot:l.value,rCold:l.value/8,vRated:9}).i;
+                                    if(!SimCore.Stability.checkBranchCurrentConvergence(iHat,iEval)){branchOk=false;break;}
+                                }
+                            }
+                            if(branchOk){
+                                for(const q of bjts){
+                                    const iB=idxOf(q.a),iC=idxOf(q.b),iE=idxOf(q.c);
+                                    const nB=iB>=0?xEval[iB]:0,nC=iC>=0?xEval[iC]:0,nE=iE>=0?xEval[iE]:0;
+                                    const comp=bjtCompanions.get(q.id);
+                                    const p=q.type==='pnp'?-1:1;
+                                    const gEff=Math.max(gDiag>0?Math.min(gDiag,1e-6):1e-12,iter>45?Math.min(1e-2,Math.exp(-20*(1-Math.min(1,iter/160)))):1e-12);
+                                    const iBHat=(comp.gpi+comp.gmu)*nB-comp.gmu*nC-comp.gpi*nE-comp.rhsB;
+                                    const iCHat=(comp.gm-comp.gmu)*nB+(comp.gmu+comp.go)*nC-(comp.gm+comp.go)*nE-comp.rhsC;
+                                    const evalQ=SimCore.Nonlinear.bjtCompanion(nB,nC,nE,{polarity:p,betaF:q.value,betaR:2.0,vaf:100,is:1e-13,gmin:gEff});
+                                    if(!SimCore.Stability.checkBranchCurrentConvergence(iBHat,evalQ.ib)||!SimCore.Stability.checkBranchCurrentConvergence(iCHat,evalQ.ic)){branchOk=false;break;}
+                                }
+                            }
+                            if(branchOk){
+                                for(const m of mosfets){
+                                    const iG=idxOf(m.a),iD=idxOf(m.b),iS=idxOf(m.c);
+                                    const nG=iG>=0?xEval[iG]:0,nD=iD>=0?xEval[iD]:0,nS=iS>=0?xEval[iS]:0;
+                                    const comp=mosCompanions.get(m.id);
+                                    const p=m.type==='pmos'?-1:1;
+                                    const gEff=gDiag>0?Math.max(1e-12,Math.min(gDiag,1e-6)):1e-12;
+                                    const vEffD=comp.swapped?nS:nD,vEffS=comp.swapped?nD:nS;
+                                    const iEffDHat=comp.gds*(vEffD-vEffS)+comp.gm*(nG-vEffS)-comp.rhsEffD;
+                                    const iDHat=comp.swapped?-iEffDHat:iEffDHat;
+                                    const evalM=SimCore.Nonlinear.mosfetCompanion(nG,nD,nS,{polarity:p,vth:m.value,beta:0.25,lambda:0.02,gmin:gEff});
+                                    if(!SimCore.Stability.checkBranchCurrentConvergence(iDHat,evalM.id)){branchOk=false;break;}
+                                }
+                            }
+                        }
+                        if(branchOk){
+                            converged=true;
+                            break;
+                        }
                     }
                 }
-                for(const q of bjts){
-                    const iB=idxOf(q.a),iC=idxOf(q.b),iE=idxOf(q.c);
-                    const nB=iB>=0?xEval[iB]:0,nC=iC>=0?xEval[iC]:0,nE=iE>=0?xEval[iE]:0;
-                    const st=bjtState.get(q.id),comp=bjtCompanions.get(q.id);
-                    const p=q.type==='pnp'?-1:1;
-                    const newVbe=p*(nB-nE),newVbc=p*(nB-nC);
-                    const delta=Math.max(Math.abs(newVbe-comp.vbe),Math.abs(newVbc-comp.vbc));
-                    if(delta>maxDelta)maxDelta=delta;
-                    if(comp.limited)anyLimited=true;
-                    bjtState.set(q.id,{vB:nB,vC:nC,vE:nE,vbePrev:comp.vbe,vbcPrev:comp.vbc});
+                const resNorm=x?computeResidual(mna.workA,mna.workB,x,n):Infinity;
+                return {ok:true,converged,residual:resNorm};
+            };
+
+            // Stage 1: Direct Newton-Raphson (zero overhead on well-behaved circuits)
+            initNonlinearStates(false);
+            let out=runNewtonPass({gDiag:0,srcScale:1,maxIter:80});
+            if(!out.ok&&out.structuralZero)throw out.error;
+
+            // Stage 2: Dynamic Diagonal Gmin Stepping (SPICE DC continuation fallback)
+            if(plan.isNonlinear&&(!out.ok||!out.converged)){
+                initNonlinearStates(false);
+                const gLadder=[1e-2,1e-4,1e-6,1e-8,1e-10,1e-12,0];
+                let ladderOk=true;
+                for(let gi=0;gi<gLadder.length;gi++){
+                    const gStep=gLadder[gi];
+                    const stepRes=runNewtonPass({gDiag:gStep,srcScale:1,maxIter:gStep===0?80:40});
+                    if(!stepRes.ok){ladderOk=false;out=stepRes;break;}
+                    out=stepRes;
                 }
-                for(const m of mosfets){
-                    const iG=idxOf(m.a),iD=idxOf(m.b),iS=idxOf(m.c);
-                    const nG=iG>=0?xEval[iG]:0,nD=iD>=0?xEval[iD]:0,nS=iS>=0?xEval[iS]:0;
-                    const st=mosState.get(m.id);
-                    const delta=Math.max(Math.abs(nG-st.vG),Math.abs(nD-st.vD),Math.abs(nS-st.vS));
-                    if(delta>maxDelta)maxDelta=delta;
-                    mosState.set(m.id,{vG:nG,vD:nD,vS:nS,hasPrev:true});
-                }
-                if(!anyLimited&&maxDelta<1e-7){
-                    converged=true;
-                    break;
+                if(!ladderOk&&out.structuralZero)throw out.error;
+            }
+
+            // Stage 3: Adaptive Source Stepping (0 -> 1 continuation for ultra-stiff circuits)
+            if(plan.isNonlinear&&(!out.ok||!out.converged)){
+                initNonlinearStates(true);
+                let sCur=0,sStep=0.25,sTries=0;
+                let sRes=runNewtonPass({gDiag:1e-12,srcScale:0,maxIter:30});
+                if(sRes.ok){
+                    while(sCur<1-1e-9&&sTries++<24){
+                        const sNext=Math.min(1,sCur+sStep);
+                        const tryRes=runNewtonPass({gDiag:1e-12,srcScale:sNext,maxIter:45});
+                        if(tryRes.ok&&tryRes.converged){
+                            sCur=sNext;
+                            sStep=Math.min(0.5,sStep*1.5);
+                            sRes=tryRes;
+                        }else{
+                            sStep*=0.5;
+                            if(sStep<1e-3)break;
+                        }
+                    }
+                    if(sCur>=1-1e-9){
+                        out=runNewtonPass({gDiag:0,srcScale:1,maxIter:80});
+                    }else{
+                        out=sRes;
+                    }
                 }
             }
-            residual=computeResidual(mna.workA,mna.workB,x,n);
-            if(!converged)diagnostics.push('Nonlinear semiconductor solver settled at iteration cap.');
+
+            if(!out.ok)throw out.error;
+            residual=out.residual;
+            if(!out.converged)diagnostics.push('Nonlinear semiconductor solver settled at iteration cap.');
         };
 
         runCoreSolve();
@@ -872,10 +984,21 @@
             // 2nd-order Trapezoidal on smooth steps; Backward Euler damping on startup, mode switches, or Trapezoidal ringing guard
             const guardBE=ringingGuard?ringingGuard.shouldUseBE():false;
             const stepMethod=(!useBEDamping&&!guardBE&&(capI||indV))?'trap':'be';
-            const full=solve(compiled,{mode:'transient',previous:caps,previousInductors:inductors,previousCapCurrents:capI,previousIndVoltages:indV,previousDiodeVoltages:diodeV,previousSemiState:semiSt,h,time:time+h,method:stepMethod,measureWires:false});
-            const half=solve(compiled,{mode:'transient',previous:caps,previousInductors:inductors,previousCapCurrents:capI,previousIndVoltages:indV,previousDiodeVoltages:diodeV,previousSemiState:semiSt,h:h/2,time:time+h/2,method:stepMethod,measureWires:false});
-            const halfCapI=capCurrents(compiled,half),halfIndV=inductorVoltages(compiled,half),halfDiodeV=hasDiodes?diodeVoltagesMap(compiled,half):null,halfSemiSt=hasDiodes?semiStateMap(compiled,half):null;
-            const fine=solve(compiled,{mode:'transient',previous:voltages(compiled,half),previousInductors:inductorCurrents(compiled,half),previousCapCurrents:halfCapI,previousIndVoltages:halfIndV,previousDiodeVoltages:halfDiodeV,previousSemiState:halfSemiSt,h:h/2,time:time+h,method:stepMethod,measureWires:false});
+            let full,half,fine;
+            try{
+                full=solve(compiled,{mode:'transient',previous:caps,previousInductors:inductors,previousCapCurrents:capI,previousIndVoltages:indV,previousDiodeVoltages:diodeV,previousSemiState:semiSt,h,time:time+h,method:stepMethod,measureWires:false});
+                half=solve(compiled,{mode:'transient',previous:caps,previousInductors:inductors,previousCapCurrents:capI,previousIndVoltages:indV,previousDiodeVoltages:diodeV,previousSemiState:semiSt,h:h/2,time:time+h/2,method:stepMethod,measureWires:false});
+                const halfCapI=capCurrents(compiled,half),halfIndV=inductorVoltages(compiled,half),halfDiodeV=hasDiodes?diodeVoltagesMap(compiled,half):null,halfSemiSt=hasDiodes?semiStateMap(compiled,half):null;
+                fine=solve(compiled,{mode:'transient',previous:voltages(compiled,half),previousInductors:inductorCurrents(compiled,half),previousCapCurrents:halfCapI,previousIndVoltages:halfIndV,previousDiodeVoltages:halfDiodeV,previousSemiState:halfSemiSt,h:h/2,time:time+h,method:stepMethod,measureWires:false});
+            }catch(err){
+                if(hasDiodes&&h>1e-12&&err instanceof CircuitError){
+                    useBEDamping=true;
+                    if(ringingGuard)ringingGuard.forceDamping();
+                    h=Math.max(1e-13,h*0.25);
+                    continue;
+                }
+                throw err;
+            }
             const next=voltages(compiled,fine),nextInd=inductorCurrents(compiled,fine);
             let error=0;
             // For 2nd-order Trapezoidal, scale local error by remaining-span steps to bound global error at targetTime

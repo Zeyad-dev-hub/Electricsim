@@ -1853,13 +1853,14 @@
                         const vG = nodeV[ng], vS = nodeV[ns], vD = drivenNets.has(nd) ? nodeV[nd] : vS;
                         const nr = SimCore.Nonlinear.mosfetCompanion(vG, vD, vS, {
                             polarity: 1, vth, beta: 0.5, lambda: 0.02, gmin: 1e-8,
+                            vGPrev: prev.nr ? prev.vGPrev : undefined,
                             vDPrev: prev.nr ? prev.vDPrev : undefined,
                             vSPrev: prev.nr ? prev.vSPrev : undefined
                         });
                         const nextOn = nr.region !== 'CUTOFF';
                         const nextG = Math.max(1e-8, nr.gds + nr.gm);
                         const dV = Math.max(Math.abs(vG - prev.vGPrev), Math.abs(vD - prev.vDPrev), Math.abs(vS - prev.vSPrev));
-                        if (!prev.nr || nextOn !== prev.on || dV > 2e-3) {
+                        if (!prev.nr || nr.limited || nextOn !== prev.on || dV > 2e-3) {
                             nmosState.set(comp.id, { gDs: nextG, on: nextOn, nr, vDPrev: vD, vSPrev: vS, vGPrev: vG });
                             stateChanged = true;
                         } else {
@@ -1897,13 +1898,14 @@
                         const vG = nodeV[ng], vS = nodeV[ns], vD = drivenNets.has(nd) ? nodeV[nd] : vS;
                         const nr = SimCore.Nonlinear.mosfetCompanion(vG, vD, vS, {
                             polarity: -1, vth, beta: 0.5, lambda: 0.02, gmin: 1e-8,
+                            vGPrev: prev.nr ? prev.vGPrev : undefined,
                             vDPrev: prev.nr ? prev.vDPrev : undefined,
                             vSPrev: prev.nr ? prev.vSPrev : undefined
                         });
                         const nextOn = nr.region !== 'CUTOFF';
                         const nextG = Math.max(1e-8, nr.gds + nr.gm);
                         const dV = Math.max(Math.abs(vG - prev.vGPrev), Math.abs(vD - prev.vDPrev), Math.abs(vS - prev.vSPrev));
-                        if (!prev.nr || nextOn !== prev.on || dV > 2e-3) {
+                        if (!prev.nr || nr.limited || nextOn !== prev.on || dV > 2e-3) {
                             pmosState.set(comp.id, { gSd: nextG, on: nextOn, nr, vDPrev: vD, vSPrev: vS, vGPrev: vG });
                             stateChanged = true;
                         } else {
@@ -2093,12 +2095,12 @@
             return stateChanged;
         }
 
-        // Iterative Digital-Analog + PWL Relaxation Loop (up to 16 passes)
+        // Iterative Digital-Analog + Nonlinear Relaxation Loop (up to 28 passes; linear/simple circuits exit in 1-2)
         let nodeV = new Float64Array(nets.length);
         let drivenNets = new Set();
         let lastPassOscillating = false;
 
-        for (let pass = 0; pass < 16; pass++) {
+        for (let pass = 0; pass < 28; pass++) {
             nodeV = runAnalogPass();
             drivenNets = computeDrivenNets();
             const curGndRet = computeGroundReturnNets();
@@ -3000,13 +3002,19 @@
                     let rmsVal = Math.abs(v);
                     if (SimCore?.WaveGenerator?.RollingRMS) {
                         const key = `${comp.id}:V_ac`;
-                        let rms = _meterRmsCache.get(key);
-                        if (!rms) { rms = new SimCore.WaveGenerator.RollingRMS(256, 0.08); _meterRmsCache.set(key, rms); }
-                        if (simOpts?.recordWave !== false) {
-                            const sampleDt = (Number(simOpts?.waveDt) > 0) ? Number(simOpts.waveDt) : (dt > 0 ? dt : 0.001);
-                            rms.push(sampleDt, v);
+                        if (!bothWired) {
+                            _meterRmsCache.delete(key);
+                            rmsVal = 0;
+                        } else {
+                            if (_meterRmsCache.size > 64) _meterRmsCache.clear();
+                            let rms = _meterRmsCache.get(key);
+                            if (!rms) { rms = new SimCore.WaveGenerator.RollingRMS(256, 0.08); _meterRmsCache.set(key, rms); }
+                            if (simOpts?.recordWave !== false) {
+                                const sampleDt = (Number(simOpts?.waveDt) > 0) ? Number(simOpts.waveDt) : (dt > 0 ? dt : 0.001);
+                                rms.push(sampleDt, v);
+                            }
+                            if (rms.count > 0) rmsVal = rms.getRMS();
                         }
-                        if (rms.count > 0) rmsVal = rms.getRMS();
                     }
                     numeric = rmsVal;
                     display = `${rmsVal.toFixed(2)} V~`;
@@ -3021,13 +3029,19 @@
                     let rmsMa = Math.abs(ma);
                     if (SimCore?.WaveGenerator?.RollingRMS) {
                         const key = `${comp.id}:mA_ac`;
-                        let rms = _meterRmsCache.get(key);
-                        if (!rms) { rms = new SimCore.WaveGenerator.RollingRMS(256, 0.08); _meterRmsCache.set(key, rms); }
-                        if (simOpts?.recordWave !== false) {
-                            const sampleDt = (Number(simOpts?.waveDt) > 0) ? Number(simOpts.waveDt) : (dt > 0 ? dt : 0.001);
-                            rms.push(sampleDt, ma);
+                        if (!bothWired) {
+                            _meterRmsCache.delete(key);
+                            rmsMa = 0;
+                        } else {
+                            if (_meterRmsCache.size > 64) _meterRmsCache.clear();
+                            let rms = _meterRmsCache.get(key);
+                            if (!rms) { rms = new SimCore.WaveGenerator.RollingRMS(256, 0.08); _meterRmsCache.set(key, rms); }
+                            if (simOpts?.recordWave !== false) {
+                                const sampleDt = (Number(simOpts?.waveDt) > 0) ? Number(simOpts.waveDt) : (dt > 0 ? dt : 0.001);
+                                rms.push(sampleDt, ma);
+                            }
+                            if (rms.count > 0) rmsMa = rms.getRMS();
                         }
-                        if (rms.count > 0) rmsMa = rms.getRMS();
                     }
                     numeric = rmsMa;
                     display = rmsMa >= 1000 ? `${(rmsMa / 1000).toFixed(2)} A~` : `${rmsMa.toFixed(1)} mA~`;

@@ -187,7 +187,63 @@
             ctx.restore();
         };
 
-        if (comp.kind === 'battery' || comp.kind === 'battery9v' || comp.kind === 'psu') {
+        if (comp.kind === 'func_gen') {
+            // IEEE AC Function Generator symbol between (-72, 108) COM and (+72, 108) OUT
+            strokePts(ctx, [{ x: -72, y: 108 }, { x: -72, y: 0 }, { x: -30, y: 0 }], 2);
+            strokePts(ctx, [{ x: 30, y: 0 }, { x: 72, y: 0 }, { x: 72, y: 108 }], 2);
+            ctx.beginPath();
+            ctx.arc(0, 0, 30, 0, Math.PI * 2);
+            ctx.fillStyle = '#ffffff';
+            ctx.fill();
+            ctx.lineWidth = 2;
+            ctx.stroke();
+            const wf = (comp.waveform || 'sine').toLowerCase();
+            ctx.beginPath();
+            ctx.lineWidth = 2;
+            if (wf === 'square') {
+                ctx.moveTo(-16, 6); ctx.lineTo(-16, -8); ctx.lineTo(0, -8);
+                ctx.lineTo(0, 8); ctx.lineTo(16, 8); ctx.lineTo(16, -6);
+            } else if (wf === 'triangle') {
+                ctx.moveTo(-16, 0); ctx.lineTo(-8, -9); ctx.lineTo(8, 9); ctx.lineTo(16, 0);
+            } else {
+                for (let i = 0; i <= 24; i++) {
+                    const t = i / 24;
+                    const wx = -16 + 32 * t;
+                    const wy = -Math.sin(t * Math.PI * 2) * 9;
+                    if (i === 0) ctx.moveTo(wx, wy); else ctx.lineTo(wx, wy);
+                }
+            }
+            ctx.stroke();
+            ctx.font = '700 11px "JetBrains Mono", monospace';
+            ctx.textAlign = 'center';
+            ctx.fillStyle = '#000000';
+            ctx.fillText('−', -58, 92);
+            ctx.fillText('+', 58, 92);
+            const vpp = Number(comp.vpp ?? 10);
+            const freq = Number(comp.frequency ?? 50);
+            const fTxt = freq >= 1000 ? `${(freq / 1000).toFixed(1)} kHz` : `${freq} Hz`;
+            drawText(`AC · ${vpp} Vpp · ${fTxt}`, 0, -40, 10.5);
+        } else if (comp.kind === 'curr_src') {
+            // IEEE DC Current Source symbol between (-72, 108) neg and (+72, 108) pos
+            strokePts(ctx, [{ x: -72, y: 108 }, { x: -72, y: 0 }, { x: -30, y: 0 }], 2);
+            strokePts(ctx, [{ x: 30, y: 0 }, { x: 72, y: 0 }, { x: 72, y: 108 }], 2);
+            ctx.beginPath();
+            ctx.arc(0, 0, 30, 0, Math.PI * 2);
+            ctx.fillStyle = '#ffffff';
+            ctx.fill();
+            ctx.lineWidth = 2;
+            ctx.stroke();
+            strokePts(ctx, [{ x: -16, y: 0 }, { x: 14, y: 0 }], 2.2);
+            ctx.beginPath();
+            ctx.moveTo(16, 0);
+            ctx.lineTo(6, -6);
+            ctx.lineTo(6, 6);
+            ctx.closePath();
+            ctx.fillStyle = '#000000';
+            ctx.fill();
+            const iMa = Number(comp.currentMa ?? 10);
+            drawText(`I · ${iMa} mA`, 0, -40, 11);
+        } else if (comp.kind === 'battery' || comp.kind === 'battery9v' || comp.kind === 'psu') {
             const isPsu = comp.kind === 'psu';
             const cells = comp.kind === 'battery'
                 ? Math.max(1, Math.min(4, Number(comp.cells) || (comp.voltage ? Math.round(comp.voltage / 1.5) : 3)))

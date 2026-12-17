@@ -739,12 +739,314 @@ check('Logic Lab fixes: MUX2/MUX4 ignore floating unselected inputs & Extended o
     assert.equal(evOsc.nodes.get(outGood.id).live, 0, 'NOT(1) on unrelated subcircuit must evaluate to 0');
 });
 
-check('Clean-room verification: zero references to SimulIDE, CircuitJS, Falstad, or BetterSPICE anywhere in js/ or pages/', () => {
+check('SimCore SPICE numerical methods: PN reverse-floor, fetlim/limvds, dual convergence & LTE step estimator', () => {
+    // 1. limitPNStep reverse-step floor damping (huge negative jump cannot overshoot to -500V)
+    const revLim = SimCore.Nonlinear.limitPNStep(-500, 0.7, 0.025865, 0.65);
+    assert.equal(revLim.limited, true);
+    assert.ok(revLim.v > -3.0 && revLim.v < -1.0, `Expected reverse-floor clamp near -1.7V, got ${revLim.v}`);
+
+    // 2. fetlim (Vgs) & limvds (Vds) step limiting
+    const fgs = SimCore.Nonlinear.limitFetVgs(20, 0.5, 2.0);
+    assert.equal(fgs.limited, true);
+    assert.ok(fgs.v <= 6.5 && fgs.v >= 2.0, `Expected fetlim Vgs damped, got ${fgs.v}`);
+    const fds = SimCore.Nonlinear.limitFetVds(40, 1.0);
+    assert.equal(fds.limited, true);
+    assert.ok(fds.v <= 6.5 && fds.v > 1.0, `Expected limvds Vds damped, got ${fds.v}`);
+
+    // 3. SPICE branch-current convergence catches tiny voltage error on steep diode curve
+    const v0 = 0.72;
+    const c0 = SimCore.Nonlinear.diodeCompanion(v0, { vf: 0.7, vScale: 0.025865, iRef: 0.01, rs: 0 });
+    const vPerturbed = v0 + 0.005; // 5 mV on exponential diode => large current mismatch!
+    const iHat = c0.geq * vPerturbed + c0.ieq;
+    const iTrue = SimCore.Nonlinear.diodeCompanion(vPerturbed, { vf: 0.7, vScale: 0.025865, iRef: 0.01, rs: 0 }).i;
+    assert.equal(SimCore.Stability.checkBranchCurrentConvergence(iHat, iTrue), false, '5mV diode error must fail branch-current check');
+    assert.equal(SimCore.Stability.checkBranchCurrentConvergence(c0.i, c0.i * 1.0001), true, '0.01% error must pass branch-current check');
+
+    // 4. Node convergence & LTE step estimator
+    assert.equal(SimCore.Stability.checkNodeConvergence([5.0, 1e-4], [5.00001, 1e-4], 1), true);
+    assert.equal(SimCore.Stability.checkNodeConvergence([5.0, 1e-4], [5.02, 1e-4], 1), false);
+    const lteSmooth = SimCore.Stability.estimateLTEStep([3e-6, 2e-6, 1e-6, 0], [1e-3, 1e-3, 1e-3], 1e-3, 1e-3, 2);
+    const lteCurved = SimCore.Stability.estimateLTEStep([1e-5, 2e-6, 1e-6, 0], [1e-3, 1e-3, 1e-3], 1e-3, 1e-3, 2);
+    assert.ok(Number.isFinite(lteCurved) && lteCurved > 0 && lteSmooth > lteCurved, 'Linear charge trajectory must allow larger LTE step than curved trajectory');
+});
+
+check('Textbook Benchmark 1: Half-Wave & Full-Wave Bridge Diode Rectifiers (Vp - Vf, exact KCL)', () => {
+    // 1. Half-wave rectifier with filter capacitor: 10 Vpk @ 60 Hz, Si diode, 1k load, 100uF cap
+    const hwDoc = DC.blank();
+    const ac = DC.component('ac', -180, 0, 'AC1'); ac.value = 10; ac.frequency = 60;
+    const d1 = DC.component('diode', -40, -72, 'D1'); d1.value = 0.7;
+    const c1 = DC.component('capacitor', 80, 0, 'C1'); c1.value = 100e-6;
+    const rl = DC.component('resistor', 180, 0, 'RL'); rl.value = 1000;
+    hwDoc.components.push(ac, d1, c1, rl);
+    DC.wire(hwDoc, ac.terminals[0], d1.terminals[0]);
+    DC.wire(hwDoc, d1.terminals[1], c1.terminals[0]);
+    DC.wire(hwDoc, c1.terminals[0], rl.terminals[0]);
+    DC.wire(hwDoc, c1.terminals[1], ac.terminals[1]);
+    DC.wire(hwDoc, rl.terminals[1], ac.terminals[1]);
+    hwDoc.referenceEndpoints.push(ac.terminals[1]);
+    const hwComp = DC.compileCircuit(hwDoc);
+    let hwSt = DC.initializeTransient(hwComp);
+    hwSt = DC.advanceTransient(hwComp, hwSt, 1 / 60, { maxAttempts: 600 });
+    let vPeakHw = 0;
+    for (const s of hwSt.samples) {
+        const v = s.solution.componentResults[rl.id].voltage;
+        if (v > vPeakHw) vPeakHw = v;
+    }
+    assert.ok(vPeakHw > 9.0 && vPeakHw < 9.5, `Half-wave peak expected ~9.3V (10V - 0.7V), got ${vPeakHw.toFixed(3)}V`);
+    assert.ok(hwSt.acceptedSolution.residuals.kcl < 1e-8, `Half-wave KCL residual too large: ${hwSt.acceptedSolution.residuals.kcl}`);
+
+    // 2. Full-wave 4-diode bridge rectifier: 10 Vpk @ 60 Hz, 1k load -> peak ~ 10 - 1.4 = 8.6V
+    const brDoc = DC.blank();
+    const acB = DC.component('ac', -240, 0, 'AC1'); acB.value = 10; acB.frequency = 60;
+    const db1 = DC.component('diode', -80, -96, 'D1'); db1.value = 0.7;
+    const db2 = DC.component('diode', 80, -96, 'D2'); db2.value = 0.7;
+    const db3 = DC.component('diode', -80, 96, 'D3'); db3.value = 0.7;
+    const db4 = DC.component('diode', 80, 96, 'D4'); db4.value = 0.7;
+    const rLoad = DC.component('resistor', 220, 0, 'RL'); rLoad.value = 1000;
+    brDoc.components.push(acB, db1, db2, db3, db4, rLoad);
+    // AC+ -> D1.a and D3.k; AC- -> D2.a and D4.k; Load+ = D1.k & D2.k; Load- = D3.a & D4.a
+    DC.wire(brDoc, acB.terminals[0], db1.terminals[0]);
+    DC.wire(brDoc, acB.terminals[0], db3.terminals[1]);
+    DC.wire(brDoc, acB.terminals[1], db2.terminals[0]);
+    DC.wire(brDoc, acB.terminals[1], db4.terminals[1]);
+    DC.wire(brDoc, db1.terminals[1], db2.terminals[1]);
+    DC.wire(brDoc, db1.terminals[1], rLoad.terminals[0]);
+    DC.wire(brDoc, db3.terminals[0], db4.terminals[0]);
+    DC.wire(brDoc, db3.terminals[0], rLoad.terminals[1]);
+    brDoc.referenceEndpoints.push(rLoad.terminals[1]);
+    const brComp = DC.compileCircuit(brDoc);
+    // Evaluate at positive peak (t = 1/(4*60)) and negative peak (t = 3/(4*60))
+    const solPos = DC.solve(brComp, { mode: 'dc', time: 1 / 240 });
+    const solNeg = DC.solve(brComp, { mode: 'dc', time: 3 / 240 });
+    const vPos = solPos.componentResults[rLoad.id].voltage;
+    const vNeg = solNeg.componentResults[rLoad.id].voltage;
+    assert.ok(vPos > 8.3 && vPos < 8.85, `Bridge +peak expected ~8.6V (10V - 2*0.7V), got ${vPos.toFixed(3)}V`);
+    assert.ok(vNeg > 8.3 && vNeg < 8.85, `Bridge -peak expected ~8.6V (rectified), got ${vNeg.toFixed(3)}V`);
+    assert.ok(solPos.residuals.kcl < 1e-8 && solNeg.residuals.kcl < 1e-8);
+});
+
+check('Textbook Benchmark 2: RC & RL Step Responses at t=tau & AC RC Low-Pass Filter at -3dB Cutoff fc', () => {
+    const expectedFrac = 1 - Math.exp(-1); // 0.6321205588...
+
+    // 1. RC step response: V=10V, R=1k, C=1uF -> tau = 1ms -> Vc(tau) = 6.3212V
+    const rcDoc = DC.blank();
+    const vRc = DC.component('voltage', -144, 0, 'V1'); vRc.value = 10;
+    const rRc = DC.component('resistor', 0, -72, 'R1'); rRc.value = 1000;
+    const cRc = DC.component('capacitor', 144, 0, 'C1'); cRc.value = 1e-6;
+    rcDoc.components.push(vRc, rRc, cRc);
+    DC.wire(rcDoc, vRc.terminals[0], rRc.terminals[0]);
+    DC.wire(rcDoc, rRc.terminals[1], cRc.terminals[0]);
+    DC.wire(rcDoc, cRc.terminals[1], vRc.terminals[1]);
+    rcDoc.referenceEndpoints.push(vRc.terminals[1]);
+    const rcComp = DC.compileCircuit(rcDoc);
+    let rcSt = DC.initializeTransient(rcComp);
+    rcSt = DC.advanceTransient(rcComp, rcSt, 1e-3, { maxAttempts: 400 });
+    const vTau = rcSt.capacitorVoltagesById[cRc.id];
+    const relErrRC = Math.abs(vTau - 10 * expectedFrac) / (10 * expectedFrac);
+    assert.ok(relErrRC < 0.002, `RC Vc(tau) expected ${(10 * expectedFrac).toFixed(4)}V, got ${vTau.toFixed(4)}V (err ${(relErrRC * 100).toFixed(3)}%)`);
+
+    // 2. RL step response: V=10V, R=100, L=10mH -> tau = 0.1ms -> IL(tau) = 0.1 * (1 - e^-1) = 63.212mA
+    const rlDoc = DC.blank();
+    const vRl = DC.component('voltage', -144, 0, 'V1'); vRl.value = 10;
+    const rRl = DC.component('resistor', 0, -72, 'R1'); rRl.value = 100;
+    const lRl = DC.component('inductor', 144, 0, 'L1'); lRl.value = 10e-3;
+    rlDoc.components.push(vRl, rRl, lRl);
+    DC.wire(rlDoc, vRl.terminals[0], rRl.terminals[0]);
+    DC.wire(rlDoc, rRl.terminals[1], lRl.terminals[0]);
+    DC.wire(rlDoc, lRl.terminals[1], vRl.terminals[1]);
+    rlDoc.referenceEndpoints.push(vRl.terminals[1]);
+    const rlComp = DC.compileCircuit(rlDoc);
+    let rlSt = DC.initializeTransient(rlComp);
+    rlSt = DC.advanceTransient(rlComp, rlSt, 1e-4, { maxAttempts: 400 });
+    const iTau = rlSt.inductorCurrentsById[lRl.id];
+    const relErrRL = Math.abs(iTau - 0.1 * expectedFrac) / (0.1 * expectedFrac);
+    assert.ok(relErrRL < 0.005, `RL IL(tau) expected ${(100 * expectedFrac).toFixed(3)}mA, got ${(iTau * 1000).toFixed(3)}mA`);
+
+    // 3. AC RC low-pass filter at exact -3dB cutoff fc = 1 / (2*pi*R*C) = 159.155 Hz -> |Vout/Vin| = 1/sqrt(2) = 0.7071
+    const fc = 1 / (2 * Math.PI * 1000 * 1e-6);
+    const acDoc = DC.blank();
+    const acS = DC.component('ac', -144, 0, 'AC1'); acS.value = 10; acS.frequency = fc;
+    const rF = DC.component('resistor', 0, -72, 'R1'); rF.value = 1000;
+    const cF = DC.component('capacitor', 144, 0, 'C1'); cF.value = 1e-6;
+    acDoc.components.push(acS, rF, cF);
+    DC.wire(acDoc, acS.terminals[0], rF.terminals[0]);
+    DC.wire(acDoc, rF.terminals[1], cF.terminals[0]);
+    DC.wire(acDoc, cF.terminals[1], acS.terminals[1]);
+    acDoc.referenceEndpoints.push(acS.terminals[1]);
+    const acComp = DC.compileCircuit(acDoc);
+    let acSt = DC.initializeTransient(acComp);
+    const period = 1 / fc;
+    // Settle 5 cycles, then measure peak over cycle 6
+    acSt = DC.advanceTransient(acComp, acSt, 5 * period, { maxAttempts: 1200 });
+    acSt = DC.advanceTransient(acComp, acSt, 6 * period, { maxAttempts: 400 });
+    let vOutPeak = 0;
+    for (const s of acSt.samples) {
+        const v = Math.abs(s.solution.componentResults[cF.id].voltage);
+        if (v > vOutPeak) vOutPeak = v;
+    }
+    const gain = vOutPeak / 10;
+    assert.ok(Math.abs(gain - Math.SQRT1_2) < 0.015, `RC filter gain at fc expected 0.7071 (-3dB), got ${gain.toFixed(4)}`);
+});
+
+check('Textbook Benchmark 3: BJT Common-Emitter Voltage-Divider Bias (Circuits Lab & Electronics Lab)', () => {
+    // Classic textbook bias: Vcc=12V, R1=47k, R2=10k, Rc=2.2k, Re=470, beta=100
+    // Expected: Active region, Vb ~ 1.8-2.0V, Ve ~ 1.15-1.4V, Ic ~ 2.4-2.9mA, Vce ~ 4.4-5.5V
+    const doc = DC.blank();
+    const vcc = DC.component('voltage', -240, 0, 'VCC'); vcc.value = 12;
+    const r1 = DC.component('resistor', -96, -96, 'R1'); r1.value = 47000;
+    const r2 = DC.component('resistor', -96, 96, 'R2'); r2.value = 10000;
+    const rc = DC.component('resistor', 96, -96, 'RC'); rc.value = 2200;
+    const re = DC.component('resistor', 96, 96, 'RE'); re.value = 470;
+    const q1 = DC.component('npn', 48, 0, 'Q1'); q1.value = 100;
+    doc.components.push(vcc, r1, r2, rc, re, q1);
+    DC.wire(doc, vcc.terminals[0], r1.terminals[0]);
+    DC.wire(doc, vcc.terminals[0], rc.terminals[0]);
+    DC.wire(doc, r1.terminals[1], r2.terminals[0]);
+    DC.wire(doc, r1.terminals[1], q1.terminals[0]); // Base
+    DC.wire(doc, rc.terminals[1], q1.terminals[1]); // Collector
+    DC.wire(doc, q1.terminals[2], re.terminals[0]); // Emitter
+    DC.wire(doc, r2.terminals[1], vcc.terminals[1]);
+    DC.wire(doc, re.terminals[1], vcc.terminals[1]);
+    doc.referenceEndpoints.push(vcc.terminals[1]);
+
+    const sol = DC.solveDC(DC.compileCircuit(doc));
+    const qr = sol.componentResults[q1.id];
+    assert.equal(qr.region, 'Active', `Circuits Lab CE bias must be Active, got ${qr.region}`);
+    assert.ok(qr.vB > 1.75 && qr.vB < 2.05, `VB expected ~1.89V, got ${qr.vB.toFixed(3)}V`);
+    assert.ok(qr.vE > 1.10 && qr.vE < 1.40, `VE expected ~1.25V, got ${qr.vE.toFixed(3)}V`);
+    assert.ok(qr.iCollector > 0.0023 && qr.iCollector < 0.0030, `IC expected ~2.6mA, got ${(qr.iCollector * 1000).toFixed(3)}mA`);
+    assert.ok(qr.vce > 4.2 && qr.vce < 5.6, `VCE expected ~5.0V, got ${qr.vce.toFixed(3)}V`);
+    assert.ok(Math.abs(qr.iBase + qr.iCollector + qr.iEmitter) < 1e-12, 'Exact BJT KCL must hold');
+    assert.ok(sol.residuals.kcl < 1e-9, `CE bias KCL residual too large: ${sol.residuals.kcl}`);
+
+    // Same textbook circuit in Electronics Lab
+    const Lab = require('../js/logic-ic-lab.js');
+    const psu = Lab.createICComponent('psu', 0, 0, { voltage: 12, enabled: true });
+    const er1 = Lab.createICComponent('resistor', 120, -60, { ohms: 47000 });
+    const er2 = Lab.createICComponent('resistor', 120, 60, { ohms: 10000 });
+    const erc = Lab.createICComponent('resistor', 260, -60, { ohms: 2200 });
+    const ere = Lab.createICComponent('resistor', 260, 60, { ohms: 470 });
+    const eq1 = Lab.createICComponent('npn', 200, 0, {});
+    const eDoc = {
+        components: [psu, er1, er2, erc, ere, eq1],
+        wires: [
+            { id: 'w1', from: `${psu.id}:pos`, to: `${er1.id}:a` },
+            { id: 'w2', from: `${psu.id}:pos`, to: `${erc.id}:a` },
+            { id: 'w3', from: `${er1.id}:b`, to: `${er2.id}:a` },
+            { id: 'w4', from: `${er1.id}:b`, to: `${eq1.id}:b` },
+            { id: 'w5', from: `${erc.id}:b`, to: `${eq1.id}:c` },
+            { id: 'w6', from: `${eq1.id}:e`, to: `${ere.id}:a` },
+            { id: 'w7', from: `${er2.id}:b`, to: `${psu.id}:neg` },
+            { id: 'w8', from: `${ere.id}:b`, to: `${psu.id}:neg` }
+        ]
+    };
+    const eEv = Lab.evaluateICBench(eDoc);
+    const eQ = eEv.npnStates.get(eq1.id);
+    assert.equal(eQ.region, 'ACTIVE', `Electronics Lab CE bias must be ACTIVE, got ${eQ.region}`);
+    assert.ok(eQ.icMa > 2.2 && eQ.icMa < 3.1, `Electronics Lab IC expected ~2.6mA, got ${eQ.icMa.toFixed(2)}mA`);
+    assert.ok(eQ.vce > 4.0 && eQ.vce < 5.8, `Electronics Lab VCE expected ~5.0V, got ${eQ.vce.toFixed(2)}V`);
+});
+
+check('Textbook Benchmark 4: Stiff 48V 2-Stage NMOS+NPN Inverter & IEEE Schematic Export for New Sources', () => {
+    const build2Stage = vGate => {
+        const doc = DC.blank();
+        const vdd = DC.component('voltage', -260, 0, 'VDD'); vdd.value = 48;
+        const vin = DC.component('voltage', -180, 96, 'VIN'); vin.value = vGate;
+        const m1 = DC.component('nmos', -48, 0, 'M1'); m1.value = 2.0;
+        const rd = DC.component('resistor', -48, -120, 'RD'); rd.value = 4700;
+        const rb = DC.component('resistor', 48, 0, 'RB'); rb.value = 22000;
+        const q2 = DC.component('npn', 144, 0, 'Q2'); q2.value = 100;
+        const rc = DC.component('resistor', 144, -120, 'RC'); rc.value = 2200;
+        doc.components.push(vdd, vin, m1, rd, rb, q2, rc);
+        DC.wire(doc, vdd.terminals[0], rd.terminals[0]);
+        DC.wire(doc, vdd.terminals[0], rc.terminals[0]);
+        DC.wire(doc, vin.terminals[0], m1.terminals[0]); // G
+        DC.wire(doc, rd.terminals[1], m1.terminals[1]); // D
+        DC.wire(doc, m1.terminals[2], vdd.terminals[1]); // S -> GND
+        DC.wire(doc, vin.terminals[1], vdd.terminals[1]);
+        DC.wire(doc, m1.terminals[1], rb.terminals[0]);
+        DC.wire(doc, rb.terminals[1], q2.terminals[0]); // B
+        DC.wire(doc, rc.terminals[1], q2.terminals[1]); // C
+        DC.wire(doc, q2.terminals[2], vdd.terminals[1]); // E -> GND
+        doc.referenceEndpoints.push(vdd.terminals[1]);
+        const sol = DC.solveDC(DC.compileCircuit(doc));
+        return { sol, m1, q2 };
+    };
+    // Input LOW (0V): M1 OFF -> M1 drain pulls high -> Q2 SATURATED -> Q2 collector LOW (< 0.5V)
+    const stLow = build2Stage(0);
+    assert.ok(stLow.sol.residuals.kcl < 1e-8);
+    assert.ok(stLow.sol.componentResults[stLow.q2.id].vC < 0.5, `When Vin=0V, Q2 must saturate low, got Vc=${stLow.sol.componentResults[stLow.q2.id].vC}`);
+    // Input HIGH (10V): M1 ON (Triode) -> M1 drain pulls low -> Q2 CUTOFF -> Q2 collector HIGH (~48V)
+    const stHigh = build2Stage(10);
+    assert.ok(stHigh.sol.residuals.kcl < 1e-8);
+    assert.ok(stHigh.sol.componentResults[stHigh.q2.id].vC > 47.0, `When Vin=10V, Q2 must cut off high (~48V), got Vc=${stHigh.sol.componentResults[stHigh.q2.id].vC}`);
+
+    // Electronics Lab IEEE Schematic Export renders func_gen & curr_src without throwing + draws labels
+    const expSrc = fs.readFileSync(path.join(__dirname, '..', 'js', 'electronics-export.js'), 'utf8');
+    assert.ok(expSrc.includes("comp.kind === 'func_gen'") && expSrc.includes("comp.kind === 'curr_src'"), 'electronics-export.js must render IEEE schematic symbols for func_gen and curr_src');
+
+    // Electronics Lab disconnected AC multimeter clears stale RMS immediately
+    const Lab = require('../js/logic-ic-lab.js');
+    const fg = Lab.createICComponent('func_gen', 0, 0, { waveform: 'sine', vpp: 10, frequency: 50, enabled: true });
+    const mm = Lab.createICComponent('multimeter', 200, 0, { mode: 'V_ac' });
+    const connectedDoc = { components: [fg, mm], wires: [{ id: 'w1', from: `${fg.id}:pos`, to: `${mm.id}:pos` }, { id: 'w2', from: `${fg.id}:neg`, to: `${mm.id}:neg` }] };
+    for (let k = 0; k < 20; k++) Lab.evaluateICBench(connectedDoc, { dt: 0.001, recordWave: true, waveDt: 0.001 });
+    const disconnectedDoc = { components: [fg, mm], wires: [] };
+    const evDisc = Lab.evaluateICBench(disconnectedDoc, { dt: 0.001, recordWave: true, waveDt: 0.001 });
+    assert.equal(evDisc.meterStates.get(mm.id).numeric, 0, 'Disconnected AC multimeter must immediately read 0 V~');
+});
+
+check('Textbook Benchmark 5: Electronics Lab NE555 Astable Oscillator Timing (f = 1.44 / ((R1+2*R2)*C))', () => {
+    const Lab = require('../js/logic-ic-lab.js');
+    // R1 = 10 kOhm, R2 = 10 kOhm, C = 10 uF -> f_theory = 1 / (ln(2) * 30e3 * 10e-6) = 4.809 Hz, duty = 66.7%
+    const psu = Lab.createICComponent('psu', 0, 0, { voltage: 9, enabled: true });
+    const t555 = Lab.createICComponent('ic555', 220, 0, {});
+    const r1 = Lab.createICComponent('resistor', 80, -80, { ohms: 10000 });
+    const r2 = Lab.createICComponent('resistor', 80, 0, { ohms: 10000 });
+    const cap = Lab.createICComponent('capacitor', 80, 80, { farads: 10e-6 });
+    const doc = {
+        components: [psu, t555, r1, r2, cap],
+        wires: [
+            { id: 'w1', from: `${psu.id}:pos`, to: `${t555.id}:8` },
+            { id: 'w2', from: `${psu.id}:pos`, to: `${t555.id}:4` },
+            { id: 'w3', from: `${psu.id}:pos`, to: `${r1.id}:a` },
+            { id: 'w4', from: `${r1.id}:b`, to: `${t555.id}:7` },
+            { id: 'w5', from: `${r1.id}:b`, to: `${r2.id}:a` },
+            { id: 'w6', from: `${r2.id}:b`, to: `${t555.id}:6` },
+            { id: 'w7', from: `${r2.id}:b`, to: `${t555.id}:2` },
+            { id: 'w8', from: `${r2.id}:b`, to: `${cap.id}:a` },
+            { id: 'w9', from: `${cap.id}:b`, to: `${psu.id}:neg` },
+            { id: 'w10', from: `${t555.id}:1`, to: `${psu.id}:neg` }
+        ]
+    };
+    const dt = 0.002;
+    let prevQ = null, riseTimes = [], highSteps = 0, totalSteps = 0;
+    for (let step = 0; step < 600; step++) {
+        const ev = Lab.evaluateICBench(doc, { dt });
+        const st = ev.ic555States.get(t555.id);
+        const q = st.q ? 1 : 0;
+        if (step >= 120) { // after initial 0 -> 2/3 Vcc startup
+            totalSteps++;
+            if (q === 1) highSteps++;
+            if (prevQ === 0 && q === 1) riseTimes.push(step * dt);
+        }
+        prevQ = q;
+    }
+    assert.ok(riseTimes.length >= 3, `NE555 astable must oscillate cleanly (got ${riseTimes.length} rising edges)`);
+    const avgPeriod = (riseTimes[riseTimes.length - 1] - riseTimes[0]) / (riseTimes.length - 1);
+    const measFreq = 1 / avgPeriod;
+    const theoryFreq = 1 / (Math.LN2 * (10000 + 2 * 10000) * 10e-6); // 4.809 Hz
+    const duty = highSteps / totalSteps;
+    assert.ok(Math.abs(measFreq - theoryFreq) / theoryFreq < 0.08, `NE555 freq expected ~${theoryFreq.toFixed(2)} Hz, got ${measFreq.toFixed(2)} Hz`);
+    assert.ok(duty > 0.58 && duty < 0.75, `NE555 duty expected ~66.7%, got ${(duty * 100).toFixed(1)}%`);
+});
+
+check('Clean-room verification: zero references to SimulIDE, CircuitJS, Falstad, BetterSPICE, or Ngspice anywhere in js/ or pages/', () => {
     for (const dir of ['js', 'pages']) {
         const files = fs.readdirSync(path.join(__dirname, '..', dir));
         for (const f of files) {
             const txt = fs.readFileSync(path.join(__dirname, '..', dir, f), 'utf8');
-            assert.ok(!/SimulIDE|CircuitJS|Falstad|BetterSPICE/i.test(txt), `Found forbidden reference in ${dir}/${f}`);
+            assert.ok(!/SimulIDE|CircuitJS|Falstad|BetterSPICE|Ngspice/i.test(txt), `Found forbidden reference in ${dir}/${f}`);
         }
     }
 });

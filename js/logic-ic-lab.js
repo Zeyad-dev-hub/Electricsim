@@ -7090,11 +7090,11 @@
             } else if (comp.kind === 'pushbutton') {
                 comp.pressed = !comp.pressed;
                 commitDoc(next);
-            } else if (comp.kind === 'psu') {
+            } else if (comp.kind === 'psu' || comp.kind === 'func_gen' || comp.kind === 'curr_src') {
                 comp.enabled = !(comp.enabled !== false);
                 commitDoc(next);
             } else if (comp.kind === 'multimeter') {
-                const modes = ['V', 'mA', 'ohm'];
+                const modes = ['V', 'V_ac', 'mA', 'mA_ac', 'ohm'];
                 comp.mode = modes[(modes.indexOf(comp.mode || 'V') + 1) % modes.length];
                 commitDoc(next);
             } else if (comp.kind === 'clock') {

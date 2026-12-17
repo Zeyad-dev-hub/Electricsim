@@ -670,19 +670,69 @@
     const Nonlinear = {
         VT_ROOM,
 
-        // Logarithmic junction voltage limiter (prevents exponential NR overflow).
-        // Jumps cleanly to vCrit when crossing from below the knee, and log-damps above vCrit.
+        // Full SPICE PN-junction voltage limiter (forward logarithmic damping + reverse-step floor).
+        // Prevents exponential NR overflow on forward jumps AND deep reverse-bias stalling.
         limitPNStep(vNew, vOld, vScale, vCrit) {
             if (!Number.isFinite(vNew)) return { v: vCrit, limited: true };
+            if (!Number.isFinite(vOld)) vOld = 0;
             if (vNew > vCrit && Math.abs(vNew - vOld) > 2 * vScale) {
-                if (vOld < vCrit) {
-                    return { v: vCrit, limited: true };
+                if (vOld > 0) {
+                    const arg = (vNew - vOld) / vScale;
+                    if (arg > 0) {
+                        const v = vOld + vScale * (2 + Math.log(Math.max(arg - 2, 0.1353352832366127)));
+                        return { v, limited: true };
+                    }
+                    const v = vOld - vScale * (2 + Math.log(Math.max(2 - arg, 0.1353352832366127)));
+                    return { v, limited: true };
                 }
-                const arg = 1 + (vNew - vOld) / vScale;
-                const v = arg > 0 ? (vOld + vScale * Math.log(arg)) : vCrit;
-                return { v, limited: true };
+                const ratio = vNew / vScale;
+                const v = ratio > 1 ? (vScale * Math.log(ratio)) : vCrit;
+                return { v: Math.min(v, vCrit + 2 * vScale), limited: true };
+            }
+            if (vNew < 0) {
+                const floor = vOld > 0 ? (-vOld - 1) : (2 * vOld - 1);
+                if (vNew < floor) return { v: floor, limited: true };
             }
             return { v: vNew, limited: false };
+        },
+
+        // SPICE MOSFET gate-source voltage limiter across cutoff / threshold / strong-inversion boundaries.
+        limitFetVgs(vNew, vOld, vOn) {
+            if (!Number.isFinite(vNew)) return { v: vOn, limited: true };
+            if (!Number.isFinite(vOld)) return { v: vNew, limited: false };
+            const vHi = 2 * Math.abs(vOld - vOn) + 2;
+            const vLo = Math.abs(vOld - vOn) + 1;
+            const vTox = vOn + 3.5;
+            let v = vNew;
+            if (vOld >= vTox) {
+                if (vNew <= vOld) {
+                    v = vNew >= vTox ? Math.max(vNew, vOld - vLo) : Math.max(vNew, vOn + 2);
+                } else {
+                    v = Math.min(vNew, vOld + vHi);
+                }
+            } else if (vOld >= vOn) {
+                if (vNew <= vOld) v = Math.max(vNew, vOn - 0.5);
+                else v = Math.min(vNew, vOn + 4);
+            } else {
+                if (vNew <= vOld) v = Math.max(vNew, vOld - vHi);
+                else v = vNew <= vOn + 0.5 ? Math.min(vNew, vOld + vLo) : (vOn + 0.5);
+            }
+            return { v, limited: Math.abs(v - vNew) > 1e-12 };
+        },
+
+        // SPICE MOSFET drain-source voltage limiter (prevents wild swings & uncontrolled Vds=0 sign flips).
+        limitFetVds(vNew, vOld) {
+            if (!Number.isFinite(vNew)) return { v: 0, limited: true };
+            if (!Number.isFinite(vOld)) return { v: vNew, limited: false };
+            let v = vNew;
+            if (vOld >= 3.5) {
+                if (vNew > vOld) v = Math.min(vNew, 3 * vOld + 2);
+                else if (vNew < 3.5) v = Math.max(vNew, 2);
+            } else {
+                if (vNew > vOld) v = Math.min(vNew, 4);
+                else v = Math.max(vNew, -0.5);
+            }
+            return { v, limited: Math.abs(v - vNew) > 1e-12 };
         },
 
         // Apply step limiting to forward diode junction and optional reverse Zener knee
@@ -836,7 +886,8 @@
 
             const gpi = gbe / betaF;
             const gmu = gbc / betaR;
-            const go = (gbc - (ibe - ibc) * dq1dvbc) * q1;
+            const goRaw = (gbc - (ibe - ibc) * dq1dvbc) * q1;
+            const go = Math.max(gmin, goRaw);
             const gm = gbe * q1 - go;
 
             // Exact KCL Norton RHS offsets (Y_BCE * V = rhs, where rhsB + rhsC + rhsE === 0)
@@ -856,8 +907,8 @@
             };
         },
 
-        // Clean-room Shichman-Hodges MOSFET Newton-Raphson companion (NMOS p=+1, PMOS p=-1).
-        // Automatically swaps effective D/S when p*V_S > p*V_D so vds >= 0 always.
+        // Clean-room Level-1 Shichman-Hodges MOSFET Newton-Raphson companion (NMOS p=+1, PMOS p=-1).
+        // Uses SPICE fetlim (Vgs) & limvds (Vds) step limiting and handles normal/inverse D-S symmetry.
         mosfetCompanion(vG, vD, vS, opts = {}) {
             const p = opts.polarity === -1 ? -1 : 1;
             const vth = Math.max(0.1, opts.vth || 1.8);
@@ -865,25 +916,40 @@
             const lambda = Math.max(0, opts.lambda !== undefined ? opts.lambda : 0.02);
             const gmin = opts.gmin !== undefined ? opts.gmin : 1e-8;
 
-            // Damping against large initial voltage jumps
-            let vdEff = vD;
-            let vsEff = vS;
-            if (Number.isFinite(opts.vDPrev)) {
-                const dv = vdEff - opts.vDPrev;
-                if (dv > 0.5) vdEff = opts.vDPrev + 0.5;
-                else if (dv < -0.5) vdEff = opts.vDPrev - 0.5;
-            }
-            if (Number.isFinite(opts.vSPrev)) {
-                const dv = vsEff - opts.vSPrev;
-                if (dv > 0.5) vsEff = opts.vSPrev + 0.5;
-                else if (dv < -0.5) vsEff = opts.vSPrev - 0.5;
+            let vgsRaw = p * (vG - vS);
+            let vgdRaw = p * (vG - vD);
+            let vdsRaw = p * (vD - vS);
+            let limited = false;
+
+            if (Number.isFinite(opts.vDPrev) && Number.isFinite(opts.vSPrev)) {
+                const vGPrev = Number.isFinite(opts.vGPrev) ? opts.vGPrev : vG;
+                const vgsOld = p * (vGPrev - opts.vSPrev);
+                const vgdOld = p * (vGPrev - opts.vDPrev);
+                const vdsOld = p * (opts.vDPrev - opts.vSPrev);
+                if (vdsOld >= 0) {
+                    const lg = this.limitFetVgs(vgsRaw, vgsOld, vth);
+                    vgsRaw = lg.v;
+                    if (lg.limited) limited = true;
+                    vdsRaw = vgsRaw - vgdRaw;
+                    const ld = this.limitFetVds(vdsRaw, vdsOld);
+                    vdsRaw = ld.v;
+                    if (ld.limited) limited = true;
+                    vgdRaw = vgsRaw - vdsRaw;
+                } else {
+                    const lg = this.limitFetVgs(vgdRaw, vgdOld, vth);
+                    vgdRaw = lg.v;
+                    if (lg.limited) limited = true;
+                    vdsRaw = vgsRaw - vgdRaw;
+                    const ld = this.limitFetVds(-vdsRaw, -vdsOld);
+                    vdsRaw = -ld.v;
+                    if (ld.limited) limited = true;
+                    vgsRaw = vgdRaw + vdsRaw;
+                }
             }
 
-            const swapped = (p * vsEff) > (p * vdEff);
-            const vEffD = swapped ? vsEff : vdEff;
-            const vEffS = swapped ? vdEff : vsEff;
-            const vgs = p * (vG - vEffS);
-            const vds = p * (vEffD - vEffS);
+            const swapped = vdsRaw < 0;
+            const vgs = swapped ? vgdRaw : vgsRaw;
+            const vds = swapped ? -vdsRaw : vdsRaw;
 
             let id, gm, gds, region;
             if (vgs <= vth) {
@@ -916,6 +982,7 @@
             const rhsEffS = -rhsEffD;
             return {
                 swapped,
+                limited,
                 vgs, vds,
                 id: swapped ? (-p * id) : (p * id),
                 idMag: id,
@@ -1082,6 +1149,51 @@
                 return 0.5;
             }
             return 1.0;
+        },
+
+        // SPICE solution-vector convergence check (RELTOL * max(|x_k|, |x_{k-1}|) + VNTOL/ABSTOL)
+        checkNodeConvergence(xNew, xOld, nodeCount, { reltol = 1e-4, vntol = 1e-6, abstol = 1e-11 } = {}) {
+            if (!xNew || !xOld || xNew.length !== xOld.length) return false;
+            const n = xNew.length;
+            const vLim = Number.isFinite(nodeCount) ? nodeCount : n;
+            for (let i = 0; i < n; i++) {
+                const a = xNew[i], b = xOld[i];
+                if (!Number.isFinite(a) || !Number.isFinite(b)) return false;
+                const tol = reltol * Math.max(Math.abs(a), Math.abs(b)) + (i < vLim ? vntol : abstol);
+                if (Math.abs(a - b) > tol) return false;
+            }
+            return true;
+        },
+
+        // SPICE nonlinear branch-current consistency check: |i_hat - i_eval| <= RELTOL*max(|i_hat|, |i_eval|) + ABSTOL
+        checkBranchCurrentConvergence(iHat, iEval, { reltol = 1e-3, abstol = 1e-10 } = {}) {
+            if (!Number.isFinite(iHat) || !Number.isFinite(iEval)) return false;
+            const tol = reltol * Math.max(Math.abs(iHat), Math.abs(iEval)) + abstol;
+            return Math.abs(iHat - iEval) <= tol;
+        },
+
+        // Divided-difference Local Truncation Error (LTE) timestep estimator (BE order 1: C1=1/2; Trap order 2: C2=1/12)
+        estimateLTEStep(qHistory, hHistory, iCur, iPrev, order = 2, { reltol = 1e-3, abstol = 1e-12, chgtol = 1e-14, trtol = 7.0 } = {}) {
+            const p = order === 1 ? 1 : 2;
+            if (!qHistory || qHistory.length < p + 2 || !hHistory || hHistory.length < p + 1) return Infinity;
+            const h0 = Math.max(1e-15, hHistory[0]);
+            const tolI = abstol + reltol * Math.max(Math.abs(iCur || 0), Math.abs(iPrev || 0));
+            const tolQ = (reltol * Math.max(Math.abs(qHistory[0] || 0), Math.abs(qHistory[1] || 0), chgtol)) / h0;
+            const tol = Math.max(tolI, tolQ);
+            const d = qHistory.slice(0, p + 2);
+            const tau = hHistory.slice(0, p + 1);
+            for (let j = p; j >= 0; j--) {
+                for (let m = 0; m <= j; m++) {
+                    d[m] = (d[m] - d[m + 1]) / Math.max(1e-15, tau[m]);
+                }
+                if (j > 0) {
+                    for (let m = 0; m <= j - 1; m++) tau[m] = tau[m + 1] + hHistory[m];
+                }
+            }
+            const cp = p === 1 ? 0.5 : (1 / 12);
+            const denom = Math.max(abstol, cp * Math.abs(d[0]));
+            const ratio = (trtol * tol) / denom;
+            return p === 1 ? ratio : Math.sqrt(Math.max(0, ratio));
         }
     };
 
