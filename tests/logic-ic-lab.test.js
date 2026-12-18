@@ -673,9 +673,9 @@ check('4.3: Stateful SR-Latch & D-Latch blocks + gate-level cross-coupled NOR la
     assert.equal(evGL.nodes.get(gQ.id).live, 1, 'Cross-coupled NOR latch holds Q=1 when S=0, R=0');
 });
 
-check('4.4: Large-scale experiment support — 8 inputs, 8 outputs, and 2-bit Ripple Adder preset', () => {
-    assert.equal(L.INPUT_NAMES.length, 8, 'Supports 8 named inputs (A-H)');
-    assert.equal(L.OUTPUT_NAMES.length, 8, 'Supports 8 named outputs (Y0-Y7)');
+check('4.4: Large-scale experiment support — 16 inputs, 16 outputs, and 2-bit Ripple Adder preset', () => {
+    assert.equal(L.INPUT_NAMES.length, 16, 'Supports 16 named inputs (A-P)');
+    assert.equal(L.OUTPUT_NAMES.length, 16, 'Supports 16 named outputs (Y0-Y15)');
 
     const docAdder = L.makePreset('rippleAdder2Bit');
     const evAdder = L.evaluateCircuit(docAdder);

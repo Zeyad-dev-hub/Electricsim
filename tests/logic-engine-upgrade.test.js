@@ -1491,4 +1491,48 @@ check('5.5: Interactive Subcircuit Block helpers (blank starter, resize pins, re
     assert.equal(topDoc.wires.length, 3, 'Shrinking subcircuit pins must prune dangling parent wires cleanly');
 });
 
+check('5.6: 16 I/O support (A–P inputs, Y0–Y15 outputs, 16x16 Subcircuit & 6-var live-sliced Truth Table)', () => {
+    assert.equal(L.MAX_INPUTS, 16);
+    assert.equal(L.MAX_OUTPUTS, 16);
+    assert.deepEqual(L.INPUT_NAMES, ['A', 'B', 'C', 'D', 'E', 'F', 'G', 'H', 'I', 'J', 'K', 'L', 'M', 'N', 'O', 'P']);
+    assert.equal(L.OUTPUT_NAMES[0], 'Y0');
+    assert.equal(L.OUTPUT_NAMES[15], 'Y15');
+
+    // 1. 16-input, 16-output Subcircuit block creation & spec
+    const sub16Doc = L.createBlankSubcircuitDoc(16, 16);
+    assert.equal(sub16Doc.inputs.length, 16);
+    assert.equal(sub16Doc.outputs.length, 16);
+    assert.deepEqual(L.validateDocument(sub16Doc), []);
+    for (let i = 0; i < 16; i++) {
+        L.connectWire(sub16Doc, { nodeId: sub16Doc.inputs[i].id, pin: 'out' }, { nodeId: sub16Doc.outputs[i].id, pin: 'in0' });
+    }
+    const sub16Def = L.createSubcircuitDef('BUS16_BUF', sub16Doc);
+
+    // 2. Top-level 16-in / 16-out circuit instantiating BUS16_BUF
+    const doc16 = L.createBlankSubcircuitDoc(16, 16);
+    doc16.subcircuits = { [sub16Def.id]: sub16Def };
+    const inst16 = L.addSubcircuitInstance(doc16, sub16Def, 0, 0);
+    doc16.gates.push(inst16);
+    const spec16 = L.getBlockSpec(inst16, doc16);
+    assert.equal(spec16.inputs.length, 16);
+    assert.equal(spec16.outputs.length, 16);
+    for (let i = 0; i < 16; i++) {
+        L.connectWire(doc16, { nodeId: doc16.inputs[i].id, pin: 'out' }, { nodeId: inst16.id, pin: `in${i}` });
+        L.connectWire(doc16, { nodeId: inst16.id, pin: i === 0 ? 'out' : `out${i}` }, { nodeId: doc16.outputs[i].id, pin: 'in0' });
+    }
+    doc16.inputs[0].value = 1;  // A = 1
+    doc16.inputs[15].value = 1; // P = 1
+    const ev16 = L.evaluateCircuit(doc16);
+    assert.equal(ev16.nodes.get(doc16.outputs[0].id).live, 1, 'Y0 must reflect input A=1');
+    assert.equal(ev16.nodes.get(doc16.outputs[15].id).live, 1, 'Y15 must reflect input P=1');
+    assert.equal(ev16.nodes.get(doc16.outputs[7].id).live, 0, 'Y7 must reflect input H=0');
+
+    // 3. Truth table slices cleanly to 64 rows over first 6 vars while holding G..P at live values
+    const tt16 = L.extractTruthTable(doc16, ev16, { maxAutoVars: 6 });
+    assert.equal(tt16.vars.length, 16);
+    assert.equal(tt16.outputs.length, 16);
+    assert.equal(tt16.rows.length, 64);
+    assert.equal(tt16.rows[0].outputs.Y15, 1, 'Held input P=1 reflects in all 64 slice rows');
+});
+
 console.log(`\nSUMMARY: ${checks}/${checks} checks passed in logic-engine-upgrade.test.js`);

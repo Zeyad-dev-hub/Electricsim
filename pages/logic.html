@@ -161,8 +161,8 @@
           <details class="palette-section" open>
             <summary class="palette-group-title"><span>I/O &amp; Constants</span></summary>
             <div class="palette-grid">
-              <button type="button" data-tool="input" id="toolInputBtn" aria-pressed="false" title="Add Input Terminal (A–H, up to 8 inputs)">Input</button>
-              <button type="button" data-tool="output" id="toolOutputBtn" aria-pressed="false" title="Add Output Probe (Y0–Y7, up to 8 outputs)">Output</button>
+              <button type="button" data-tool="input" id="toolInputBtn" aria-pressed="false" title="Add Input Terminal (A–P, up to 16 inputs)">Input</button>
+              <button type="button" data-tool="output" id="toolOutputBtn" aria-pressed="false" title="Add Output Probe (Y0–Y15, up to 16 outputs)">Output</button>
               <button type="button" data-tool="switch" id="toolSwitchBtn" class="palette-span-2" aria-pressed="false" title="Toggle Switch (0/1 — click to open/close, not included in Truth Table or K-Map)">Switch</button>
               <button type="button" data-tool="const1" aria-pressed="false">Const 1</button>
               <button type="button" data-tool="const0" aria-pressed="false">Const 0</button>
@@ -543,8 +543,8 @@
     <!-- Bottom Cost & Status Footer -->
     <footer class="logic-footer" aria-label="Circuit metrics">
       <span>Gates &amp; Blocks: <strong id="statGates">0</strong></span>
-      <span>Inputs: <strong id="statInputs">0</strong><span id="statInputsMax">/8</span></span>
-      <span>Outputs: <strong id="statOutputs">0</strong><span id="statOutputsMax">/8</span></span>
+      <span>Inputs: <strong id="statInputs">0</strong><span id="statInputsMax">/16</span></span>
+      <span>Outputs: <strong id="statOutputs">0</strong><span id="statOutputsMax">/16</span></span>
       <span>Logic Depth: <strong id="statDepth">0</strong> levels</span>
       <span>Est. CMOS: <strong id="statTransistors">0</strong> transistors</span>
       <span id="statSimTickWrap">Tick: <strong id="statSimTick">0</strong></span>
@@ -586,6 +586,14 @@
             <option value="6">6 inputs (A–F)</option>
             <option value="7">7 inputs (A–G)</option>
             <option value="8">8 inputs (A–H)</option>
+            <option value="9">9 inputs (A–I)</option>
+            <option value="10">10 inputs (A–J)</option>
+            <option value="11">11 inputs (A–K)</option>
+            <option value="12">12 inputs (A–L)</option>
+            <option value="13">13 inputs (A–M)</option>
+            <option value="14">14 inputs (A–N)</option>
+            <option value="15">15 inputs (A–O)</option>
+            <option value="16">16 inputs (A–P)</option>
           </select>
 
           <label for="newSubcktOutCount">Number of Outputs</label>
@@ -598,6 +606,14 @@
             <option value="6">6 outputs (Y0–Y5)</option>
             <option value="7">7 outputs (Y0–Y6)</option>
             <option value="8">8 outputs (Y0–Y7)</option>
+            <option value="9">9 outputs (Y0–Y8)</option>
+            <option value="10">10 outputs (Y0–Y9)</option>
+            <option value="11">11 outputs (Y0–Y10)</option>
+            <option value="12">12 outputs (Y0–Y11)</option>
+            <option value="13">13 outputs (Y0–Y12)</option>
+            <option value="14">14 outputs (Y0–Y13)</option>
+            <option value="15">15 outputs (Y0–Y14)</option>
+            <option value="16">16 outputs (Y0–Y15)</option>
           </select>
         </div>
         <div id="newSubcktPreview" class="logic-subckt-preview">In: A, B → Out: Y0</div>
@@ -630,7 +646,7 @@
   <script src="../js/logic-propagator.js?v=1"></script>
   <script src="../js/logic-chrono.js?v=2"></script>
   <script src="../js/logic-hex.js?v=1"></script>
-  <script src="../js/logic-model.js?v=18"></script>
+  <script src="../js/logic-model.js?v=19"></script>
   <script src="../js/logic-evaluator.js?v=22"></script>
   <script src="../js/logic-expression.js?v=13"></script>
   <script src="../js/logic-simplify.js?v=11"></script>
@@ -639,7 +655,7 @@
   <script src="../js/logic-renderer.js?v=20"></script>
   <script src="../js/logic-presets.js?v=14"></script>
   <script src="../js/schematic-io.js?v=3"></script>
-  <script src="../js/logic.js?v=25"></script>
+  <script src="../js/logic.js?v=26"></script>
   <script src="../js/shared-bg.js"></script>
 </body>
 </html>

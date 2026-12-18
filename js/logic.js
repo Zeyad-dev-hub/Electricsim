@@ -313,8 +313,8 @@
         $('undoBtn').disabled = history.undoStack.length === 0;
         $('redoBtn').disabled = history.redoStack.length === 0;
 
-        const maxInputs = L.MAX_INPUTS || L.INPUT_NAMES.length || 8;
-        const maxOutputs = L.MAX_OUTPUTS || L.OUTPUT_NAMES.length || 8;
+        const maxInputs = L.MAX_INPUTS || L.INPUT_NAMES.length || 16;
+        const maxOutputs = L.MAX_OUTPUTS || L.OUTPUT_NAMES.length || 16;
         const maxInputsReached = doc().inputs.length >= maxInputs;
         const maxOutputsReached = doc().outputs.length >= maxOutputs;
         $('toolInputBtn').disabled = maxInputsReached;
@@ -1045,11 +1045,11 @@
                 });
                 addPropRow('Name', nameInp);
 
-                // 2. Number of Inputs (1–8)
+                // 2. Number of Inputs (1–16)
                 const curIn = Math.max(1, curDef.doc?.inputs?.length || 1);
                 const curOut = Math.max(1, curDef.doc?.outputs?.length || 1);
                 const inSel = document.createElement('select');
-                for (let n = 1; n <= (L.MAX_INPUTS || 8); n++) {
+                for (let n = 1; n <= (L.MAX_INPUTS || 16); n++) {
                     const o = document.createElement('option');
                     o.value = String(n);
                     o.textContent = `${n} input${n === 1 ? '' : 's'}`;
@@ -1066,9 +1066,9 @@
                 });
                 addPropRow('Inputs', inSel);
 
-                // 3. Number of Outputs (1–8)
+                // 3. Number of Outputs (1–16)
                 const outSel = document.createElement('select');
-                for (let n = 1; n <= (L.MAX_OUTPUTS || 8); n++) {
+                for (let n = 1; n <= (L.MAX_OUTPUTS || 16); n++) {
                     const o = document.createElement('option');
                     o.value = String(n);
                     o.textContent = `${n} output${n === 1 ? '' : 's'}`;
@@ -1464,6 +1464,16 @@
 
         const { vars, outputs, rows, outputSummaries } = truthTable;
         $('applyTruthTableBtn').hidden = editedTruthByOutput.size === 0;
+        const ttHint = $('truthTableHint');
+        if (ttHint) {
+            if (vars.length > 6) {
+                const activeSlice = vars.slice(0, 6).join(', ');
+                const held = vars.slice(6).join(', ');
+                ttHint.textContent = `Showing 64-row live slice over (${activeSlice}) with (${held}) held at current canvas values. Toggle any extra input to inspect other slices.`;
+            } else {
+                ttHint.textContent = 'Click any row to set inputs on the schematic and trace the active path.';
+            }
+        }
 
         const headRow = document.createElement('tr');
         if (vars.length === 0) {
@@ -1900,8 +1910,8 @@
         $('statGates').textContent = String(s.gates);
         $('statInputs').textContent = String(s.inputs);
         $('statOutputs').textContent = String(s.outputs);
-        const maxInputs = L.MAX_INPUTS || L.INPUT_NAMES.length || 8;
-        const maxOutputs = L.MAX_OUTPUTS || L.OUTPUT_NAMES.length || 8;
+        const maxInputs = L.MAX_INPUTS || L.INPUT_NAMES.length || 16;
+        const maxOutputs = L.MAX_OUTPUTS || L.OUTPUT_NAMES.length || 16;
         if ($('statInputsMax')) $('statInputsMax').textContent = `/${maxInputs}`;
         if ($('statOutputsMax')) $('statOutputsMax').textContent = `/${maxOutputs}`;
         $('statDepth').textContent = String(s.depth);
@@ -2028,11 +2038,11 @@
         } else if (tool === 'wire') {
             setHint('Click any pin to start a wire, click empty space to bend around parts, click a target pin to finish (Backspace undoes bend, Esc cancels).');
         } else if (tool === 'input') {
-            const maxIn = L.MAX_INPUTS || 8;
+            const maxIn = L.MAX_INPUTS || 16;
             const nextName = L.nextInputName(doc());
             setHint(nextName && doc().inputs.length < maxIn ? `Click on the canvas to place Input ${nextName} (up to ${maxIn} inputs).` : `Maximum of ${maxIn} inputs reached.`);
         } else if (tool === 'output') {
-            const maxOut = L.MAX_OUTPUTS || 8;
+            const maxOut = L.MAX_OUTPUTS || 16;
             const nextName = L.nextOutputName(doc());
             setHint(nextName && doc().outputs.length < maxOut ? `Click on the canvas to place Output ${nextName} (up to ${maxOut} outputs).` : `Maximum of ${maxOut} outputs reached.`);
         } else if (tool === 'switch') {
@@ -2076,7 +2086,7 @@
         let createdKind = null;
 
         if (tool === 'input') {
-            const maxIn = L.MAX_INPUTS || 8;
+            const maxIn = L.MAX_INPUTS || 16;
             if (next.inputs.length >= maxIn) {
                 setHint(`Maximum of ${maxIn} inputs reached.`, true);
                 return false;
@@ -2089,7 +2099,7 @@
             next.inputs.push(created);
             createdKind = 'input';
         } else if (tool === 'output') {
-            const maxOut = L.MAX_OUTPUTS || 8;
+            const maxOut = L.MAX_OUTPUTS || 16;
             if (next.outputs.length >= maxOut) {
                 setHint(`Maximum of ${maxOut} outputs reached.`, true);
                 return false;
@@ -2241,7 +2251,7 @@
         exampleSelect.value = '';
         renderer.fit(doc());
         recomputeAll();
-        setHint('Workspace cleared. Add inputs (A–H), gates/blocks, subcircuits, and outputs (Y0–Y7).');
+        setHint('Workspace cleared. Add inputs (A–P), gates/blocks, subcircuits, and outputs (Y0–Y15).');
     });
 
     // Save / Open / B&W Schematic Image Export + Drag-and-Drop
@@ -4096,10 +4106,16 @@
     function updateNewSubcktPreview() {
         const prev = $('newSubcktPreview');
         if (!prev) return;
-        const nIn = Math.max(1, Math.min(8, Number($('newSubcktInCount')?.value) || 2));
-        const nOut = Math.max(1, Math.min(8, Number($('newSubcktOutCount')?.value) || 1));
-        const inList = L.INPUT_NAMES.slice(0, nIn).join(', ');
-        const outList = L.OUTPUT_NAMES.slice(0, nOut).join(', ');
+        const maxIn = L.MAX_INPUTS || 16;
+        const maxOut = L.MAX_OUTPUTS || 16;
+        const nIn = Math.max(1, Math.min(maxIn, Number($('newSubcktInCount')?.value) || 2));
+        const nOut = Math.max(1, Math.min(maxOut, Number($('newSubcktOutCount')?.value) || 1));
+        const inList = nIn <= 8
+            ? L.INPUT_NAMES.slice(0, nIn).join(', ')
+            : `${L.INPUT_NAMES[0]}–${L.INPUT_NAMES[nIn - 1]} (${nIn})`;
+        const outList = nOut <= 6
+            ? L.OUTPUT_NAMES.slice(0, nOut).join(', ')
+            : `${L.OUTPUT_NAMES[0]}–${L.OUTPUT_NAMES[nOut - 1]} (${nOut})`;
         prev.textContent = `Pins: In [${inList}]  →  Out [${outList}]`;
     }
 
@@ -4124,8 +4140,10 @@
         const rawName = ($('newSubcktNameInput')?.value || '').trim();
         const existingCount = Object.keys(doc().subcircuits || {}).length;
         const name = (rawName || `SUB_${existingCount + 1}`).slice(0, 24);
-        const nIn = Math.max(1, Math.min(8, Number($('newSubcktInCount')?.value) || 2));
-        const nOut = Math.max(1, Math.min(8, Number($('newSubcktOutCount')?.value) || 1));
+        const maxIn = L.MAX_INPUTS || 16;
+        const maxOut = L.MAX_OUTPUTS || 16;
+        const nIn = Math.max(1, Math.min(maxIn, Number($('newSubcktInCount')?.value) || 2));
+        const nOut = Math.max(1, Math.min(maxOut, Number($('newSubcktOutCount')?.value) || 1));
 
         const next = L.clone(doc());
         if (!next.subcircuits) next.subcircuits = {};

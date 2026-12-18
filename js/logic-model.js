@@ -3,10 +3,10 @@
     const L = root.LogicLab || (root.LogicLab = {});
 
     const GRID = 24;
-    const INPUT_NAMES = ['A', 'B', 'C', 'D', 'E', 'F', 'G', 'H'];
-    const OUTPUT_NAMES = ['Y0', 'Y1', 'Y2', 'Y3', 'Y4', 'Y5', 'Y6', 'Y7'];
-    const EXTENDED_INPUT_NAMES = Array.from({ length: 24 }, (_, i) => `IN${8 + i}`);
-    const EXTENDED_OUTPUT_NAMES = Array.from({ length: 24 }, (_, i) => `OUT${8 + i}`);
+    const INPUT_NAMES = ['A', 'B', 'C', 'D', 'E', 'F', 'G', 'H', 'I', 'J', 'K', 'L', 'M', 'N', 'O', 'P'];
+    const OUTPUT_NAMES = ['Y0', 'Y1', 'Y2', 'Y3', 'Y4', 'Y5', 'Y6', 'Y7', 'Y8', 'Y9', 'Y10', 'Y11', 'Y12', 'Y13', 'Y14', 'Y15'];
+    const EXTENDED_INPUT_NAMES = Array.from({ length: 16 }, (_, i) => `IN${16 + i}`);
+    const EXTENDED_OUTPUT_NAMES = Array.from({ length: 16 }, (_, i) => `OUT${16 + i}`);
     const MAX_INPUTS = INPUT_NAMES.length;
     const MAX_OUTPUTS = OUTPUT_NAMES.length;
 
@@ -1347,7 +1347,7 @@
         const inCount = Math.max(1, sortedIns.length);
         const outCount = Math.max(1, sortedOuts.length);
         const maxSide = Math.max(inCount, outCount);
-        const pinSpacing = 28;
+        const pinSpacing = maxSide > 8 ? 22 : 28;
         const h = Math.max(100, maxSide * pinSpacing + 48);
         const titleStr = subDef.name || 'SUB';
         const maxInChars = sortedIns.reduce((m, i) => Math.max(m, String(i.name || '').length), 1);
@@ -1778,17 +1778,18 @@
         const nIn = Math.max(1, Math.min(MAX_INPUTS, Math.round(Number(inCount) || 2)));
         const nOut = Math.max(1, Math.min(MAX_OUTPUTS, Math.round(Number(outCount) || 1)));
         const subDoc = blank();
-        const spacing = 72;
+        const inSpacing = nIn > 8 ? 48 : 72;
+        const outSpacing = nOut > 8 ? 48 : 72;
         const inNames = Array.isArray(opts.inputNames) ? opts.inputNames : null;
         const outNames = Array.isArray(opts.outputNames) ? opts.outputNames : null;
         for (let i = 0; i < nIn; i++) {
-            const y = snapValue(Math.round((i - (nIn - 1) / 2) * spacing));
+            const y = snapValue(Math.round((i - (nIn - 1) / 2) * inSpacing));
             const pref = inNames && inNames[i] ? String(inNames[i]).trim() : INPUT_NAMES[i];
             const inp = createInput(subDoc, -216, y, pref, 0);
             if (inp) subDoc.inputs.push(inp);
         }
         for (let i = 0; i < nOut; i++) {
-            const y = snapValue(Math.round((i - (nOut - 1) / 2) * spacing));
+            const y = snapValue(Math.round((i - (nOut - 1) / 2) * outSpacing));
             const pref = outNames && outNames[i] ? String(outNames[i]).trim() : OUTPUT_NAMES[i];
             const outp = createOutput(subDoc, 216, y, pref);
             if (outp) subDoc.outputs.push(outp);
@@ -1848,12 +1849,12 @@
         const subDoc = subDef.doc;
         const targetIn = Math.max(1, Math.min(MAX_INPUTS, Math.round(Number(nextInCount) || 1)));
         const targetOut = Math.max(1, Math.min(MAX_OUTPUTS, Math.round(Number(nextOutCount) || 1)));
-        const spacing = 72;
+        const inSpacing = targetIn > 8 ? 48 : 72;
+        const outSpacing = targetOut > 8 ? 48 : 72;
 
         while (subDoc.inputs.length < targetIn) {
-            const idx = subDoc.inputs.length;
-            const maxY = subDoc.inputs.reduce((m, n) => Math.max(m, n.position?.y ?? -spacing), -spacing);
-            const y = subDoc.inputs.length === 0 ? 0 : snapValue(maxY + spacing);
+            const maxY = subDoc.inputs.reduce((m, n) => Math.max(m, n.position?.y ?? -inSpacing), -inSpacing);
+            const y = subDoc.inputs.length === 0 ? 0 : snapValue(maxY + inSpacing);
             const inp = createInput(subDoc, -216, y, null, 0);
             if (!inp) break;
             subDoc.inputs.push(inp);
@@ -1863,8 +1864,8 @@
             if (removed) subDoc.wires = subDoc.wires.filter(w => w.from?.nodeId !== removed.id && w.to?.nodeId !== removed.id);
         }
         while (subDoc.outputs.length < targetOut) {
-            const maxY = subDoc.outputs.reduce((m, n) => Math.max(m, n.position?.y ?? -spacing), -spacing);
-            const y = subDoc.outputs.length === 0 ? 0 : snapValue(maxY + spacing);
+            const maxY = subDoc.outputs.reduce((m, n) => Math.max(m, n.position?.y ?? -outSpacing), -outSpacing);
+            const y = subDoc.outputs.length === 0 ? 0 : snapValue(maxY + outSpacing);
             const outp = createOutput(subDoc, 216, y, null);
             if (!outp) break;
             subDoc.outputs.push(outp);
